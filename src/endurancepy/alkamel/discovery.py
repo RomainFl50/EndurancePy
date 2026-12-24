@@ -7,13 +7,14 @@ network discovery uses :mod:`endurancepy.alkamel.manifests` exclusively.
 from __future__ import annotations
 
 import datetime as dt
+import html as html_lib
 import re
-from collections.abc import Callable
+import warnings
+from collections.abc import Iterable
 from dataclasses import dataclass
 from urllib.parse import quote, unquote
 
-from rapidfuzz import fuzz
-
+from endurancepy.alkamel.matching import match_event, match_session
 from endurancepy.exceptions import SessionNotAvailableError
 
 _RESULTS_RE = re.compile(r"Results/[^\"'<>]+?\.CSV", re.IGNORECASE)
@@ -21,21 +22,44 @@ _HOUR_RE = re.compile(r"Hour\s*(\d+)", re.IGNORECASE)
 _SESSION_PREFIX_RE = re.compile(r"^\d+_(.*)$")
 _SESSION_TS_RE = re.compile(r"^(\d{12})_")
 _EVENT_PREFIX_RE = re.compile(r"^(\d+)_(.*)$")
-# Event folders are ``NN_NAME`` with an ALL-CAPS circuit name (e.g. ``07_LE
-# MANS``). The upper-case-only character class excludes file/report prefixes
-# (CamelCase, e.g. ``23_Analysis``) and the negative look-behind excludes
-# 3-digit series folders (e.g. ``267_FIA WEC``); the look-ahead anchors the end
-# to a tag/quote/slash boundary.
+# The legacy season page lists its events in ``<select name="evvent">``. It is the
+# only source that shows mixed-case names (IMSA: ``Value="00_Daytona ..."``).
+_EVENT_SELECT_RE = re.compile(
+    r"<select[^>]+name=[\"']?evvent\b[^>]*>(.*?)</select>", re.IGNORECASE | re.DOTALL
+)
+_OPTION_VALUE_RE = re.compile(r"<option[^>]+value=([\"'])(.+?)\1", re.IGNORECASE)
+# Fallback without that menu: event folders are ``NN_NAME`` with an ALL-CAPS
+# circuit name (e.g. ``07_LE MANS``). The upper-case-only character class excludes
+# file/report prefixes (CamelCase, e.g. ``23_Analysis``) and the negative
+# look-behind excludes 3-digit series folders (e.g. ``267_FIA WEC``); the
+# look-ahead anchors the end to a tag/quote/slash boundary.
 _EVENT_NAME_RE = re.compile(r"(?<!\d)(\d{2}_[A-Z0-9][A-Z0-9 .&'/\-]{2,50})(?=[\"'<>/])")
+_FILE_NUMBER_RE = re.compile(r"^(\d+)_")
+_PLAIN_FILE_RE = re.compile(
+    r"^\d+_(?:analysis|time cards|classification|weather|meteo)_",
+    re.IGNORECASE,
+)
+_FINAL_FILE_RE = re.compile(r"_(?:final|official)(?=[_.])", re.IGNORECASE)
+_DRAFT_FILE_RE = re.compile(r"_(?:provisional|unofficial)(?=[_.])", re.IGNORECASE)
+
+#: Names some seasons use for the championship's own folder, tried in order when
+#: the usual keyword is absent from an event (Le Mans 2016, Road to Le Mans, ...).
+_SERIES_FALLBACKS: dict[str, tuple[str, ...]] = {
+    "WEC": ("24 Heures du Mans", "Test Day"),
+    "European Le Mans": ("ELMS",),
+    "Le Mans Cup": ("Road to Le Mans", "MLMC"),
+}
 
 
 def _kind(filename: str) -> str:
     lower = filename.lower()
-    if "analysis" in lower:
+    if "flagsanalysis" in lower:
+        return "other"  # flags and race-control messages, no laps
+    if "analysis" in lower or "time cards" in lower:  # the latter at IMSA
         return "analysis"
     if "classification" in lower:
         return "classification"
-    if "weather" in lower:
+    if "weather" in lower or "meteo" in lower:
         return "weather"
     return "other"
 
@@ -88,6 +112,9 @@ def _parse_path(path: str, *, download_url: str | None = None) -> ResultFile | N
         match = _HOUR_RE.search(segment)
         if match:
             hour = int(match.group(1))
+    if hour is None and (match := _HOUR_RE.search(filename)):
+        # A final file can sit next to the hourly folders (Sebring 2022).
+        hour = int(match.group(1))
     return ResultFile(
         season=season,
         event=event,
@@ -137,25 +164,65 @@ def _session_label(session_folder: str) -> str:
     return match.group(1) if match else session_folder
 
 
-def _best_match(
-    query: str,
-    candidates: list[str],
-    *,
-    label: Callable[[str], str] = lambda c: c,
-) -> str:
-    """Best match for ``query`` among ``candidates``.
+def _series_records(
+    records: list[ResultFile], series_keyword: str | None
+) -> list[ResultFile]:
+    """Records of one championship, without the event's support series."""
+    if series_keyword is None:
+        return records
+    for name in (series_keyword, *_SERIES_FALLBACKS.get(series_keyword, ())):
+        pool = [r for r in records if name.lower() in r.series.lower()]
+        if pool:
+            return pool
+    return []
 
-    Prefers case-insensitive substring containment (shortest matching label, the
-    most specific), e.g. ``"Spa"`` -> ``"SPA FRANCORCHAMPS"``; otherwise falls
-    back to ``partial_ratio`` (``WRatio`` does not discriminate short queries).
+
+def _listing(values: Iterable[str]) -> str:
+    return ", ".join(repr(v) for v in values) or "none"
+
+
+def _find_session(query: str, folders: list[str]) -> str:
+    """Return the only session folder that ``query`` designates, or raise."""
+    wanted = query.strip().lower()
+    for folder in folders:
+        if folder.strip().lower() == wanted:
+            return folder
+    names = [_session_label(folder) for folder in folders]
+    # Two sessions can share a name (the days of a test); then only the
+    # timestamped folder tells them apart.
+    choices = [
+        name if names.count(name) == 1 else folder
+        for name, folder in zip(names, folders, strict=True)
+    ]
+    hits = match_session(query, names)
+    if len(hits) == 1:
+        return folders[hits[0]]
+    if hits:
+        raise SessionNotAvailableError(
+            f"Session {query!r} is ambiguous. "
+            f"Choose one of: {_listing(choices[i] for i in hits)}."
+        )
+    raise SessionNotAvailableError(
+        f"No session matches {query!r}. Available sessions: {_listing(choices)}."
+    )
+
+
+def _file_preference(record: ResultFile) -> tuple[int, bool, int, int]:
+    """Sort key: latest hour, plain report, final version, lowest number.
+
+    The portal can publish variants next to the plain report, such as
+    ``04_Classification2ndFL`` (second fastest laps).
     """
-    if not candidates:
-        raise SessionNotAvailableError(f"No candidates to match {query!r} against.")
-    needle = query.strip().lower()
-    contains = [c for c in candidates if needle in label(c).lower()]
-    if contains:
-        return min(contains, key=lambda c: len(label(c)))
-    return max(candidates, key=lambda c: fuzz.partial_ratio(needle, label(c).lower()))
+    status = bool(_FINAL_FILE_RE.search(record.filename)) - bool(
+        _DRAFT_FILE_RE.search(record.filename)
+    )
+    number = _FILE_NUMBER_RE.match(record.filename)
+    return (
+        record.hour if record.hour is not None else -1,
+        bool(_PLAIN_FILE_RE.match(record.filename)),
+        status,
+        -int(number.group(1)) if number else 0,
+    )
 
 
 def resolve_session_files(
@@ -165,34 +232,36 @@ def resolve_session_files(
     session: str,
     series_keyword: str | None = None,
 ) -> dict[str, ResultFile]:
-    """Pick the Analysis/Classification/Weather file for the best-matching session.
+    """Pick the Analysis/Classification/Weather file of the requested session.
 
-    The event and session are fuzzy-matched against the discovered folder names.
-    For multi-hour races, the latest hour is chosen for each file kind.
+    Names are matched tolerantly (accents, typos, ``FP1``), but never guessed:
+    an unknown or ambiguous one raises :class:`SessionNotAvailableError` with the
+    available choices. For multi-hour races, the latest hour is chosen for each
+    file kind.
     """
-    pool = records
-    if series_keyword is not None:
-        pool = [r for r in pool if series_keyword.lower() in r.series.lower()]
+    pool = _series_records(records, series_keyword)
     if not pool:
-        raise SessionNotAvailableError("No matching result files were discovered.")
+        message = "No matching result files were discovered"
+        if records:
+            series = _listing(dict.fromkeys(r.series for r in records))
+            message += f" for {series_keyword!r}. Series at this event: {series}"
+        raise SessionNotAvailableError(f"{message}.")
 
-    chosen_event = _best_match(event, list(dict.fromkeys(r.event for r in pool)))
+    chosen_event = find_event(build_events(pool), event).event_folder
     pool = [r for r in pool if r.event == chosen_event]
 
-    chosen_session = _best_match(
-        session,
-        list(dict.fromkeys(r.session for r in pool)),
-        label=_session_label,
+    chosen_session = _find_session(
+        session, list(dict.fromkeys(r.session for r in pool))
     )
-    pool = [r for r in pool if r.session == chosen_session]
+    pool = sorted(
+        (r for r in pool if r.session == chosen_session), key=lambda r: r.filename
+    )
 
     resolved: dict[str, ResultFile] = {}
     for kind in ("analysis", "classification", "weather"):
         matching = [r for r in pool if r.kind == kind]
         if matching:
-            resolved[kind] = max(
-                matching, key=lambda r: r.hour if r.hour is not None else -1
-            )
+            resolved[kind] = max(matching, key=_file_preference)
     return resolved
 
 
@@ -212,30 +281,41 @@ def fetch_seasons(host: str) -> list[str]:
     return sorted(seasons)
 
 
-def parse_events(html: str) -> list[EventInfo]:
-    """Extract the event folders (``NN_NAME``) from a season page's menu."""
-    seen: dict[str, EventInfo] = {}
-    for raw in _EVENT_NAME_RE.findall(html):
-        folder = raw.strip()
-        match = _EVENT_PREFIX_RE.match(folder)
-        if not match:
-            continue
-        name = match.group(2).strip()
-        if not name or re.fullmatch(r"\d{4}(?:-\d{4})?", name):
-            continue  # season id, not an event
-        if not re.search(r"[A-Z]", name):
-            continue
-        if folder not in seen:
-            seen[folder] = EventInfo(
-                round=int(match.group(1)),
-                name=name,
-                date=None,
-                sessions=(),
-                event_folder=folder,
-            )
-    return sorted(
-        seen.values(), key=lambda e: (e.round if e.round is not None else 9999, e.name)
+def _event_from_folder(folder: str) -> EventInfo | None:
+    """Build an event from an ``NN_NAME`` folder; ``None`` for a season id."""
+    match = _EVENT_PREFIX_RE.match(folder)
+    name = match.group(2).strip() if match else ""
+    if match is None or not name or re.fullmatch(r"\d{4}(?:-\d{4})?", name):
+        return None
+    return EventInfo(
+        round=int(match.group(1)),
+        name=name,
+        date=None,
+        sessions=(),
+        event_folder=folder,
     )
+
+
+def parse_events(html: str) -> list[EventInfo]:
+    """Extract the event folders (``NN_NAME``) from a season page's menu.
+
+    Reads the page's event ``<select>``; without one, falls back to scanning for
+    ALL-CAPS ``NN_NAME`` tokens.
+    """
+    menu = _EVENT_SELECT_RE.search(html)
+    folders = [
+        unquote(html_lib.unescape(value)).strip()
+        for _, value in _OPTION_VALUE_RE.findall(menu.group(1) if menu else "")
+    ]
+    events = [e for e in map(_event_from_folder, dict.fromkeys(folders)) if e]
+    if not events:
+        tokens = dict.fromkeys(raw.strip() for raw in _EVENT_NAME_RE.findall(html))
+        events = [
+            e
+            for e in map(_event_from_folder, tokens)
+            if e and re.search(r"[A-Z]", e.name)
+        ]
+    return sorted(events, key=_event_order)
 
 
 def fetch_events(host: str, season: str) -> list[EventInfo]:
@@ -279,9 +359,7 @@ def fetch_event_sessions(
     from endurancepy.logger import LOGGER
 
     records = fetch_index(host, season, event=event_folder)
-    pool = records
-    if series_keyword is not None:
-        pool = [r for r in pool if series_keyword.lower() in r.series.lower()]
+    pool = _series_records(records, series_keyword)
 
     hours: dict[str, list[int]] = {}
     for record in pool:
@@ -325,9 +403,7 @@ def fetch_event_dates(
     from endurancepy.logger import LOGGER
 
     records = fetch_index(host, season, event=event_folder)
-    pool = records
-    if series_keyword is not None:
-        pool = [r for r in pool if series_keyword.lower() in r.series.lower()]
+    pool = _series_records(records, series_keyword)
     days = [d.date() for d in (session_datetime(r.session) for r in pool) if d]
     if not days:
         LOGGER.info("Event %s has no resolvable dates", event_folder)
@@ -337,15 +413,56 @@ def fetch_event_dates(
     return span
 
 
-def find_event(events: list[EventInfo], query: str) -> EventInfo:
-    """Return the event best matching ``query`` (name or folder)."""
+def _pick_repeated_event(
+    query: str, twins: list[EventInfo], year: int | None
+) -> EventInfo:
+    """Choose between events of the same name (Spa and Le Mans in 2018-2019)."""
+    dated = [e for e in twins if e.date is not None and e.date.year == year]
+    if len(dated) == 1:
+        return dated[0]
+    chosen = twins[-1]
+    warnings.warn(
+        f"The season has several events named {chosen.name!r}: "
+        f"{_listing(e.event_folder for e in twins)}. Using the last one, "
+        f"{chosen.event_folder!r}; pass the folder name or the round number to "
+        f"choose another.",
+        stacklevel=3,
+    )
+    return chosen
+
+
+def find_event(
+    events: list[EventInfo], query: str, *, year: int | None = None
+) -> EventInfo:
+    """Return the event designated by ``query`` (name, folder or round number).
+
+    ``year`` separates events that a season visits twice. Raises
+    :class:`SessionNotAvailableError`, listing the choices, when nothing matches
+    or when several different events do.
+    """
     if not events:
         raise SessionNotAvailableError("No events were discovered for this season.")
-    options: dict[str, EventInfo] = {}
-    for event in events:
-        options[event.name] = event
-        options[event.event_folder] = event
-    return options[_best_match(query, list(options))]
+    query = str(query).strip()
+    folders = [e.event_folder.strip().lower() for e in events]
+    if query.lower() in folders:
+        return events[folders.index(query.lower())]
+    if query.isdigit():
+        hits = [e for e in events if e.round == int(query)]
+    else:
+        hits = [events[i] for i in match_event(query, [e.name for e in events])]
+    if len(hits) == 1:
+        return hits[0]
+    if hits and len({e.name for e in hits}) == 1:
+        return _pick_repeated_event(query, hits, year)
+    if hits:
+        raise SessionNotAvailableError(
+            f"Event {query!r} is ambiguous. "
+            f"Choose one of: {_listing(e.event_folder for e in hits)}."
+        )
+    raise SessionNotAvailableError(
+        f"No event matches {query!r}. "
+        f"Available events: {_listing(e.event_folder for e in events)}."
+    )
 
 
 def session_datetime(session_folder: str) -> dt.datetime | None:
@@ -370,13 +487,15 @@ class EventInfo:
     event_folder: str
 
 
+def _event_order(event: EventInfo) -> tuple[int, str]:
+    return (event.round if event.round is not None else 9999, event.name)
+
+
 def build_events(
     records: list[ResultFile], *, series_keyword: str | None = None
 ) -> list[EventInfo]:
     """Group discovered records into events, ordered by round number."""
-    pool = records
-    if series_keyword is not None:
-        pool = [r for r in pool if series_keyword.lower() in r.series.lower()]
+    pool = _series_records(records, series_keyword)
 
     by_event: dict[str, list[ResultFile]] = {}
     for record in pool:
@@ -398,5 +517,4 @@ def build_events(
                 event_folder=event_folder,
             )
         )
-    events.sort(key=lambda e: (e.round if e.round is not None else 9999, e.name))
-    return events
+    return sorted(events, key=_event_order)

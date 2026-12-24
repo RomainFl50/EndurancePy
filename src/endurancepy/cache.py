@@ -9,33 +9,117 @@ Two stages (see ``docs/plan_implementation.md`` §8):
 All methods are class methods (like FastF1). Caching is enabled by default; the
 cache directory is resolved from :meth:`enable_cache`, then the
 ``ENDURANCEPY_CACHE`` environment variable, then an OS-default location.
+
+The cache is an optimisation, never a reason to fail: an entry that cannot be
+read counts as missing (and is dropped when it is damaged), and one that cannot
+be written is skipped with a warning in the ``endurancepy`` log.
 """
 
 from __future__ import annotations
 
+import gc
+import hashlib
 import json
 import os
+import re
 import shutil
-from collections.abc import Iterator
+import sqlite3
+import time
+import uuid
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeVar
 
 import pandas as pd
+import pyarrow as pa
 import requests
 import requests_cache
 
 from endurancepy.logger import LOGGER
 
+_T = TypeVar("_T")
+
 #: Environment variable used to locate the cache when not set explicitly.
 CACHE_ENV_VAR = "ENDURANCEPY_CACHE"
 
-#: Bumped whenever the parsed-data schema changes, to invalidate stage-2 files.
-PARSER_VERSION = 1
+#: Bumped whenever the parsed data changes (schema, or which file a session name
+#: resolves to), to invalidate stage-2 files. 2: ``FP2`` could hold ``FP1``.
+PARSER_VERSION = 2
 
 _HTTP_CACHE_NAME = "endurancepy_http_cache"
 _PARSED_SUBDIR = "parsed"
 _HTTP_EXPIRE_SECONDS = 12 * 3600
+
+#: Characters Windows forbids in file names, plus the escape character itself.
+_UNSAFE_CHARS_RE = re.compile(r'[\x00-\x1f<>:"\\|?*%]')
+_WINDOWS_DEVICES_RE = re.compile(r"(?:con|prn|aux|nul|com\d|lpt\d)(?:\.|$)", re.I)
+_MAX_NAME_LENGTH = 120
+#: Attempts to access a file that another process is using (Windows only).
+_ACCESS_ATTEMPTS = 6
+
+
+def _escape(char: str) -> str:
+    return f"%{ord(char):02X}"
+
+
+def _safe_name(name: str) -> str:
+    """Turn one part of a cache key into a portable file name, one to one."""
+    safe = _UNSAFE_CHARS_RE.sub(lambda m: _escape(m.group()), name)
+    if safe[-1] in ". ":  # dropped by Windows; also covers "." and ".."
+        safe = safe[:-1] + _escape(safe[-1])
+    if _WINDOWS_DEVICES_RE.match(safe):
+        safe = _escape(safe[0]) + safe[1:]
+    if len(safe) > _MAX_NAME_LENGTH:
+        digest = hashlib.sha256(name.encode("utf-8", "replace")).hexdigest()[:16]
+        safe = f"{safe[: _MAX_NAME_LENGTH - 20]}-{digest}"
+    return safe
+
+
+def _patiently(action: Callable[[], _T]) -> _T:
+    """Run a file operation, waiting for another process to release the file."""
+    for attempt in range(1, _ACCESS_ATTEMPTS):
+        try:
+            return action()
+        except PermissionError:
+            time.sleep(0.02 * 2**attempt)
+    return action()
+
+
+def _is_damaged(exc: sqlite3.Error) -> bool:
+    """Whether SQLite reports a corrupt file.
+
+    That is a plain ``DatabaseError``; its subclasses mean a busy or read-only
+    file, a closed connection, etc., where the data is fine.
+    """
+    return type(exc) is sqlite3.DatabaseError
+
+
+class _OfflineAdapter(requests.adapters.BaseAdapter):
+    """Refuse to send anything (offline mode without a usable cache)."""
+
+    def send(self, *args: Any, **kwargs: Any) -> requests.Response:
+        raise requests.ConnectionError("Offline mode is on.")
+
+    def close(self) -> None:
+        """Nothing to close."""
+
+
+class _CachedSession(requests_cache.CachedSession):  # type: ignore[misc]
+    """A cached session that falls back to the network if SQLite fails."""
+
+    def send(  # type: ignore[override]
+        self, request: requests.PreparedRequest, **kwargs: Any
+    ) -> Any:
+        try:
+            return super().send(request, **kwargs)
+        except sqlite3.Error as exc:
+            LOGGER.warning("HTTP cache unusable (%s); continuing without it", exc)
+            if _is_damaged(exc):
+                Cache._discard_http_cache()
+            if Cache.is_offline():
+                raise requests.ConnectionError("Offline mode is on.") from exc
+            return requests.Session.send(self, request, **kwargs)
 
 
 def _default_cache_dir() -> Path:
@@ -60,24 +144,27 @@ class Cache:
         path = Path(cache_dir).expanduser()
         if not path.is_dir():
             raise NotADirectoryError(f"Cache directory does not exist: {path}")
+        cls._close_http_session()  # rebuild against the new directory
         cls._cache_dir = path
         cls._enabled = True
-        cls._http_session = None  # rebuild against the new directory
         LOGGER.debug("Cache enabled at %s", path)
 
     @classmethod
-    def _resolve_dir(cls) -> Path:
-        """Return the active cache directory, creating it if necessary."""
-        path = cls._cache_dir or _default_cache_dir()
-        path.mkdir(parents=True, exist_ok=True)
-        return path
+    def _active_dir(cls) -> Path:
+        """Return the active cache directory, which may not exist yet."""
+        return cls._cache_dir or _default_cache_dir()
 
     @classmethod
     def get_cache_info(cls) -> tuple[Path | None, int | None]:
         """Return ``(path, size_in_bytes)``, or ``(None, None)`` if unconfigured."""
         if cls._cache_dir is None:
             return (None, None)
-        size = sum(f.stat().st_size for f in cls._cache_dir.rglob("*") if f.is_file())
+        size = 0
+        for file in cls._cache_dir.rglob("*"):
+            try:
+                size += file.stat().st_size if file.is_file() else 0
+            except OSError:  # removed meanwhile by another process
+                continue
         return (cls._cache_dir, size)
 
     @classmethod
@@ -90,9 +177,7 @@ class Cache:
         raw HTTP (stage-1) SQLite cache.
         """
         path = (
-            Path(cache_dir).expanduser()
-            if cache_dir is not None
-            else (cls._cache_dir or _default_cache_dir())
+            Path(cache_dir).expanduser() if cache_dir is not None else cls._active_dir()
         )
         if not path.is_dir():
             raise NotADirectoryError(f"Cache directory does not exist: {path}")
@@ -100,14 +185,14 @@ class Cache:
         if parsed.is_dir():
             shutil.rmtree(parsed)
         if deep:
+            cls._close_http_session()  # Windows cannot delete an open database
             for db in path.glob(_HTTP_CACHE_NAME + "*"):
-                db.unlink()
-            cls._http_session = None
+                db.unlink(missing_ok=True)
 
     # -- enable/disable -----------------------------------------------------
     @classmethod
     def set_disabled(cls) -> None:
-        """Disable caching while keeping the configured directory."""
+        """Stop reading and writing the cache, keeping the configured directory."""
         cls._enabled = False
 
     @classmethod
@@ -131,66 +216,162 @@ class Cache:
         """Only serve responses from the cache; do not make real requests."""
         cls._offline = enabled
 
+    @classmethod
+    def is_offline(cls) -> bool:
+        """Whether :meth:`offline_mode` is on."""
+        return cls._offline
+
     # -- stage 1: HTTP ------------------------------------------------------
     @classmethod
     def requests_session(cls) -> requests.Session:
-        """Return a session: cached when enabled, plain otherwise."""
-        if not cls._enabled:
-            return requests.Session()
+        """Return a session: cached when enabled, plain otherwise.
+
+        In offline mode, a session without a cache refuses every request.
+        """
+        if cls._enabled:
+            session = cls._http_session
+            if session is not None and not Path(session.cache.db_path).is_file():
+                cls._close_http_session()  # the cache folder was deleted
+            if cls._http_session is None:
+                cls._http_session = cls._open_http_session()
+            if cls._http_session is not None:
+                cls._http_session.settings.only_if_cached = cls._offline
+                return cls._http_session
+        plain = requests.Session()
+        if cls._offline:
+            plain.mount("https://", _OfflineAdapter())
+            plain.mount("http://", _OfflineAdapter())
+        return plain
+
+    @classmethod
+    def _open_http_session(cls) -> Any:
+        """Open the HTTP cache, or return ``None`` if it cannot be used."""
+        directory = cls._active_dir()
+        for _ in range(2):  # once more after discarding a damaged database
+            try:
+                directory.mkdir(parents=True, exist_ok=True)
+                return _CachedSession(
+                    cache_name=str(directory / _HTTP_CACHE_NAME),
+                    backend="sqlite",
+                    expire_after=_HTTP_EXPIRE_SECONDS,
+                    allowable_methods=("GET", "HEAD", "POST"),
+                    stale_if_error=False,
+                )
+            except (OSError, sqlite3.Error) as exc:
+                LOGGER.warning(
+                    "Cannot open the HTTP cache in %s: %s", directory, str(exc)
+                )
+                if not isinstance(exc, sqlite3.Error) or not _is_damaged(exc):
+                    break
+            # The exception held the half-open connection (hence ``str`` above and
+            # leaving the handler first); Windows cannot delete an open file.
+            gc.collect()
+            cls._discard_http_cache()
+        return None
+
+    @classmethod
+    def _close_http_session(cls) -> None:
+        session, cls._http_session = cls._http_session, None
+        if session is not None:
+            session.close()
+
+    @classmethod
+    def _discard_http_cache(cls) -> None:
+        """Delete a damaged HTTP cache; it only holds downloadable copies."""
+        cls._close_http_session()
+        for file in cls._active_dir().glob(_HTTP_CACHE_NAME + "*"):
+            try:
+                file.unlink(missing_ok=True)
+            except OSError as exc:
+                LOGGER.warning("Cannot delete the damaged cache %s: %s", file, exc)
+
+    @classmethod
+    def forget_response(cls, cache_key: str) -> None:
+        """Remove one HTTP response from the cache, if it is there."""
         if cls._http_session is None:
-            db_path = cls._resolve_dir() / _HTTP_CACHE_NAME
-            cls._http_session = requests_cache.CachedSession(
-                cache_name=str(db_path),
-                backend="sqlite",
-                expire_after=_HTTP_EXPIRE_SECONDS,
-                allowable_methods=("GET", "HEAD", "POST"),
-                stale_if_error=False,
-            )
-        settings = getattr(cls._http_session, "settings", None)
-        if settings is not None:
-            settings.only_if_cached = cls._offline
-        return cls._http_session
+            return
+        try:
+            cls._http_session.cache.delete(cache_key)
+        except sqlite3.Error as exc:
+            LOGGER.warning("Cannot remove a response from the HTTP cache: %s", exc)
 
     # -- stage 2: parsed data ----------------------------------------------
     @classmethod
-    def _parsed_dir(cls) -> Path:
-        path = cls._resolve_dir() / _PARSED_SUBDIR / f"v{PARSER_VERSION}"
-        path.mkdir(parents=True, exist_ok=True)
+    def _entry_path(cls, key: str, suffix: str) -> Path:
+        """File of an entry, always inside the parsed-data directory."""
+        names = [_safe_name(part) for part in key.split("/") if part]
+        if not names:
+            raise ValueError("Empty cache key.")
+        root = cls._active_dir() / _PARSED_SUBDIR / f"v{PARSER_VERSION}"
+        return root.joinpath(*names[:-1], names[-1] + suffix)
+
+    @classmethod
+    def _save(cls, path: Path, write: Callable[[Path], object]) -> Path | None:
+        """Write a complete file or none: readers never see a partial entry."""
+        if not cls._enabled:
+            return None
+        partial = path.with_name(f".{uuid.uuid4().hex}.tmp")
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            write(partial)
+            _patiently(lambda: os.replace(partial, path))
+        except OSError as exc:
+            LOGGER.warning("Cannot write the cache entry %s: %s", path, exc)
+            return None
+        finally:
+            try:
+                partial.unlink(missing_ok=True)
+            except OSError:
+                LOGGER.debug("Left a temporary file behind: %s", partial)
         return path
 
     @classmethod
-    def save_dataframe(cls, key: str, df: pd.DataFrame) -> Path:
-        """Persist a parsed ``DataFrame`` under ``key`` (as Parquet)."""
-        path = cls._parsed_dir() / f"{key}.parquet"
-        path.parent.mkdir(parents=True, exist_ok=True)
-        df.to_parquet(path)
-        return path
+    def _load(cls, path: Path, read: Callable[[Path], Any]) -> Any:
+        """Read an entry; ``None`` if absent, disabled, unreadable or damaged."""
+        if not cls._enabled or not path.is_file():
+            return None
+        try:
+            return _patiently(lambda: read(path))
+        except (FileNotFoundError, PermissionError) as exc:
+            LOGGER.warning("Cannot read the cache entry %s: %s", path, exc)
+        except (OSError, ValueError, pa.ArrowException) as exc:
+            LOGGER.warning("Dropping the damaged cache entry %s: %s", path, exc)
+            try:
+                path.unlink(missing_ok=True)
+            except OSError as error:
+                LOGGER.warning("Cannot delete %s: %s", path, error)
+        return None
+
+    @classmethod
+    def save_dataframe(cls, key: str, df: pd.DataFrame) -> Path | None:
+        """Persist a parsed ``DataFrame`` under ``key`` (as Parquet).
+
+        Returns the file, or ``None`` if nothing was stored: caching is disabled
+        or the cache directory cannot be written.
+        """
+        return cls._save(cls._entry_path(key, ".parquet"), df.to_parquet)
 
     @classmethod
     def load_dataframe(cls, key: str) -> pd.DataFrame | None:
         """Load a parsed ``DataFrame`` for ``key``, or ``None`` if absent/disabled."""
-        if not cls._enabled:
-            return None
-        path = cls._parsed_dir() / f"{key}.parquet"
-        if not path.is_file():
-            return None
-        return pd.read_parquet(path)
+        return cls._load(cls._entry_path(key, ".parquet"), pd.read_parquet)
 
     @classmethod
-    def save_metadata(cls, key: str, metadata: dict[str, Any]) -> Path:
-        """Persist a small JSON metadata blob under ``key``."""
-        path = cls._parsed_dir() / f"{key}.json"
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps(metadata), encoding="utf-8")
-        return path
+    def save_metadata(cls, key: str, metadata: dict[str, Any]) -> Path | None:
+        """Persist a small JSON metadata blob under ``key``.
+
+        Returns the file, or ``None`` if nothing was stored.
+        """
+        text = json.dumps(metadata)
+        return cls._save(
+            cls._entry_path(key, ".json"),
+            lambda path: path.write_text(text, encoding="utf-8"),
+        )
 
     @classmethod
     def load_metadata(cls, key: str) -> dict[str, Any] | None:
         """Load a JSON metadata blob for ``key``, or ``None`` if absent/disabled."""
-        if not cls._enabled:
-            return None
-        path = cls._parsed_dir() / f"{key}.json"
-        if not path.is_file():
-            return None
-        data: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))
-        return data
+        return cls._load(
+            cls._entry_path(key, ".json"),
+            lambda path: json.loads(path.read_text(encoding="utf-8")),
+        )
