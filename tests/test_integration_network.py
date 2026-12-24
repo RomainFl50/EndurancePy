@@ -58,7 +58,9 @@ def test_event_schedule_via_discovery() -> None:
     # a full WEC superseason has many events, not just the last one
     assert len(schedule) > 5
     assert schedule.get_event_by_name("Spa")["EventName"]
-    le_mans = schedule.get_event_by_name("Le Mans")
+    # This superseason has two Le Mans races. The name alone selects 2018.
+    le_mans = schedule.get_event_by_round(8)
+    assert "LE MANS" in le_mans["EventName"].upper()
     assert le_mans["EventName"]
     # the event's sessions and dates are fetched on demand from its own page
     sessions = le_mans.get_sessions()

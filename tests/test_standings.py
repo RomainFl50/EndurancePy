@@ -58,3 +58,141 @@ def test_per_class_standings() -> None:
     assert gt3["CarNumber"] == "83"
     assert gt3["Position"] == 1  # class winner despite 3rd overall
     assert gt3["Points"] == 25
+
+
+def test_legacy_columns_and_registry_precedence(monkeypatch) -> None:
+    from endurancepy.standings import POINTS_SYSTEMS
+
+    monkeypatch.setitem(POINTS_SYSTEMS, "wec_2024", [3])
+    for points in ("wec_2024", {1: 3.0}, [3]):
+        table = compute_standings([_round({"a": 1})], points=points)
+        assert list(table) == ["CarNumber", "Points", "Wins", "Events", "Position"]
+        assert table.Points.tolist() == [3]
+
+
+def test_wec_scales_and_pole() -> None:
+    frame = _round({str(i): i for i in range(1, 12)})
+    frame["GridPosition"] = frame.Position
+    names = ["QATAR", "24 Hours of Le Mans", "Lone Star Le Mans", "Bahrain"]
+    table = compute_standings(
+        (frame for _ in names), points="wec_2024", round_names=names
+    )
+    assert table.R1.tolist() == [39, 27, 23, 18, 15, 12, 9, 6, 3, 2, 0]
+    assert table.R2.tolist() == [51, 36, 30, 24, 20, 16, 12, 8, 4, 2, 0]
+    assert table.R3.tolist() == [26, 18, 15, 12, 10, 8, 6, 4, 2, 1, 0]
+    assert table.R4.equals(table.R1)
+
+
+def test_elms_class_pole_and_missing_positions() -> None:
+    frame = _round({"a": 1, "b": 2, "c": 3, "d": 4})
+    frame["Class"] = ["P", "P", "G", "G"]
+    frame["PositionInClass"] = [1, 2, 1, 2]
+    frame["GridPosition"] = [2, 1, 3, 4]
+    frame.loc[3, "Position"] = None  # class rank can exist even for a DNF
+    table = compute_standings([frame], points="elms_2026", per_class=True)
+    assert table.set_index("CarNumber").Points.to_dict() == {
+        "a": 25,
+        "b": 19,
+        "c": 26,
+        "d": 0,
+    }
+
+
+def test_imsa_tail_and_qualifying_order() -> None:
+    frame = _round({"a": 1, "b": 2, "c": 29, "d": 30, "e": 32})
+    frame["QualifyingPosition"] = [2, 1, 30, 31, None]
+    table = compute_standings([frame], points="imsa_2024")
+    assert table.Points.tolist() == [382, 355, 21, 11, 10]
+
+
+def test_custom_scheme_and_drops() -> None:
+    from endurancepy import PointsScheme
+
+    scores = [10, 3]
+    scheme = PointsScheme(
+        scores, fastest_lap_bonus=1, drop=1, round_multipliers={"special": 2}
+    )
+    scores[0] = 100
+    race = _round({"a": 1, "b": 2, "c": 3})
+    race["BestLapTime"] = pd.to_timedelta([None, 4, 4], unit="s")
+    race["Class"] = ["P", "P", "G"]
+    race.loc[2, "PositionInClass"] = 1
+    table = compute_standings(
+        [race, race.iloc[:2]],
+        points=scheme,
+        per_class=True,
+        round_names=["Special", "two"],
+    )
+    assert table.Points.tolist() == [21, 20, 7]
+    assert table.Dropped.tolist() == [0, 10, 4]
+    assert table.R1.tolist() == [21, 20, 7]
+    assert table.R2.tolist() == [0, 10, 4]
+    assert table.Wins.tolist() == [1, 2, 0]
+
+
+def test_drop_combines_team_cars_before_discarding() -> None:
+    from endurancepy import PointsScheme
+
+    race = _round({"a": 1, "b": 2}).assign(TeamName="team")
+    for n, expected in [(1, 43), (3, 0)]:
+        scheme = PointsScheme([25, 18], drop=n)
+        row = compute_standings([race, race], by="TeamName", points=scheme).iloc[0]
+        assert row.Points == expected
+        assert row.Dropped == 86 - expected
+
+
+def test_source_points_and_invalid_inputs() -> None:
+    import pytest
+
+    from endurancepy import PointsScheme
+
+    race = _round({"a": 1, "b": 2})
+    with pytest.raises(ValueError, match="Points"):
+        compute_standings([race], use_source_points=True)
+    race["Points"] = [0.5, None]
+    with pytest.raises(ValueError, match="Points"):
+        compute_standings([race], use_source_points=True)
+    race["Points"] = [0.5, 1]
+    result = compute_standings([race], use_source_points=True)
+    assert result.R1.tolist() == [1, 0.5]
+    for names in [[], ["one", "two"]]:
+        with pytest.raises(ValueError, match="round_names"):
+            compute_standings([race], round_names=names)
+    with pytest.raises(ValueError, match="drop"):
+        PointsScheme([], drop=-1)
+    with pytest.raises(KeyError):
+        compute_standings([race], points="made_up")
+
+
+def test_wec_countback_uses_finishes_not_car_numbers() -> None:
+    # P2 + P8 and P4 + P5 both yield 22. P2 wins the countback.
+    races = [_round({"1": 4, "2": 2}), _round({"1": 5, "2": 8})]
+    assert compute_standings(races).CarNumber.tolist() == ["1", "2"]
+    for preset in ("wec_2024", "wec_2025"):
+        assert compute_standings(races, points=preset).CarNumber.tolist() == ["2", "1"]
+
+
+def test_wec_qualifying_is_independent_of_finish_and_grid() -> None:
+    race = _round({"a": 1, "b": 2})
+    race["Status"] = ["Retired", "Classified"]
+    race["QualifyingPositionInClass"] = [1, 2]
+    race["GridPosition"] = [2, 1]
+    result = compute_standings(
+        [race], points="wec_2024", per_class=True, round_names=["LOSAIL"]
+    )
+    assert result.Points.tolist() == [27, 1]
+    assert result.Wins.tolist() == [0, 0]
+
+
+def test_event_name_fallback_and_explicit_override() -> None:
+    race = _round({"a": 1}).assign(EventName="LE MANS")
+    assert compute_standings([race], points="wec_2024").Points.tolist() == [50]
+    explicit = compute_standings([race], points="wec_2024", round_names=["Fuji"])
+    assert explicit.Points.tolist() == [25]
+
+
+def test_empty_round_and_earliest_finish_countback() -> None:
+    races = [_round({}), _round({"1": 2, "2": 1}), _round({"1": 1, "2": 2})]
+    result = compute_standings(races, points="wec_2024")
+    assert result.R1.tolist() == [0, 0]
+    assert result.CarNumber.tolist() == ["2", "1"]
