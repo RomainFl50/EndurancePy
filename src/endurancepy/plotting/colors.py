@@ -7,6 +7,9 @@ functions returning hex strings and need no plotting backend.
 
 from __future__ import annotations
 
+import math
+import zlib
+
 __all__ = [
     "DEFAULT_COLOR",
     "get_car_style",
@@ -22,25 +25,27 @@ __all__ = [
 _DASHES = ("solid", "dash", "dot", "dashdot")
 _SYMBOLS = ("circle", "square", "diamond", "triangle-up", "x", "star", "hexagon")
 
-#: Fallback colour for unknown classes/manufacturers.
+#: Fallback colour for unknown classes/manufacturers (readable on light & dark).
 DEFAULT_COLOR = "#777777"
 
 #: Colour per racing class (keys are upper-cased on lookup).
+#: Chosen for >= 3:1 graphical contrast on both light (#FFFFFF) and dark
+#: (#111418) backgrounds and colour-blind distinction between co-racing classes.
 CLASS_COLORS: dict[str, str] = {
     "HYPERCAR": "#E10600",
     "LMH": "#E10600",
     "LMDH": "#E10600",
-    "GTP": "#00A19C",
+    "GTP": "#CC2936",
     "LMP1": "#1F6FB2",
-    "LMP2": "#0090D4",
-    "LMP3": "#9B59B6",
-    "LMGT3": "#2ECC71",
-    "GT3": "#2ECC71",
-    "GTD": "#27AE60",
-    "GTD PRO": "#16A085",
-    "GT": "#2ECC71",
-    "LMGTE PRO": "#E67E22",
-    "LMGTE AM": "#F1C40F",
+    "LMP2": "#0077BB",
+    "LMP3": "#A63A9C",
+    "LMGT3": "#1B9E55",
+    "GT3": "#1B9E55",
+    "GTD": "#1B9E55",
+    "GTD PRO": "#D55E00",
+    "GT": "#1B9E55",
+    "LMGTE PRO": "#D55E00",
+    "LMGTE AM": "#B58500",
     "DPI": "#8E44AD",
 }
 
@@ -48,33 +53,47 @@ CLASS_COLORS: dict[str, str] = {
 MANUFACTURER_COLORS: dict[str, str] = {
     "TOYOTA": "#EB0A1E",
     "FERRARI": "#DC0000",
-    "PORSCHE": "#C9A227",
-    "CADILLAC": "#941A1D",
+    "PORSCHE": "#B08814",
+    "CADILLAC": "#C0292F",
     "BMW": "#0066B1",
-    "PEUGEOT": "#1C3A5E",
+    "PEUGEOT": "#2E669E",
     "ALPINE": "#1F6FB2",
-    "ASTON MARTIN": "#00665E",
-    "LAMBORGHINI": "#DDB321",
+    "ASTON MARTIN": "#007A6E",
+    "LAMBORGHINI": "#B58900",
     "ACURA": "#C8102E",
-    "MCLAREN": "#FF8000",
-    "MERCEDES": "#27A2A2",
-    "MERCEDES-AMG": "#27A2A2",
+    "MCLAREN": "#D96B00",
+    "MERCEDES": "#1F8A8A",
+    "MERCEDES-AMG": "#1F8A8A",
     "AUDI": "#BB0A30",
-    "CHEVROLET": "#C5B358",
-    "CORVETTE": "#C5B358",
-    "FORD": "#00274C",
-    "LEXUS": "#1A1A1A",
+    "CHEVROLET": "#9E8B22",
+    "CORVETTE": "#9E8B22",
+    "FORD": "#2264B8",
+    "LEXUS": "#666666",
 }
 
 
-def get_class_color(class_name: str) -> str:
+def _clean_key(value: object) -> str:
+    """Normalise a lookup key; missing/NA values return the empty string."""
+    if value is None:
+        return ""
+    if isinstance(value, float) and math.isnan(value):
+        return ""
+    text = str(value).strip()
+    if not text or text in ("<NA>", "nan", "NaN", "None"):
+        return ""
+    return text.upper()
+
+
+def get_class_color(class_name: str | None) -> str:
     """Return the hex colour for a racing class (case-insensitive)."""
-    return CLASS_COLORS.get(str(class_name).strip().upper(), DEFAULT_COLOR)
+    key = _clean_key(class_name)
+    return CLASS_COLORS.get(key, DEFAULT_COLOR) if key else DEFAULT_COLOR
 
 
-def get_manufacturer_color(name: str) -> str:
+def get_manufacturer_color(name: str | None) -> str:
     """Return the hex colour for a manufacturer (case-insensitive)."""
-    return MANUFACTURER_COLORS.get(str(name).strip().upper(), DEFAULT_COLOR)
+    key = _clean_key(name)
+    return MANUFACTURER_COLORS.get(key, DEFAULT_COLOR) if key else DEFAULT_COLOR
 
 
 def list_classes() -> list[str]:
@@ -94,30 +113,32 @@ def list_manufacturers() -> list[str]:
 TEAM_COLORS: dict[str, str] = {
     "TOYOTA GAZOO": "#EB0A1E",
     "AF CORSE": "#DC0000",
-    "PORSCHE PENSKE": "#C9A227",
-    "PENSKE": "#C9A227",
-    "JOTA": "#1FA82C",
-    "CADILLAC": "#941A1D",
+    "PORSCHE PENSKE": "#B08814",
+    "PENSKE": "#B08814",
+    "JOTA": "#1D942A",
+    "CADILLAC": "#C0292F",
     "BMW M TEAM WRT": "#0066B1",
     "WRT": "#0066B1",
-    "PEUGEOT": "#1C3A5E",
-    "ALPINE": "#005BA9",
-    "ASTON MARTIN": "#00665E",
-    "LAMBORGHINI": "#DDB321",
-    "UNITED AUTOSPORTS": "#FF7F0E",
-    "IRON DAMES": "#E75480",
-    "IRON LYNX": "#1A1A1A",
-    "CORVETTE": "#C5B358",
+    "PEUGEOT": "#2E669E",
+    "ALPINE": "#0068C2",
+    "ASTON MARTIN": "#007A6E",
+    "LAMBORGHINI": "#B58900",
+    "UNITED AUTOSPORTS": "#D96B00",
+    "IRON DAMES": "#D64272",
+    "IRON LYNX": "#666666",
+    "CORVETTE": "#9E8B22",
     "PROTON": "#E2001A",
 }
 
 
-def get_team_color(name: str) -> str:
+def get_team_color(name: str | None) -> str:
     """Return the hex colour for a team (matched on a distinctive substring).
 
     Case-insensitive; returns :data:`DEFAULT_COLOR` when nothing matches.
     """
-    upper = str(name).upper()
+    upper = _clean_key(name)
+    if not upper:
+        return DEFAULT_COLOR
     for key, color in TEAM_COLORS.items():
         if key in upper:
             return color
@@ -138,8 +159,8 @@ def get_car_style(car: str, class_name: str | None = None) -> dict[str, str]:
     black & white). Stable across calls and runs.
     """
     color = get_class_color(class_name) if class_name is not None else DEFAULT_COLOR
-    text = str(car)
-    key = int(text) if text.isdigit() else abs(hash(text))
+    text = str(car).strip()
+    key = int(text) if text.isdigit() else zlib.crc32(text.encode("utf-8"))
     return {
         "color": color,
         "dash": _DASHES[key % len(_DASHES)],

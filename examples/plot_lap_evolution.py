@@ -19,10 +19,8 @@ from endurancepy.core import Session
 
 def plot(session: Session, output: str | Path = "lap_evolution.png") -> Path:
     """Render the lap-time evolution scatter for a loaded session."""
-    import matplotlib
-
-    matplotlib.use("Agg")
-    import matplotlib.pyplot as plt
+    from matplotlib.backends.backend_agg import FigureCanvasAgg
+    from matplotlib.figure import Figure
 
     laps = session.laps
     clean = laps.pick_wo_box()
@@ -31,14 +29,19 @@ def plot(session: Session, output: str | Path = "lap_evolution.png") -> Path:
     # filtering would drop every lap; fall back to all non-pit laps in that case.
     clean = green if len(green) else clean
 
-    fig, ax = plt.subplots(figsize=(9, 5))
+    fig = Figure(figsize=(9, 5))
+    FigureCanvasAgg(fig)
+    ax = fig.add_subplot(111)
     seen: set[str] = set()
     for class_name in sorted(laps["Class"].dropna().unique()):
         color = plotting.get_class_color(class_name)
         for _, car_laps in clean.pick_classes(class_name).groupby("CarNumber"):
+            valid = car_laps.dropna(subset=["LapNumber", "LapTime"])
+            if valid.empty:
+                continue
             ax.plot(
-                car_laps["LapNumber"],
-                car_laps["LapTime"].dt.total_seconds(),
+                valid["LapNumber"],
+                valid["LapTime"].dt.total_seconds(),
                 ".-",
                 color=color,
                 alpha=0.7,
@@ -47,13 +50,14 @@ def plot(session: Session, output: str | Path = "lap_evolution.png") -> Path:
             seen.add(class_name)
 
     ax.set_xlabel("Lap number")
-    ax.set_ylabel("Lap time (s)")
+    ax.set_ylabel("Lap time")
+    plotting.format_time_axis(ax, "y")
     ax.set_title("Lap-time evolution by class")
-    ax.legend()
+    if seen:
+        ax.legend()
 
     output = Path(output)
     fig.savefig(output, dpi=120, bbox_inches="tight")
-    plt.close(fig)
     return output
 
 
