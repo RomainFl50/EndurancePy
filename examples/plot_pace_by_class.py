@@ -19,10 +19,8 @@ from endurancepy.core import Session
 
 def plot(session: Session, output: str | Path = "pace_by_class.png") -> Path:
     """Render the pace-by-class box plot for a loaded session."""
-    import matplotlib
-
-    matplotlib.use("Agg")  # headless backend; safe in scripts/CI
-    import matplotlib.pyplot as plt
+    from matplotlib.backends.backend_agg import FigureCanvasAgg
+    from matplotlib.figure import Figure
 
     laps = session.laps
     clean = laps.pick_wo_box()
@@ -42,18 +40,21 @@ def plot(session: Session, output: str | Path = "pace_by_class.png") -> Path:
             labels.append(class_name)
             colors.append(plotting.get_class_color(class_name))
 
-    fig, ax = plt.subplots(figsize=(8, 5))
-    box = ax.boxplot(data, patch_artist=True)
-    for patch, color in zip(box["boxes"], colors, strict=False):
-        patch.set_facecolor(color)
-    ax.set_xticks(range(1, len(labels) + 1))
-    ax.set_xticklabels(labels)
-    ax.set_ylabel("Lap time (s)")
+    fig = Figure(figsize=(8, 5))
+    FigureCanvasAgg(fig)
+    ax = fig.add_subplot(111)
+    if data:
+        box = ax.boxplot(data, patch_artist=True)
+        for patch, color in zip(box["boxes"], colors, strict=False):
+            patch.set_facecolor(color)
+        ax.set_xticks(range(1, len(labels) + 1))
+        ax.set_xticklabels(labels)
+    ax.set_ylabel("Lap time")
+    plotting.format_time_axis(ax, "y")
     ax.set_title("Race pace by class (laps within 107% of class best)")
 
     output = Path(output)
     fig.savefig(output, dpi=120, bbox_inches="tight")
-    plt.close(fig)
     return output
 
 
