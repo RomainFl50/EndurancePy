@@ -8,42 +8,46 @@ on demand via the ``integration`` GitHub Actions workflow.
 from __future__ import annotations
 
 import os
-import urllib.request
-from pathlib import Path
 
 import pytest
 
 import endurancepy as ep
+from endurancepy.exceptions import SessionNotAvailableError
 
 _SEASON = "08_2018-2019"
-_SEASON_URL = "https://files.alkamelcloud.com/wec/manifests/results_08_2018-2019.json"
 pytestmark = pytest.mark.skipif(
     os.environ.get("ENDURANCEPY_NETWORK") != "1",
     reason="Set ENDURANCEPY_NETWORK=1 to run public-network checks",
 )
 
 
-def _portal_reachable() -> bool:
-    request = urllib.request.Request(
-        _SEASON_URL, headers={"User-Agent": "EndurancePy integration test"}
-    )
+@pytest.fixture(autouse=True)
+def _public_wec_portal(tmp_path_factory: pytest.TempPathFactory) -> None:
+    # Share downloads across checks, using the same access checks as the API.
+    cache = tmp_path_factory.getbasetemp() / "wec"
+    cache.mkdir(exist_ok=True)
+    ep.Cache.enable_cache(cache)
     try:
-        with urllib.request.urlopen(request, timeout=15) as response:
-            return response.status == 200
-    except Exception:
-        return False
+        ep.list_seasons("WEC")
+    except SessionNotAvailableError as exc:
+        pytest.skip(f"Public WEC discovery unavailable: {exc}")
 
 
 @pytest.mark.network
-def test_load_wec_spa_2019_via_discovery(tmp_path: Path) -> None:
-    if not _portal_reachable():
-        pytest.skip("Al Kamel portal not reachable from this environment")
+def test_load_wec_spa_2019_via_discovery() -> None:
+    # Both 2018 and 2019 have a Spa race in this manifest.
+    event = ep.get_event(2019, "WEC", 7, season=_SEASON)
+    session = event.get_race()
+    session.load(weather=False)
 
-    ep.Cache.enable_cache(str(tmp_path))
-    session = ep.get_session(2019, "WEC", "Spa", "Race")
-    session.load(season=_SEASON)
-
-    assert len(session.laps) > 100
+    assert session.results.iloc[0]["CarNumber"] == "8"
+    assert session.results.iloc[0]["Laps"] == 133
+    laps = session.laps
+    assert laps["LapNumber"].eq(laps.groupby("CarNumber").cumcount() + 1).all()
+    assert not laps.duplicated(["LapNumber", "Position"]).any()
+    assert (
+        laps.groupby("CarNumber")["Time"].diff().dropna().dt.total_seconds().gt(0).all()
+    )
     assert len(session.results) > 0
     assert session.results.iloc[0]["Position"] == 1
     assert set(session.laps["Class"].dropna().unique())  # multi-class data present
@@ -51,9 +55,6 @@ def test_load_wec_spa_2019_via_discovery(tmp_path: Path) -> None:
 
 @pytest.mark.network
 def test_event_schedule_via_discovery() -> None:
-    if not _portal_reachable():
-        pytest.skip("Al Kamel portal not reachable from this environment")
-
     schedule = ep.get_event_schedule(2019, "WEC", season=_SEASON)
     # a full WEC superseason has many events, not just the last one
     assert len(schedule) > 5
@@ -75,9 +76,6 @@ def test_event_schedule_via_discovery() -> None:
 
 @pytest.mark.network
 def test_list_and_resolve_seasons() -> None:
-    if not _portal_reachable():
-        pytest.skip("Al Kamel portal not reachable from this environment")
-
     seasons = ep.list_seasons("WEC")
     assert _SEASON in seasons
     # season id resolved automatically from the year (no explicit season=)
