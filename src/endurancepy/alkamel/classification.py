@@ -30,6 +30,17 @@ from endurancepy.core import SessionResults
 if TYPE_CHECKING:
     from endurancepy.core import Session
 
+_UNCLASSIFIED = {
+    "RETIRED",
+    "NOT CLASSIFIED",
+    "EXCLUDED",
+    "NOT STARTED",
+    "DISQUALIFIED",
+    "DNF",
+    "DNS",
+    "DSQ",
+    "NC",
+}
 _DRIVER_COLUMNS = ["DRIVER_1", "DRIVER_2", "DRIVER_3", "DRIVER_4", "DRIVER_5"]
 
 
@@ -138,11 +149,13 @@ def to_results(raw: pd.DataFrame, *, session: Session | None = None) -> SessionR
         }
     )
     summary = summary.sort_values("Position", kind="stable").reset_index(drop=True)
-    # Tied cars share a rank, and unplaced cars have no class position.
+    # Race files can give even retired cars a numeric result order. Preserve
+    # that order, but only rank classified cars within a class. A missing
+    # STATUS (e.g. qualifying) does not disqualify an entry.
+    unclassified = summary["Status"].str.upper().isin(_UNCLASSIFIED)
+    ranked = summary["Position"].mask(unclassified)
     summary["PositionInClass"] = (
-        summary.groupby("Class", sort=False)["Position"]
-        .rank(method="min")
-        .astype("Int64")
+        ranked.groupby(summary["Class"], sort=False).rank(method="min").astype("Int64")
     )
     summary["ClassifiedPosition"] = summary["Position"].astype("string")
     summary["ClassifiedPositionInClass"] = summary["PositionInClass"].astype("string")

@@ -275,3 +275,47 @@ def test_wide_classification_crew_in_numeric_slot_order() -> None:
         b"1;007;TWO;A;ONE;C;ONE;B\n2;7;THREE;;;;;"
     )
     assert result["Crew"].tolist() == ["A ONE; B TWO; C", "THREE"]
+
+
+def test_entirely_empty_pit_time_still_counts_crossing() -> None:
+    laps = read_analysis(
+        b"NUMBER;LAP_NUMBER;LAP_TIME;ELAPSED;CROSSING_FINISH_LINE_IN_PIT;PIT_TIME\n"
+        b"7;1;90;90;B;\n7;2;90;180;;\n"
+    )
+    assert str(laps["PitTime"].dtype) == "timedelta64[ns]"
+    assert laps["PitTime"].isna().all()
+    assert (
+        laps["PitInTime"].iloc[0]
+        == laps["PitOutTime"].iloc[1]
+        == pd.Timedelta(seconds=90)
+    )
+    assert laps["Stint"].tolist() == [1, 2]
+
+
+def test_unclassified_retirement_has_no_class_position() -> None:
+    results = read_classification(
+        b"NUMBER;POSITION;CLASS;LAPS;STATUS\n7;1;GT;4;Classified\n8;;GT;3;Retired"
+    )
+    retired = results.iloc[1]
+    assert retired["Status"] == "Retired"
+    assert retired["Laps"] == 3
+    assert pd.isna(retired["Position"])
+    assert pd.isna(retired["PositionInClass"])
+    assert pd.isna(retired["ClassifiedPositionInClass"])
+
+
+@pytest.mark.parametrize(
+    "status",
+    ["Retired", "Not classified", "Excluded", "Not started", "DNF", "DNS", "DSQ"],
+)
+def test_numeric_result_order_does_not_invent_a_class_rank(status: str) -> None:
+    results = read_classification(
+        (
+            "NUMBER;POSITION;CLASS;STATUS\n7;1;GT;Classified\n"
+            f"8;2;GT;{status}\n9;3;GT;Classified"
+        ).encode()
+    )
+    assert results["Position"].tolist() == [1, 2, 3]
+    assert pd.isna(results.loc[1, "PositionInClass"])
+    assert pd.isna(results.loc[1, "ClassifiedPositionInClass"])
+    assert results.loc[2, "PositionInClass"] == 2
