@@ -12,6 +12,9 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 import pandas as pd
 
+from endurancepy._types import LAPS_COLUMNS
+from endurancepy.logger import LOGGER
+
 if TYPE_CHECKING:
     from endurancepy.core import Laps, Session
 
@@ -97,33 +100,134 @@ _BATTLE_DTYPES: dict[str, str] = {
 }
 
 
-def _car_key(car: str) -> tuple[int, Any]:
+def _car_key(car: str) -> tuple[int, int, str]:
+    """Sort key putting numeric car numbers first, in numeric order."""
     text = str(car)
-    return (0, int(text)) if text.isdigit() else (1, text)
+    return (0, int(text), text) if text.isdecimal() else (1, 0, text)
 
 
 def _empty(dtypes: dict[str, str]) -> pd.DataFrame:
     return pd.DataFrame({name: [] for name in dtypes}).astype(dtypes)
 
 
-def _drivers(values: pd.Series) -> str:
-    return "; ".join(dict.fromkeys(values.dropna().astype(str)))
-
-
-def _clean_laps(group: pd.DataFrame) -> pd.DataFrame:
-    """Timed laps with no pit in/out — representative of pure pace."""
-    mask = group["LapTime"].notna()
-    if "PitInTime" in group:
-        mask &= group["PitInTime"].isna()
-    if "PitOutTime" in group:
-        mask &= group["PitOutTime"].isna()
-    return group[mask]
+def _duration(value: str | float | pd.Timedelta) -> pd.Timedelta:
+    """A user-given duration; bare numbers are seconds (not pandas' nanoseconds)."""
+    if isinstance(value, (int, float)):
+        return pd.Timedelta(seconds=value)
+    return pd.Timedelta(value)
 
 
 def _laps_frame(source: Any) -> pd.DataFrame:
     """Accept a Session (use its ``laps``) or a Laps/DataFrame directly."""
     laps = getattr(source, "laps", source)
     return pd.DataFrame(laps)
+
+
+def _typed_laps(
+    source: Any, *, required: tuple[str, ...], optional: tuple[str, ...] = ()
+) -> pd.DataFrame | None:
+    """The requested lap columns with their schema dtypes, in lap order.
+
+    Returns ``None`` when a ``required`` column is absent; laps with no value in
+    a required column are dropped. Absent ``optional`` columns come back empty,
+    so tables can be built from old caches and hand-made frames alike. The input
+    is never modified and its index is ignored.
+    """
+    frame = _laps_frame(source)
+    if not set(required) <= set(frame.columns):
+        return None
+    names = dict.fromkeys(("CarNumber", "LapNumber", *required, *optional))
+    index = pd.RangeIndex(len(frame))
+    columns = {}
+    for name in names:
+        dtype = LAPS_COLUMNS[name]
+        if name in frame and frame[name].notna().any():
+            columns[name] = pd.Series(frame[name].array, index=index).astype(dtype)
+        else:
+            # An all-missing column may have any dtype, including one that does
+            # not cast (NaT is a datetime to pandas), so it is rebuilt as well.
+            columns[name] = pd.Series(None, index=index, dtype=dtype)
+    laps = pd.DataFrame(columns).dropna(subset=list(required))
+    laps = laps.sort_values("LapNumber", kind="stable")
+    _warn_if_repeated(laps)
+    return laps
+
+
+def _warn_if_repeated(laps: pd.DataFrame) -> None:
+    known = laps[["CarNumber", "LapNumber"]].dropna()
+    repeated = int(known.duplicated().sum())
+    if repeated:
+        LOGGER.warning(
+            "%d laps share their car and lap number with another one. Were several "
+            "sessions concatenated? Analyse one session at a time.",
+            repeated,
+        )
+
+
+def _is_clean(laps: pd.DataFrame) -> pd.Series:
+    """Timed laps with no pit in/out — representative of pure pace."""
+    return (
+        laps["LapTime"].notna() & laps["PitInTime"].isna() & laps["PitOutTime"].isna()
+    )
+
+
+def _is_green(laps: pd.DataFrame) -> pd.Series:
+    """Laps that crossed the line under a green flag."""
+    return laps["TrackStatus"].str.upper().eq("GF").fillna(False).astype(bool)
+
+
+def _is_fully_green(laps: pd.DataFrame) -> pd.Series:
+    """Laps that also *started* under green, opening lap excluded.
+
+    The timing data only has the flag at the finish line, so the first lap after
+    a neutralisation reads green although most of it was slow. When the source
+    records no flag at all, every lap but the first qualifies.
+    """
+    raced = laps["LapNumber"].ne(1)
+    if laps["TrackStatus"].isna().all():
+        return raced
+    green = _is_green(laps)
+    started = green.groupby(laps["CarNumber"]).shift(fill_value=True)
+    return raced & green & started
+
+
+#: Lap columns needed by :func:`_pace_table`.
+_PACE_COLUMNS = ("Class", "LapTime", "PitInTime", "PitOutTime", "TrackStatus")
+
+
+def _pace_table(laps: pd.DataFrame, keys: list[str], *, green_only: bool) -> Any:
+    """Laps, span and pace statistics per ``keys`` group, indexed by ``keys``."""
+    clean = _is_clean(laps)
+    if green_only:
+        clean &= _is_fully_green(laps)
+        used = clean
+    else:
+        has_clean = clean.groupby([laps[key] for key in keys]).transform("any")
+        used = clean | (~has_clean & laps["LapTime"].notna())
+    # Aggregate the used laps only: pandas 2.0 counts NaT in a grouped median.
+    seconds = laps["LapTime"].dt.total_seconds()
+    pace = laps.assign(_Seconds=seconds, _Clean=clean)[used]
+    # (x, y) of the clean laps, centred on the group mean.
+    fitted = pace[pace["_Clean"] & pace["LapNumber"].notna()]
+    grouped = fitted.groupby(keys)
+    x = fitted["LapNumber"] - grouped["LapNumber"].transform("mean")
+    y = fitted["_Seconds"] - grouped["_Seconds"].transform("mean")
+    sums = (
+        fitted[keys].assign(xy=x * y, xx=x * x).groupby(keys)[["xy", "xx"]].sum()
+    )  # least-squares slope = sum(xy) / sum(xx), 0 / 0 = NaN for a single lap
+
+    table = laps.groupby(keys, sort=True).agg(
+        Class=("Class", "last"),
+        Laps=("CarNumber", "size"),
+        StartLap=("LapNumber", "min"),
+        EndLap=("LapNumber", "max"),
+    )
+    figures = pace.groupby(keys).agg(
+        BestLap=("LapTime", "min"),
+        MedianLap=("LapTime", "median"),
+        Consistency=("_Seconds", "std"),
+    )
+    return table.join(figures).assign(Degradation=sums["xy"] / sums["xx"])
 
 
 def pit_stops(
@@ -138,51 +242,34 @@ def pit_stops(
     ``settle`` laps after it (`PosAfter`). `PlacesGained = PosBefore - PosAfter` is
     a rough undercut/overcut outcome (positive = places gained across the stop).
     Ordered by lap then car.
+
+    A car that retires in the pits has a last row with no `PosAfter`. Positions
+    are not corrected for rivals' own stops: with staggered strategies part of
+    `PlacesGained` is given back when they pit in turn.
     """
-    frame = _laps_frame(source)
-    if frame.empty or "PitInTime" not in frame:
-        return _empty(_PIT_STOP_DTYPES)
-    stops = frame[frame["PitInTime"].notna()]
-    if stops.empty:
+    details = ("Stint", "PitTime", "Class", "Manufacturer", "Team", "Position")
+    laps = _typed_laps(
+        source, required=("CarNumber",), optional=("PitInTime", *details)
+    )
+    if laps is None or laps["PitInTime"].isna().all():
         return _empty(_PIT_STOP_DTYPES)
 
-    positions: dict[tuple[str, float], int] = {}
-    if "Position" in frame:
-        located = frame.dropna(subset=["LapNumber", "Position"])
-        positions = {
-            (str(car), float(lap)): int(pos)
-            for car, lap, pos in zip(
-                located["CarNumber"],
-                located["LapNumber"],
-                located["Position"],
-                strict=True,
-            )
-        }
+    crossings = zip(laps["CarNumber"], laps["LapNumber"], strict=True)
+    positions = dict(zip(crossings, laps["Position"], strict=True))
+    table = laps[laps["PitInTime"].notna()].rename(
+        columns={"LapNumber": "Lap", "Team": "TeamName"}
+    )
 
-    rows = []
-    for stop in stops.itertuples(index=False):
-        car = str(stop.CarNumber)
-        lap = float(stop.LapNumber)
-        before = positions.get((car, lap - 1))
-        after = positions.get((car, lap + settle))
-        rows.append(
-            {
-                "CarNumber": stop.CarNumber,
-                "Lap": stop.LapNumber,
-                "Stint": stop.Stint,
-                "PitTime": stop.PitTime,
-                "Class": stop.Class,
-                "Manufacturer": stop.Manufacturer,
-                "TeamName": stop.Team,
-                "PosBefore": before,
-                "PosAfter": after,
-                "PlacesGained": (
-                    before - after if before is not None and after is not None else None
-                ),
-            }
-        )
-    table = pd.DataFrame(rows).astype(_PIT_STOP_DTYPES)
-    return table.sort_values(["Lap", "CarNumber"]).reset_index(drop=True)
+    def position(offset: int) -> pd.Series:
+        wanted = zip(table["CarNumber"], table["Lap"] + offset, strict=True)
+        found = [positions.get(crossing, np.nan) for crossing in wanted]
+        return pd.Series(found, index=table.index, dtype="float64")
+
+    before, after = position(-1), position(settle)
+    table = table.assign(
+        PosBefore=before, PosAfter=after, PlacesGained=before - after
+    ).sort_values(["Lap", "CarNumber"], kind="stable")
+    return table[list(_PIT_STOP_DTYPES)].astype(_PIT_STOP_DTYPES).reset_index(drop=True)
 
 
 def fuel_corrected(source: Laps | Session | pd.DataFrame, *, rate: float) -> pd.Series:
@@ -193,96 +280,86 @@ def fuel_corrected(source: Laps | Session | pd.DataFrame, *, rate: float) -> pd.
     of fuel already burned) back onto each lap, so the returned lap times are
     comparable at a common fuel load — what's left is tyre degradation, traffic
     and driver pace. Returns a ``Timedelta`` Series aligned to the laps.
+
+    Every stop is assumed to fill the tank and every lap to burn the same amount,
+    neutralised laps included. Pass whole stints: the first lap *present* for a
+    stint counts as its start, so filter the result rather than the input.
     """
     frame = _laps_frame(source)
-    if frame.empty or "LapTime" not in frame:
-        return pd.Series([], dtype="timedelta64[ns]")
+    if not {"CarNumber", "LapNumber", "LapTime"} <= set(frame.columns):
+        return pd.Series(pd.NaT, index=frame.index, dtype="timedelta64[ns]")
     by = ["CarNumber", "Stint"] if "Stint" in frame else ["CarNumber"]
-    stint_start = frame.groupby(by)["LapNumber"].transform("min")
-    burned = frame["LapNumber"] - stint_start  # laps of fuel used (0 at stint start)
+    lap_number = frame["LapNumber"].astype("float64")
+    stint_start = lap_number.groupby([frame[key] for key in by]).transform("min")
+    burned = lap_number - stint_start  # laps of fuel used (0 at stint start)
     correction = pd.to_timedelta(rate * burned, unit="s")
-    return frame["LapTime"] + correction
+    return (frame["LapTime"] + correction).astype("timedelta64[ns]")
 
 
-def stint_summary(source: Laps | Session | pd.DataFrame) -> pd.DataFrame:
+def stint_summary(
+    source: Laps | Session | pd.DataFrame, *, green_only: bool = False
+) -> pd.DataFrame:
     """One row per ``(car, stint)``: pace and tyre/fuel degradation.
 
     For each stint: its driver(s), lap span, best and median lap (over clean laps
-    — timed, no pit in/out), and **`Degradation`**, the slope of lap time vs
+    — timed, no pit in/out; over all timed laps when the stint has no clean one),
+    and **`Degradation`**, the least-squares slope of clean lap time vs
     lap-in-stint in seconds/lap (positive = slowing; ``NaN`` with fewer than two
     clean laps). Ordered by car then stint.
+
+    By default clean laps **include laps run under a safety car, FCY or red
+    flag**, which can dominate the slope and even flip its sign. With
+    ``green_only=True`` best lap, median and slope use only laps that started and
+    ended under green, without the opening lap (missing when a stint has none);
+    if the source records no flags, only the opening lap is left out. Prefer it
+    to compare degradation.
+
+    The slope is an ordinary fit: over a handful of laps, or with one very slow
+    lap (spin, repair, traffic), it is mostly noise, so check `Laps` first. Fuel
+    burn-off is part of it; see :func:`fuel_corrected`.
+
+    `BestLap` is the raw minimum, so it can be a lap the officials later deleted.
+    The official best is only marked per car (`IsPersonalBest`), not per stint or
+    driver: use :meth:`Laps.pick_fastest` for it.
     """
-    frame = _laps_frame(source)
-    if frame.empty or "Stint" not in frame:
+    laps = _typed_laps(
+        source, required=("CarNumber", "Stint"), optional=("Driver", *_PACE_COLUMNS)
+    )
+    if laps is None or laps.empty:
         return _empty(_STINT_DTYPES)
 
-    rows = []
-    for (car, stint), group in frame.dropna(subset=["Stint"]).groupby(
-        ["CarNumber", "Stint"], sort=True
-    ):
-        clean = _clean_laps(group)
-        pace = clean if not clean.empty else group[group["LapTime"].notna()]
-        rows.append(
-            {
-                "CarNumber": car,
-                "Stint": stint,
-                "Class": group["Class"].iloc[-1],
-                "Driver": _drivers(group["Driver"]),
-                "Laps": len(group),
-                "StartLap": group["LapNumber"].min(),
-                "EndLap": group["LapNumber"].max(),
-                "BestLap": pace["LapTime"].min(),
-                "MedianLap": pace["LapTime"].median(),
-                "Degradation": _degradation(group, clean),
-            }
-        )
-    table = pd.DataFrame(rows).astype(_STINT_DTYPES)
-    return table.sort_values(["CarNumber", "Stint"]).reset_index(drop=True)
+    keys = ["CarNumber", "Stint"]
+    named = laps.dropna(subset=["Driver"]).drop_duplicates([*keys, "Driver"])
+    table = _pace_table(laps, keys, green_only=green_only)
+    drivers = named.groupby(keys)["Driver"].agg("; ".join)
+    table["Driver"] = drivers.reindex(table.index).astype("string").fillna("")
+    return table.reset_index()[list(_STINT_DTYPES)].astype(_STINT_DTYPES)
 
 
-def _degradation(stint: pd.DataFrame, clean: pd.DataFrame) -> float:
-    """Slope (s/lap) of clean lap time vs lap-in-stint; ``NaN`` if under 2 laps."""
-    if len(clean) < 2:
-        return float("nan")
-    start = stint["LapNumber"].min()
-    x = (clean["LapNumber"] - start + 1).to_numpy(dtype=float)
-    y = clean["LapTime"].dt.total_seconds().to_numpy(dtype=float)
-    return float(np.polyfit(x, y, 1)[0])
-
-
-def driver_summary(source: Laps | Session | pd.DataFrame) -> pd.DataFrame:
+def driver_summary(
+    source: Laps | Session | pd.DataFrame, *, green_only: bool = False
+) -> pd.DataFrame:
     """One row per ``(car, driver)``: laps, time in car, pace and consistency.
 
     Pace stats (`BestLap`, `MedianLap`, `Consistency` = std-dev in seconds) are
-    over clean laps (timed, no pit in/out); `TimeInCar` sums every timed lap the
-    driver did. Ordered by car then driver.
+    over clean laps (timed, no pit in/out; all timed laps when there is no clean
+    one); `TimeInCar` sums every timed lap the driver did, so the time of a stop
+    goes to the driver who leaves the pits. Ordered by car then driver.
+
+    By default clean laps **include laps run under a safety car, FCY or red
+    flag**, so `Consistency` measures the race's neutralisations more than the
+    driver. ``green_only=True`` restricts the pace stats to laps that started and
+    ended under green, without the opening lap, as in :func:`stint_summary`.
+    `BestLap` is the raw minimum there too, deleted laps included.
     """
-    frame = _laps_frame(source)
-    if frame.empty or "Driver" not in frame:
+    laps = _typed_laps(source, required=("CarNumber", "Driver"), optional=_PACE_COLUMNS)
+    if laps is None or laps.empty:
         return _empty(_DRIVER_DTYPES)
 
-    rows = []
-    for (car, driver), group in frame.dropna(subset=["Driver"]).groupby(
-        ["CarNumber", "Driver"], sort=True
-    ):
-        timed = group[group["LapTime"].notna()]
-        clean = _clean_laps(group)
-        pace = clean if not clean.empty else timed
-        seconds = pace["LapTime"].dt.total_seconds()
-        rows.append(
-            {
-                "CarNumber": car,
-                "Driver": driver,
-                "Class": group["Class"].iloc[-1],
-                "Laps": len(group),
-                "TimeInCar": timed["LapTime"].sum() if not timed.empty else pd.NaT,
-                "BestLap": pace["LapTime"].min(),
-                "MedianLap": pace["LapTime"].median(),
-                "Consistency": float(seconds.std()) if len(pace) >= 2 else float("nan"),
-            }
-        )
-    table = pd.DataFrame(rows).astype(_DRIVER_DTYPES)
-    return table.sort_values(["CarNumber", "Driver"]).reset_index(drop=True)
+    keys = ["CarNumber", "Driver"]
+    table = _pace_table(laps, keys, green_only=green_only)
+    table["TimeInCar"] = laps.groupby(keys)["LapTime"].sum(min_count=1)
+    return table.reset_index()[list(_DRIVER_DTYPES)].astype(_DRIVER_DTYPES)
 
 
 def lead_changes(
@@ -294,43 +371,52 @@ def lead_changes(
     ``ToLap``, ``Laps``); the transitions between rows are the lead changes. With
     ``in_class=True`` the lead is computed per class (``Class`` is set), otherwise
     overall (``Class`` is ``<NA>``). Ordered by first lap.
-    """
-    frame = _laps_frame(source)
-    column = "PositionInClass" if in_class else "Position"
-    if frame.empty or column not in frame or "LapNumber" not in frame:
-        return _empty(_LEAD_DTYPES)
 
-    leaders = frame[frame[column] == 1].dropna(subset=["LapNumber"])
+    The leader of a lap is the first car to complete it, so changes caused by pit
+    stops count, and places swapped back before the line do not. A lap has one
+    leader, even in a dead heat. Laps with no known leader are skipped: they do
+    not end a run, but are not counted in ``Laps``.
+    """
+    column = "PositionInClass" if in_class else "Position"
+    required = ("CarNumber", "LapNumber", column, *(("Class",) if in_class else ()))
+    laps = _typed_laps(source, required=required, optional=("Class", "Time"))
+    if laps is None:
+        return _empty(_LEAD_DTYPES)
+    leaders = laps[laps[column] == 1]
     if leaders.empty:
         return _empty(_LEAD_DTYPES)
+    if not in_class:
+        leaders = leaders.assign(Class=pd.NA).astype({"Class": "string"})
 
-    groups = leaders.groupby("Class") if in_class else [(pd.NA, leaders)]
-    rows = []
-    for klass, group in groups:
-        group = group.sort_values("LapNumber")
-        cars = group["CarNumber"].tolist()
-        laps = group["LapNumber"].tolist()
-        start = 0
-        for i in range(1, len(cars) + 1):
-            if i == len(cars) or cars[i] != cars[start]:
-                rows.append(
-                    {
-                        "Class": klass,
-                        "Leader": cars[start],
-                        "FromLap": laps[start],
-                        "ToLap": laps[i - 1],
-                        "Laps": i - start,
-                    }
-                )
-                start = i
-    table = pd.DataFrame(rows).astype(_LEAD_DTYPES)
+    leaders = leaders.sort_values(["Class", "LapNumber", "Time", "CarNumber"])
+    leaders = leaders.drop_duplicates(["Class", "LapNumber"])
+    table = (
+        leaders.groupby(_runs(leaders, ["Class", "CarNumber"]))
+        .agg(
+            Class=("Class", "first"),
+            Leader=("CarNumber", "first"),
+            FromLap=("LapNumber", "min"),
+            ToLap=("LapNumber", "max"),
+            Laps=("LapNumber", "size"),
+        )
+        .astype(_LEAD_DTYPES)
+    )
     return table.sort_values(["FromLap", "Class"]).reset_index(drop=True)
+
+
+def _runs(rows: pd.DataFrame, columns: list[str]) -> pd.Series:
+    """Number the runs of consecutive rows sharing the same ``columns``."""
+    changed = pd.Series(False, index=rows.index)
+    for name in columns:
+        codes = pd.Series(pd.factorize(rows[name])[0], index=rows.index)
+        changed |= codes.ne(codes.shift())
+    return changed.cumsum()
 
 
 def battles(
     source: Laps | Session | pd.DataFrame,
     *,
-    within: str = "1s",
+    within: str | float | pd.Timedelta = "1s",
     min_laps: int = 3,
     in_class: bool = True,
 ) -> pd.DataFrame:
@@ -342,62 +428,65 @@ def battles(
     position swap doesn't end the fight. With ``in_class=True`` the order is taken
     within each class. Returns one row per battle (the pair, lap span, and the
     closest / mean gap), ordered by first lap.
+
+    ``within`` is a duration (``"1s"``, a ``Timedelta``) or a number of seconds.
+    Gaps are measured at the finish line, whatever the flag: cars queueing behind
+    a safety car also count as nose-to-tail. A third car slipping in between
+    splits a battle in two.
     """
-    frame = _laps_frame(source)
-    if frame.empty or not {"LapNumber", "Time", "CarNumber"} <= set(frame.columns):
-        return _empty(_BATTLE_DTYPES)
-    threshold = pd.Timedelta(within)
-    work = frame.dropna(subset=["LapNumber", "Time"])
     keys = ["LapNumber", "Class"] if in_class else ["LapNumber"]
-    if in_class and "Class" not in work:
+    laps = _typed_laps(source, required=("CarNumber", "Time", *keys))
+    if laps is None or laps.empty:
         return _empty(_BATTLE_DTYPES)
 
-    # Per lap (and class), record adjacent pairs whose gap is within the threshold.
-    seen: dict[tuple[Any, str, str], list[tuple[float, pd.Timedelta]]] = {}
-    for key, group in work.groupby(keys, sort=True):
-        lap = key[0] if isinstance(key, tuple) else key
-        klass = key[1] if (in_class and isinstance(key, tuple)) else pd.NA
-        ordered = group.sort_values("Time")
-        cars = ordered["CarNumber"].tolist()
-        times = ordered["Time"].tolist()
-        for i in range(len(cars) - 1):
-            gap = times[i + 1] - times[i]
-            if gap <= threshold:
-                pair = tuple(sorted([cars[i], cars[i + 1]], key=_car_key))
-                seen.setdefault((klass, pair[0], pair[1]), []).append((float(lap), gap))
+    # Cars as integers in display order, to order pairs and break dead heats.
+    cars = sorted(laps["CarNumber"].unique(), key=_car_key)
+    rank = {car: i for i, car in enumerate(cars)}
+    laps = laps.assign(_Car=laps["CarNumber"].map(rank).astype("int64"))
+    laps = laps.sort_values([*keys, "Time", "_Car"])
+    laps = laps.drop_duplicates(["CarNumber", "LapNumber"])
 
-    rows = []
-    for (klass, car_a, car_b), entries in seen.items():
-        entries.sort(key=lambda item: item[0])
-        laps = [lap for lap, _ in entries]
-        gaps = [gap for _, gap in entries]
-        start = 0
-        for i in range(1, len(laps) + 1):
-            if i == len(laps) or laps[i] != laps[i - 1] + 1:
-                run = slice(start, i)
-                if i - start >= min_laps:
-                    run_gaps = gaps[run]
-                    rows.append(
-                        {
-                            "Class": klass,
-                            "CarA": car_a,
-                            "CarB": car_b,
-                            "FromLap": laps[start],
-                            "ToLap": laps[i - 1],
-                            "Laps": i - start,
-                            "MinGap": min(run_gaps),
-                            "MeanGap": sum(run_gaps, pd.Timedelta(0)) / len(run_gaps),
-                        }
-                    )
-                start = i
-    if not rows:
+    # Every car with the one just ahead of it, at the same lap (and class).
+    ahead = laps.groupby(keys)[["_Car", "Time"]].shift()
+    gap = laps["Time"] - ahead["Time"]
+    close = laps.assign(_Gap=gap, _Ahead=ahead["_Car"])[gap <= _duration(within)]
+    if close.empty:
         return _empty(_BATTLE_DTYPES)
-    table = pd.DataFrame(rows).astype(_BATTLE_DTYPES)
-    return table.sort_values(["FromLap", "Class", "CarA"]).reset_index(drop=True)
+    pairs = pd.DataFrame(
+        {
+            "Class": close["Class"] if in_class else pd.NA,
+            "CarA": close[["_Car", "_Ahead"]].min(axis=1).astype("int64"),
+            "CarB": close[["_Car", "_Ahead"]].max(axis=1).astype("int64"),
+            "Lap": close["LapNumber"],
+            "Gap": close["_Gap"],
+        }
+    ).sort_values(["Class", "CarA", "CarB", "Lap"])
+    # Constant along consecutive laps, so a missing lap starts a new run.
+    pairs["_Block"] = pairs["Lap"] - np.arange(len(pairs))
+
+    table = pairs.groupby(_runs(pairs, ["Class", "CarA", "CarB", "_Block"])).agg(
+        Class=("Class", "first"),
+        CarA=("CarA", "first"),
+        CarB=("CarB", "first"),
+        FromLap=("Lap", "min"),
+        ToLap=("Lap", "max"),
+        Laps=("Lap", "size"),
+        MinGap=("Gap", "min"),
+        MeanGap=("Gap", "mean"),
+    )
+    table = table[table["Laps"] >= min_laps]
+    table = table.assign(
+        CarA=[cars[i] for i in table["CarA"]], CarB=[cars[i] for i in table["CarB"]]
+    ).astype(_BATTLE_DTYPES)
+    return table.sort_values(["FromLap", "Class", "CarA", "CarB"]).reset_index(
+        drop=True
+    )
 
 
 def time_lost(
-    source: Laps | Session | pd.DataFrame, *, threshold: str = "0s"
+    source: Laps | Session | pd.DataFrame,
+    *,
+    threshold: str | float | pd.Timedelta = "0s",
 ) -> pd.DataFrame:
     """Per-car time lost relative to the car's own clean pace.
 
@@ -406,34 +495,38 @@ def time_lost(
     ``TimeLost`` sums, over those laps, how much each was slower than the
     reference by more than ``threshold`` — a rough proxy for traffic and mistakes
     (it also picks up tyre degradation). Ordered by car.
-    """
-    frame = _laps_frame(source)
-    if frame.empty or "LapTime" not in frame:
-        return _empty(_TIME_LOST_DTYPES)
-    margin = pd.Timedelta(threshold)
 
-    rows = []
-    for car, group in frame.dropna(subset=["LapTime"]).groupby("CarNumber", sort=True):
-        clean = _clean_laps(group)
-        if "TrackStatus" in clean.columns:
-            green = clean[clean["TrackStatus"] == "GF"]
-            pace = green if not green.empty else clean
-        else:
-            pace = clean
-        if pace.empty:
-            continue
-        reference = pace["LapTime"].median()
-        excess = pace["LapTime"] - reference
-        rows.append(
-            {
-                "CarNumber": car,
-                "Class": group["Class"].iloc[-1],
-                "Laps": len(pace),
-                "Reference": reference,
-                "TimeLost": excess[excess > margin].sum(),
-            }
-        )
-    if not rows:
+    ``threshold`` is a duration (``"2s"``, a ``Timedelta``) or a number of
+    seconds; a lap beyond it counts in full. "Green" is the flag at the finish
+    line, so the opening lap and the first lap after each neutralisation are
+    included and weigh heavily. Being the sum of one-sided deviations from a
+    median, ``TimeLost`` is positive even for a flawless race and grows with
+    ``Laps``: compare cars of the same class over similar distances.
+    """
+    laps = _typed_laps(
+        source, required=("CarNumber", "LapTime"), optional=_PACE_COLUMNS
+    )
+    if laps is None or laps.empty:
         return _empty(_TIME_LOST_DTYPES)
-    table = pd.DataFrame(rows).astype(_TIME_LOST_DTYPES)
-    return table.sort_values("CarNumber").reset_index(drop=True)
+    klass = laps.groupby("CarNumber")["Class"].last()
+    clean = laps[_is_clean(laps)]
+    green = _is_green(clean)
+    has_green = green.groupby(clean["CarNumber"]).transform("any")
+    pace = clean[green | ~has_green]
+    if pace.empty:
+        return _empty(_TIME_LOST_DTYPES)
+
+    reference = pace.groupby("CarNumber")["LapTime"].transform("median")
+    excess = pace["LapTime"] - reference
+    lost = excess.where(excess > _duration(threshold), pd.Timedelta(0))
+    table = (
+        pace.assign(_Reference=reference, _Lost=lost)
+        .groupby("CarNumber", sort=True)
+        .agg(
+            Laps=("LapTime", "size"),
+            Reference=("_Reference", "first"),
+            TimeLost=("_Lost", "sum"),
+        )
+    )
+    table = table.assign(Class=klass.reindex(table.index)).reset_index()
+    return table[list(_TIME_LOST_DTYPES)].astype(_TIME_LOST_DTYPES)
