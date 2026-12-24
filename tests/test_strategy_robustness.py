@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import warnings
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -13,6 +14,7 @@ import pytest
 
 import endurancepy as ep
 import reference
+from endurancepy.alkamel.analysis import read_analysis
 
 TABLES: dict[str, Callable[[Any], pd.DataFrame]] = {
     "pit_stops": ep.pit_stops,
@@ -230,3 +232,23 @@ def test_first_outing_is_neither_a_stop_nor_a_pace_lap() -> None:
     assert (stint["Stint"], stint["Laps"]) == (1, 4)
     assert stint["Degradation"] == pytest.approx(0.1)
     assert stint["MedianLap"] == pd.Timedelta(seconds=100.1)
+
+
+def test_pit_stops_with_nothing_but_pit_in_times() -> None:
+    laps = pd.DataFrame({"PitInTime": [pd.Timedelta(seconds=100)]})
+    stops = ep.pit_stops(laps)  # a stop of no known car cannot be listed
+    assert stops.empty
+    pd.testing.assert_series_equal(stops.dtypes, ep.pit_stops(RACE).dtypes)
+    # with the car known the stop is listed, whatever else is missing
+    stops = ep.pit_stops(laps.assign(CarNumber="7"))
+    assert stops["CarNumber"].tolist() == ["7"]
+    assert stops.drop(columns="CarNumber").isna().all(axis=None)
+
+
+def test_pit_stops_when_no_stop_has_a_pit_time() -> None:
+    laps = read_analysis(Path(__file__).parent / "fixtures" / "analysis_sample.csv")
+    laps.loc[laps["PitInTime"].notna(), "PitTime"] = pd.NaT
+    stops = ep.pit_stops(laps)
+    assert len(stops) == 1
+    assert stops["PitTime"].isna().all()
+    assert stops["PitTime"].dtype == "timedelta64[ns]"
