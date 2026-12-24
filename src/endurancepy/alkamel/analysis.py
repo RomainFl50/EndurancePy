@@ -28,8 +28,8 @@ import numpy as np
 import pandas as pd
 
 from endurancepy._types import LAPS_COLUMNS, LAPS_COMPAT_COLUMNS
-from endurancepy.alkamel.headers import read_alkamel_csv
-from endurancepy.alkamel.timeparse import parse_duration
+from endurancepy.alkamel.headers import _numeric, read_alkamel_csv
+from endurancepy.alkamel.timeparse import _durations
 from endurancepy.core import Laps
 
 if TYPE_CHECKING:
@@ -47,7 +47,16 @@ def read_analysis(
 
 
 def to_laps(raw: pd.DataFrame, *, session: Session | None = None) -> Laps:
-    """Convert a normalised Analysis DataFrame into a :class:`Laps`."""
+    """Convert normalised Analysis rows to laps, sorted by car and lap.
+
+    Exact repeats of a completed car-lap are counted once. Conflicting
+    duplicates raise ValueError. Positions and gaps require a car, a positive
+    lap number and elapsed time. Class metrics also require a known class.
+
+    IsPersonalBest marks LAP_IMPROVEMENT 1, 2 or 3 (including the session
+    best). A faster unmarked time remains in LapTime. Only when the whole file
+    lacks such markers do we flag each car's minimum timed lap, including ties.
+    """
     n = len(raw)
     index = pd.RangeIndex(n)
 
@@ -58,19 +67,25 @@ def to_laps(raw: pd.DataFrame, *, session: Session | None = None) -> Laps:
 
     def number(name: str) -> pd.Series:
         if name in raw.columns:
-            return pd.to_numeric(raw[name].reset_index(drop=True), errors="coerce")
+            return _numeric(raw[name])
         return pd.Series(np.nan, index=index)
 
     def duration(name: str) -> pd.Series:
         if name in raw.columns:
-            return pd.to_timedelta(raw[name].reset_index(drop=True).map(parse_duration))
+            times = _durations(raw[name])
+            return times.where(times >= pd.Timedelta(0))
         return pd.Series(pd.NaT, index=index, dtype="timedelta64[ns]")
 
     def sector(idx: int) -> pd.Series:
         seconds_col = f"S{idx}_SECONDS"
-        if seconds_col in raw.columns:
-            return pd.to_timedelta(number(seconds_col), unit="s")
-        return duration(f"S{idx}")
+        # Leave room to add all three sectors in nanoseconds.
+        limit = pd.Timedelta.max // 3
+        seconds = duration(seconds_col)
+        seconds = seconds.where(seconds <= limit)
+        if seconds.isna().any() and f"S{idx}" in raw.columns:
+            fallback = duration(f"S{idx}")
+            seconds = seconds.fillna(fallback.where(fallback <= limit))
+        return seconds
 
     df = pd.DataFrame(index=index)
     df["CarNumber"] = text("NUMBER")
@@ -79,54 +94,84 @@ def to_laps(raw: pd.DataFrame, *, session: Session | None = None) -> Laps:
     df["Team"] = text("TEAM")
     df["Class"] = text("CLASS")
     df["Manufacturer"] = text("MANUFACTURER")
-    df["LapNumber"] = number("LAP_NUMBER").astype("float64")
-    df["LapTime"] = duration("LAP_TIME")
+    lap = number("LAP_NUMBER")
+    df["LapNumber"] = lap.where((lap >= 0) & (lap % 1 == 0))
+    df["LapTime"] = duration("LAP_TIME").replace(pd.Timedelta(0), pd.NaT)
     df["Sector1Time"] = sector(1)
     df["Sector2Time"] = sector(2)
     df["Sector3Time"] = sector(3)
     df["Time"] = duration("ELAPSED")
     # Time of day (the CSV HOUR column) as decimal hours -> enables day/night.
-    df["Hour"] = duration("HOUR").dt.total_seconds() / 3600.0
+    df["Hour"] = (duration("HOUR").dt.total_seconds() / 3600.0) % 24
     df["SpeedST"] = number("TOP_SPEED").astype("float64")
     df["LapAvgSpeed"] = number("KPH").astype("float64")
     df["TrackStatus"] = text("FLAG_AT_FL")
-    df["IsPersonalBest"] = number("LAP_IMPROVEMENT").isin([1, 2])
+    marked = number("LAP_IMPROVEMENT").isin([1, 2, 3])
+    if not marked.any():
+        best = df["LapTime"].groupby(df["CarNumber"]).transform("min")
+        marked = df["LapTime"].eq(best)
+    df["IsPersonalBest"] = marked
 
     # Helper columns (dropped before returning).
-    crossing = (
-        raw["CROSSING_FINISH_LINE_IN_PIT"].reset_index(drop=True).str.upper()
-        if "CROSSING_FINISH_LINE_IN_PIT" in raw.columns
-        else pd.Series("", index=index)
-    )
-    df["_PitTime"] = duration("PIT_TIME")
-    df["_Pitted"] = (crossing == "B") | df["_PitTime"].notna()
+    crossing = text("CROSSING_FINISH_LINE_IN_PIT").fillna("").str.upper()
+    df["PitTime"] = duration("PIT_TIME")
+    df["_Pitted"] = crossing == "B"
+
+    # Count a repeated record only once. There is no reliable way to choose
+    # between conflicting records for the same completed car-lap.
+    keys = ["CarNumber", "LapNumber"]
+    duplicate = df.duplicated(keys) & df["CarNumber"].notna() & (lap > 0)
+    if duplicate.any():
+        if (duplicate & ~raw.reset_index(drop=True).duplicated()).any():
+            raise ValueError("Conflicting duplicate car/lap in Analysis CSV")
+        df = df.loc[~duplicate]
 
     # Order per car/lap so the shift-based derivations are correct.
     df = df.sort_values(["CarNumber", "LapNumber"]).reset_index(drop=True)
 
-    _derive_stints_and_pits(df)
+    out_lap = _derive_stints_and_pits(
+        df, has_crossings="CROSSING_FINISH_LINE_IN_PIT" in raw.columns
+    )
     _derive_sector_session_times(df)
     _derive_driver_change(df)
     _derive_positions(df)
     _derive_gaps(df)
-    _derive_accuracy(df)
+    _derive_accuracy(df, out_lap)
 
-    df["PitTime"] = df["_PitTime"]  # keep the reported pit time (in-laps only)
-    df = df.drop(columns=["_PitTime", "_Pitted"])
+    df = df.drop(columns=["_Pitted"])
     return _finalize(df, session=session)
 
 
-def _derive_stints_and_pits(df: pd.DataFrame) -> None:
-    pitted = df["_Pitted"]
+def _derive_stints_and_pits(df: pd.DataFrame, *, has_crossings: bool) -> pd.Series:
+    """Pair pit crossings with durations after sorting and deduplication.
+
+    WEC and ELMS Analysis files mark the in-lap with B and report PIT_TIME
+    on the out-lap. Consecutive B laps can each end a visit and start another.
+    PitInTime and PitOutTime are line-crossing proxies, not pit-lane timestamps.
+    """
     car = df["CarNumber"]
-    # A new stint starts on the lap *after* a pit-in lap.
-    df["Stint"] = (
-        pitted.groupby(car).transform(lambda s: s.shift(fill_value=False).cumsum()) + 1
-    ).astype("float64")
+    lap = df["LapNumber"]
+    reported = df["PitTime"]
+    adjacent = lap.groupby(car).diff().eq(1)
+    following = reported.where(adjacent).groupby(car).shift(-1)
+    if not has_crossings:
+        # Without a crossing column only a contiguous pair supports inference.
+        df["_Pitted"] = following.notna() & (lap > 0)
+    pitted = df["_Pitted"]
+    previous_stop = pitted.groupby(car).shift(fill_value=False)
+    after_stop = previous_stop & adjacent
+
+    # Preserve same-row exports only when the duration cannot belong to a
+    # previous stop and there is no duration on the following lap.
+    same_row = pitted & adjacent & ~previous_stop & (lap > 1) & following.isna()
+    df["PitTime"] = following.fillna(reported.where(same_row)).where(pitted)
+    df["Stint"] = previous_stop.groupby(car).cumsum().astype("float64") + 1
     df["PitInTime"] = df["Time"].where(pitted)
     df["LapStartTime"] = df["Time"] - df["LapTime"]
-    stint_start = df.groupby("CarNumber")["Stint"].transform(lambda s: s != s.shift())
-    df["PitOutTime"] = df["LapStartTime"].where(stint_start & (df["Stint"] > 1))
+    # Initial outings and orphan durations indicate an exit, not another stop.
+    out_lap = after_stop | (reported.notna() & ~same_row)
+    df["PitOutTime"] = df["LapStartTime"].where(out_lap)
+    return out_lap
 
 
 def _derive_sector_session_times(df: pd.DataFrame) -> None:
@@ -144,35 +189,27 @@ def _derive_driver_change(df: pd.DataFrame) -> None:
 
 def _derive_positions(df: pd.DataFrame) -> None:
     """Reconstruct overall and in-class position at each line crossing."""
-    car_class = dict(zip(df["CarNumber"], df["Class"], strict=False))
-    laps_done: dict[object, float] = {}
-    last_time: dict[object, pd.Timedelta] = {}
-    position = pd.Series(np.nan, index=df.index, dtype="float64")
-    position_in_class = pd.Series(np.nan, index=df.index, dtype="float64")
-
-    order = df.sort_values("Time", kind="stable")
-    for idx in order.index:
-        car = df.at[idx, "CarNumber"]
-        lap = df.at[idx, "LapNumber"]
-        time = df.at[idx, "Time"]
-        if pd.isna(time) or pd.isna(lap):
-            continue
-        laps_done[car] = lap
-        last_time[car] = time
-        cls = car_class.get(car)
-        rank = 1
-        rank_in_class = 1
-        for other, other_lap in laps_done.items():
-            if other == car:
-                continue
-            other_time = last_time[other]
-            ahead = (other_lap > lap) or (other_lap == lap and other_time < time)
-            if ahead:
+    # Keep only each car's latest crossing. Iterating tuples avoids repeated
+    # scalar DataFrame access on long races.
+    crossings = df[["CarNumber", "LapNumber", "Time", "Class"]]
+    valid = crossings.dropna(subset=["CarNumber", "LapNumber", "Time"])
+    order = valid[valid["LapNumber"] > 0].sort_values("Time", kind="stable")
+    latest: dict[str, tuple[float, pd.Timedelta, str | None]] = {}
+    position = np.full(len(df), np.nan)
+    position_in_class = np.full(len(df), np.nan)
+    for idx, car, lap, time, cls in order.itertuples(name=None):
+        if pd.isna(cls):
+            cls = None
+        latest[car] = lap, time, cls
+        rank = rank_in_class = 1
+        for other_lap, other_time, other_class in latest.values():
+            if other_lap > lap or (other_lap == lap and other_time < time):
                 rank += 1
-                if car_class.get(other) == cls:
+                if other_class == cls:
                     rank_in_class += 1
-        position.at[idx] = rank
-        position_in_class.at[idx] = rank_in_class
+        position[idx] = rank
+        if cls is not None:
+            position_in_class[idx] = rank_in_class
 
     df["Position"] = position
     df["PositionInClass"] = position_in_class
@@ -185,13 +222,14 @@ def _derive_gaps(df: pd.DataFrame) -> None:
     ``Time`` for that many laps; the gap is this car's ``Time`` minus that
     minimum (``0`` for the leader). The in-class variant compares within ``Class``.
     """
-    leader = df.groupby("LapNumber")["Time"].transform("min")
-    df["GapToLeader"] = df["Time"] - leader
-    leader_in_class = df.groupby(["LapNumber", "Class"])["Time"].transform("min")
-    df["GapToLeaderInClass"] = df["Time"] - leader_in_class
+    time = df["Time"].where(df["CarNumber"].notna() & (df["LapNumber"] > 0))
+    leader = time.groupby(df["LapNumber"]).transform("min")
+    df["GapToLeader"] = time - leader
+    leader_in_class = time.groupby([df["LapNumber"], df["Class"]]).transform("min")
+    df["GapToLeaderInClass"] = time - leader_in_class
 
 
-def _derive_accuracy(df: pd.DataFrame) -> None:
+def _derive_accuracy(df: pd.DataFrame, out_lap: pd.Series) -> None:
     sector_sum = df[["Sector1Time", "Sector2Time", "Sector3Time"]].sum(
         axis=1, min_count=3
     )
@@ -199,8 +237,8 @@ def _derive_accuracy(df: pd.DataFrame) -> None:
     flag = df["TrackStatus"].fillna("").str.upper()
     accurate = (
         df["LapTime"].notna()
-        & df["PitInTime"].isna()
-        & df["PitOutTime"].isna()
+        & ~df["_Pitted"]
+        & ~out_lap
         & (flag == "GF")
         & (consistent | sector_sum.isna())
     )

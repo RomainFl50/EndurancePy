@@ -8,7 +8,8 @@ Targets the race classification layout (verified real header)::
 
 Times use an apostrophe for minutes (e.g. ``5:44'41.101``, ``1'58.056``). The
 parser is tolerant: practice/qualifying classifications use a different, wider
-schema, so missing columns are simply left empty. When a Classification CSV is
+schema with DRIVER1_FIRSTNAME / DRIVER1_SECONDNAME through driver 6.
+Missing columns are left empty. When a Classification CSV is
 not available, results are instead derived from the laps (see
 :mod:`endurancepy.results`).
 """
@@ -22,13 +23,24 @@ import numpy as np
 import pandas as pd
 
 from endurancepy._types import RESULTS_COLUMNS
-from endurancepy.alkamel.headers import read_alkamel_csv
-from endurancepy.alkamel.timeparse import parse_duration
+from endurancepy.alkamel.headers import _numeric, read_alkamel_csv
+from endurancepy.alkamel.timeparse import _durations
 from endurancepy.core import SessionResults
 
 if TYPE_CHECKING:
     from endurancepy.core import Session
 
+_UNCLASSIFIED = {
+    "RETIRED",
+    "NOT CLASSIFIED",
+    "EXCLUDED",
+    "NOT STARTED",
+    "DISQUALIFIED",
+    "DNF",
+    "DNS",
+    "DSQ",
+    "NC",
+}
 _DRIVER_COLUMNS = ["DRIVER_1", "DRIVER_2", "DRIVER_3", "DRIVER_4", "DRIVER_5"]
 
 
@@ -39,14 +51,11 @@ def _empty_column(dtype: str, index: pd.Index) -> pd.Series:
         return pd.Series(pd.NaT, index=index, dtype="datetime64[ns]")
     if dtype == "float64":
         return pd.Series(np.nan, index=index, dtype="float64")
+    if dtype == "Int64":
+        return pd.Series(pd.NA, index=index, dtype=dtype)
     if dtype == "boolean":
         return pd.Series(pd.NA, index=index, dtype="boolean")
     return pd.Series(pd.NA, index=index, dtype="string")
-
-
-def _parse_clock(value: object) -> pd.Timedelta:
-    """Parse an Al Kamel classification time (minutes use an apostrophe)."""
-    return parse_duration(str(value).replace("'", ":"))
 
 
 def read_classification(
@@ -83,9 +92,16 @@ def to_results(raw: pd.DataFrame, *, session: Session | None = None) -> SessionR
     def clock(series: pd.Series | None) -> pd.Series:
         if series is None:
             return pd.Series(pd.NaT, index=index, dtype="timedelta64[ns]")
-        return pd.to_timedelta(series.map(_parse_clock))
+        return _durations(series.astype("string").str.replace("'", ":", regex=False))
 
-    position = pd.to_numeric(get("POSITION", "POS"), errors="coerce").astype("float64")
+    def counter(series: pd.Series | None, minimum: int) -> pd.Series:
+        if series is None:
+            return _empty_column("Int64", index)
+        values = _numeric(series)
+        valid = (values >= minimum) & (values < 2**63) & (values % 1 == 0)
+        return values.where(valid).astype("Int64")
+
+    position = counter(get("POSITION", "POS"), 1)
 
     driver_cols = [c for c in _DRIVER_COLUMNS if c in cols]
     if driver_cols:
@@ -100,7 +116,16 @@ def to_results(raw: pd.DataFrame, *, session: Session | None = None) -> SessionR
             .reset_index(drop=True)
         )
     else:
-        crew = pd.Series("", index=index)
+        # Wide practice/qualifying files split names into up to six slots.
+        names = []
+        for slot in range(1, 7):
+            first = text(get(f"DRIVER{slot}_FIRSTNAME")).fillna("")
+            last = text(get(f"DRIVER{slot}_SECONDNAME")).fillna("")
+            names.append((first + " " + last).str.strip())
+        crew = pd.Series(
+            ["; ".join(filter(None, row)) for row in zip(*names, strict=True)],
+            index=index,
+        )
 
     vehicle = get("VEHICLE")
     manufacturer = get("MANUFACTURER")
@@ -120,19 +145,20 @@ def to_results(raw: pd.DataFrame, *, session: Session | None = None) -> SessionR
             "Time": clock(get("TOTAL_TIME")),
             "BestLapTime": clock(get("FL_TIME", "TIME")),
             "Status": text(get("STATUS")),
-            "Laps": pd.to_numeric(get("LAPS"), errors="coerce").astype("float64"),
+            "Laps": counter(get("LAPS"), 0),
         }
     )
-    summary = summary.sort_values("Position").reset_index(drop=True)
+    summary = summary.sort_values("Position", kind="stable").reset_index(drop=True)
+    # Race files can give even retired cars a numeric result order. Preserve
+    # that order, but only rank classified cars within a class. A missing
+    # STATUS (e.g. qualifying) does not disqualify an entry.
+    unclassified = summary["Status"].str.upper().isin(_UNCLASSIFIED)
+    ranked = summary["Position"].mask(unclassified)
     summary["PositionInClass"] = (
-        summary.groupby("Class", sort=False).cumcount() + 1
-    ).astype("float64")
-    summary["ClassifiedPosition"] = summary["Position"].map(
-        lambda p: str(int(p)) if pd.notna(p) else pd.NA
+        ranked.groupby(summary["Class"], sort=False).rank(method="min").astype("Int64")
     )
-    summary["ClassifiedPositionInClass"] = summary["PositionInClass"].map(
-        lambda p: str(int(p)) if pd.notna(p) else pd.NA
-    )
+    summary["ClassifiedPosition"] = summary["Position"].astype("string")
+    summary["ClassifiedPositionInClass"] = summary["PositionInClass"].astype("string")
 
     columns: dict[str, pd.Series] = {}
     for name, dtype in RESULTS_COLUMNS.items():

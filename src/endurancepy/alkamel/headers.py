@@ -4,17 +4,19 @@ The Analysis CSV is semicolon-separated, UTF-8 **with BOM**, and the first ~15
 header tokens carry a leading space (e.g. ``" DRIVER_NUMBER"``). The header also
 drifts across seasons/series (older files lack ``Sn_SECONDS``/``FLAG_AT_FL``; the
 IMSA "WithSections" variant adds intermediate-loop columns) and the rows have a
-trailing separator (an empty final column). Reading therefore: uses the
-``utf-8-sig`` encoding, keeps every value as a stripped string, normalises header
-names, and drops empty/unnamed columns. Parsers then match columns by name.
+trailing separator (an empty final column). Read fields as stripped strings,
+normalise header names and drop unnamed columns. Parsers match columns by name.
 """
 
 from __future__ import annotations
 
+import csv
 import io
 import os
+from collections import Counter
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 
 #: Encoding to use when reading Al Kamel CSV files (handles the BOM).
@@ -47,26 +49,73 @@ def read_alkamel_csv(source: bytes | str | os.PathLike[str]) -> pd.DataFrame:
     pandas.DataFrame
         All values as stripped strings; columns normalised (upper-case, no BOM
         or surrounding spaces); empty/unnamed trailing columns dropped.
-    """
-    buffer: io.BytesIO | Path
-    if isinstance(source, (bytes, bytearray)):
-        buffer = io.BytesIO(bytes(source))
-    else:
-        buffer = Path(source)
 
-    frame = pd.read_csv(
-        buffer,
-        sep=CSV_SEPARATOR,
-        dtype=str,
-        encoding=CSV_ENCODING,
-        keep_default_na=False,
-        na_filter=False,
+    Semicolon, comma and tab separators are accepted. UTF-8 is preferred,
+    with support for BOM-marked UTF-16 and legacy Windows-1252. Missing
+    trailing fields are padded. Duplicate headers, extra data fields, malformed
+    quoting and HTML responses raise ValueError.
+    """
+    data = (
+        source if isinstance(source, (bytes, bytearray)) else Path(source).read_bytes()
     )
-    frame.columns = pd.Index(normalize_headers(list(frame.columns)))
-    # Drop empty/unnamed columns (e.g. from the trailing separator).
-    keep = [col for col in frame.columns if col and not col.startswith("UNNAMED")]
-    frame = frame.loc[:, keep]
-    # Strip every value.
-    for col in frame.columns:
-        frame[col] = frame[col].str.strip()
-    return frame
+    if data.startswith((b"\xff\xfe", b"\xfe\xff")):
+        text = data.decode("utf-16")
+    else:
+        try:
+            text = data.decode(CSV_ENCODING)
+        except UnicodeDecodeError:
+            if data.startswith(b"\xef\xbb\xbf"):
+                raise  # explicitly UTF-8, possibly truncated
+            text = data.decode("cp1252")
+    if "\x00" in text:
+        raise ValueError("Unexpected NUL byte in Al Kamel CSV")
+    text = text.lstrip(" \r\n")
+    if not text.strip():
+        raise pd.errors.EmptyDataError("Missing Al Kamel CSV header")
+    if text.lstrip().startswith("<"):
+        raise ValueError("Expected Al Kamel CSV, received HTML or XML")
+
+    # Detect the separator from the header only. Decimal commas and quoted
+    # punctuation in data rows must not influence the choice.
+    header = text.split("\n", 1)[0].split("\r", 1)[0]
+    unquoted = "".join(header.split('"')[::2])
+    sep = next((c for c in (CSV_SEPARATOR, "\t", ",") if c in unquoted), CSV_SEPARATOR)
+    reader = csv.reader(
+        io.StringIO(text, newline=""), delimiter=sep, skipinitialspace=True, strict=True
+    )
+    try:
+        names = normalize_headers(next(reader))
+        keep = {
+            i: name
+            for i, name in enumerate(names)
+            if name and not name.startswith("UNNAMED")
+        }
+        for name, count in Counter(keep.values()).items():
+            if count > 1:
+                raise ValueError(f"Duplicate Al Kamel CSV column: {name}")
+        if not keep:
+            raise pd.errors.EmptyDataError("Missing Al Kamel CSV header")
+
+        # pandas can infer an index from excess fields, silently shifting
+        # every value. Accept trailing separators and pad truncated rows.
+        rows = []
+        for row in reader:
+            if not row:
+                continue
+            if any(field.strip() for field in row[len(names) :]):
+                raise ValueError(f"Extra CSV field on line {reader.line_num}")
+            rows.append([row[i].strip() if i < len(row) else "" for i in keep])
+    except csv.Error as exc:
+        raise ValueError(f"Invalid CSV on line {reader.line_num}: {exc}") from exc
+    return pd.DataFrame(rows, columns=list(keep.values()), dtype=str)
+
+
+def _numeric(values: pd.Series) -> pd.Series:
+    """Parse finite numeric fields, including decimal commas."""
+    text = (
+        values.reset_index(drop=True)
+        .astype("string")
+        .str.replace(",", ".", regex=False)
+    )
+    numbers = pd.to_numeric(text, errors="coerce").astype("float64")
+    return numbers.where(np.isfinite(numbers))
