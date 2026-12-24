@@ -20,6 +20,7 @@ from endurancepy.exceptions import DataNotLoadedError, SessionNotAvailableError
 from endurancepy.logger import LOGGER
 
 if TYPE_CHECKING:
+    from endurancepy.alkamel.discovery import ResultFile
     from endurancepy.events import Series
 
 __all__ = ["CarResult", "Lap", "Laps", "Session", "SessionResults"]
@@ -328,10 +329,6 @@ class Session:
 
     def _load_via_discovery(self, season: str, *, laps: bool, weather: bool) -> None:
         from endurancepy.alkamel import discovery
-        from endurancepy.alkamel.analysis import read_analysis
-        from endurancepy.alkamel.classification import read_classification
-        from endurancepy.alkamel.client import download
-        from endurancepy.alkamel.weather import read_weather
 
         host = self.series.host
         LOGGER.info(
@@ -353,6 +350,18 @@ class Session:
             session=self.name,
             series_keyword=self.series.keyword,
         )
+        self._load_files(files, laps=laps, weather=weather)
+
+    def _load_files(
+        self, files: dict[str, ResultFile], *, laps: bool, weather: bool
+    ) -> None:
+        """Load resolved files, shared by single-session and season discovery."""
+        from endurancepy.alkamel.analysis import read_analysis
+        from endurancepy.alkamel.classification import read_classification
+        from endurancepy.alkamel.client import download
+        from endurancepy.alkamel.weather import read_weather
+
+        host = self.series.host
         LOGGER.info(
             "Resolved files: %s",
             ", ".join(f"{kind}={rf.filename}" for kind, rf in files.items()) or "none",

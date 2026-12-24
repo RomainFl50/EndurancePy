@@ -163,9 +163,11 @@ its keep for analysts.
 
 Zoom out from one race to the title fight.
 
-- **Series-specific points** on top of the generic `compute_standings` — WEC /
-  IMSA / ELMS systems, Le Mans multipliers, drop scores, pole / fastest-lap
-  points.
+- ✅ **Series-specific points** — [year-specific presets](docs/standings.md),
+  round scores, drop scores and bonuses. Verified the WEC 2024 LMGT3 teams
+  trophy. Other titles still need validation and eligibility data.
+- ✅ **Season loader** — `get_season`, sequential session loading, combined
+  results and standings. Reuse `driver_pace` for multi-round pace comparisons.
 - **Cross-event trends** — a car / driver / manufacturer's form across a season;
   qualifying vs race pace; grid vs finish.
 - **Driver categories** (Bronze / Silver / Gold / Platinum) and **entry metadata**

@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `get_season` and `Season` load race sessions sequentially, combine results
+  and compute standings with calendar round numbers. Use `laps=False` to load
+  classifications only.
+- `PointsScheme` and `POINTS_PRESETS` cover WEC 2024/2025, IMSA WeatherTech
+  2024 and ELMS 2026. `compute_standings` accepts round names, qualifying
+  data, bonuses, dropped scores and source points. See the [regulations and
+  LMGT3 validation](docs/standings.md).
+
 - `driver_pace`: season-level driver pace ranking across several rounds, as a
   percentage gap to each class's best representative pace (mean of a driver's
   fastest clean laps), optionally grouped by FIA category (supplied by the

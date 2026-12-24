@@ -119,7 +119,7 @@ and runnable **[examples/](examples/)** (scripts + a Jupyter notebook) for more.
 - [x] Auto-discovery: `Session.load(season=...)` finds & downloads the files
 - [x] `Event` / `EventSchedule` + `list_seasons` (browse seasons; year auto-resolves)
 - [x] `plotting` colour helpers (by class / manufacturer)
-- [x] Championship standings (configurable points calculator)
+- [x] [Season loading and championship standings](docs/standings.md) with configurable points and year-specific presets
 - [ ] Docs, tests, packaging & PyPI release
 - [ ] **0.3.0 — plotting**: chart helpers (strategy, race trace, pace…), colour/style
   system, lap-time axes, track-status overlay
@@ -138,7 +138,7 @@ evaluation.
 | `Lap.get_telemetry()` (`Telemetry`) | — | **no public endurance telemetry** |
 | `fastf1.Cache` | `ep.Cache` | on-disk cache (essential for 24h races) |
 | `fastf1.plotting` | `ep.plotting` | colours by class/team/manufacturer |
-| `fastf1.ergast` | `ep.standings` (later) | rebuilt from results |
+| `fastf1.ergast` | `ep.get_season` / `ep.compute_standings` | rebuilt from results |
 
 ## Contributing
 

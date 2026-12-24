@@ -119,3 +119,26 @@ def test_plot_race_trace(session: Session, tmp_path: Path) -> None:
     pytest.importorskip("plotly")
     output = _load("plot_race_trace").plot(session, tmp_path / "trace.html")
     assert output.exists() and output.stat().st_size > 0
+
+
+def test_season_example(monkeypatch: pytest.MonkeyPatch, mock_manifests: Any) -> None:
+    paths = [
+        f"Results/13_2024/{event}/267_FIA WEC/202406011200_{label}/Classification.CSV"
+        for event, pole in [
+            ("01_LOSAIL", "Hyperpole LMGT3"),
+            ("02_LE MANS", "Hyperpole"),
+        ]
+        for label in ("Race", pole)
+    ]
+    mock_manifests(paths, seasons=("13_2024",))
+
+    def download(url: str) -> bytes:
+        guest = "LE%20MANS" in url or "LE MANS" in url
+        numbers = ["9", "2", "1"] if guest else ["1", "2"]
+        rows = [f"{i};{num};LMGT3;Classified;1" for i, num in enumerate(numbers, 1)]
+        return ("POSITION;NUMBER;CLASS;STATUS;LAPS\n" + "\n".join(rows)).encode()
+
+    monkeypatch.setattr("endurancepy.alkamel.client.download", download)
+    table = _load("season_example").lmgt3()
+    assert table.CarNumber.tolist() == ["2", "1"]
+    assert table.Points.tolist() == [78, 75]
