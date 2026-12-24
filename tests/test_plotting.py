@@ -166,8 +166,8 @@ def test_plot_fastest_laps_delta_to_best() -> None:
     assert [t.name for t in fig.data] == ["HYPERCAR", "LMGT3"]
     # cars ordered quickest-first; the overall best gets a zero-length bar
     assert fig.layout.yaxis.categoryarray == ("7", "8", "83")
-    assert fig.data[0].x[0] == 0.0  # car 7, fastest overall
-    assert fig.data[0].x[1] == 0.5  # car 8, +0.5s
+    assert fig.data[0].x[0] == 0.0  # car 7, fastest overall (1:34.500, PB)
+    assert fig.data[0].x[1] == 1.0  # car 8, 1:35.500 (PB; lap 3 1:35.000 is FCY)
 
 
 def test_plot_stint_pace_one_line_per_stint() -> None:
