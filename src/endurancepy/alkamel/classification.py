@@ -22,8 +22,8 @@ import numpy as np
 import pandas as pd
 
 from endurancepy._types import RESULTS_COLUMNS
-from endurancepy.alkamel.headers import read_alkamel_csv
-from endurancepy.alkamel.timeparse import parse_duration
+from endurancepy.alkamel.headers import _numeric, read_alkamel_csv
+from endurancepy.alkamel.timeparse import _durations
 from endurancepy.core import SessionResults
 
 if TYPE_CHECKING:
@@ -39,14 +39,11 @@ def _empty_column(dtype: str, index: pd.Index) -> pd.Series:
         return pd.Series(pd.NaT, index=index, dtype="datetime64[ns]")
     if dtype == "float64":
         return pd.Series(np.nan, index=index, dtype="float64")
+    if dtype == "Int64":
+        return pd.Series(pd.NA, index=index, dtype=dtype)
     if dtype == "boolean":
         return pd.Series(pd.NA, index=index, dtype="boolean")
     return pd.Series(pd.NA, index=index, dtype="string")
-
-
-def _parse_clock(value: object) -> pd.Timedelta:
-    """Parse an Al Kamel classification time (minutes use an apostrophe)."""
-    return parse_duration(str(value).replace("'", ":"))
 
 
 def read_classification(
@@ -83,9 +80,16 @@ def to_results(raw: pd.DataFrame, *, session: Session | None = None) -> SessionR
     def clock(series: pd.Series | None) -> pd.Series:
         if series is None:
             return pd.Series(pd.NaT, index=index, dtype="timedelta64[ns]")
-        return pd.to_timedelta(series.map(_parse_clock))
+        return _durations(series.astype("string").str.replace("'", ":", regex=False))
 
-    position = pd.to_numeric(get("POSITION", "POS"), errors="coerce").astype("float64")
+    def counter(series: pd.Series | None, minimum: int) -> pd.Series:
+        if series is None:
+            return _empty_column("Int64", index)
+        values = _numeric(series)
+        valid = (values >= minimum) & (values < 2**63) & (values % 1 == 0)
+        return values.where(valid).astype("Int64")
+
+    position = counter(get("POSITION", "POS"), 1)
 
     driver_cols = [c for c in _DRIVER_COLUMNS if c in cols]
     if driver_cols:
@@ -120,19 +124,18 @@ def to_results(raw: pd.DataFrame, *, session: Session | None = None) -> SessionR
             "Time": clock(get("TOTAL_TIME")),
             "BestLapTime": clock(get("FL_TIME", "TIME")),
             "Status": text(get("STATUS")),
-            "Laps": pd.to_numeric(get("LAPS"), errors="coerce").astype("float64"),
+            "Laps": counter(get("LAPS"), 0),
         }
     )
-    summary = summary.sort_values("Position").reset_index(drop=True)
+    summary = summary.sort_values("Position", kind="stable").reset_index(drop=True)
+    # Tied cars share a rank, and unplaced cars have no class position.
     summary["PositionInClass"] = (
-        summary.groupby("Class", sort=False).cumcount() + 1
-    ).astype("float64")
-    summary["ClassifiedPosition"] = summary["Position"].map(
-        lambda p: str(int(p)) if pd.notna(p) else pd.NA
+        summary.groupby("Class", sort=False)["Position"]
+        .rank(method="min")
+        .astype("Int64")
     )
-    summary["ClassifiedPositionInClass"] = summary["PositionInClass"].map(
-        lambda p: str(int(p)) if pd.notna(p) else pd.NA
-    )
+    summary["ClassifiedPosition"] = summary["Position"].astype("string")
+    summary["ClassifiedPositionInClass"] = summary["PositionInClass"].astype("string")
 
     columns: dict[str, pd.Series] = {}
     for name, dtype in RESULTS_COLUMNS.items():

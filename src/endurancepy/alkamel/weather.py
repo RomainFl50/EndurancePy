@@ -18,7 +18,7 @@ import numpy as np
 import pandas as pd
 
 from endurancepy._types import WEATHER_COLUMNS
-from endurancepy.alkamel.headers import read_alkamel_csv
+from endurancepy.alkamel.headers import _numeric, read_alkamel_csv
 
 
 def read_weather(source: bytes | str | os.PathLike[str]) -> pd.DataFrame:
@@ -32,14 +32,14 @@ def to_weather(raw: pd.DataFrame) -> pd.DataFrame:
 
     def num(name: str) -> pd.Series:
         if name in raw.columns:
-            return pd.to_numeric(raw[name].reset_index(drop=True), errors="coerce")
+            return _numeric(raw[name])
         return pd.Series(np.nan, index=index)
 
     epoch = num("TIME_UTC_SECONDS")
-    if epoch.notna().any():
-        time = pd.to_timedelta(epoch - epoch.min(), unit="s")
-    else:
-        time = pd.Series(pd.NaT, index=index, dtype="timedelta64[ns]")
+    limit = pd.Timedelta.max.total_seconds()
+    epoch = epoch.where(epoch.abs() < limit)
+    elapsed = epoch - epoch.min()
+    time = pd.to_timedelta(elapsed.where(elapsed < limit), unit="s", errors="coerce")
 
     data = {
         "Time": time,

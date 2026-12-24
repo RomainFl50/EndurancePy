@@ -1,0 +1,206 @@
+"""Synthetic edge cases for the Al Kamel CSV parsers."""
+
+from __future__ import annotations
+
+import pandas as pd
+import pytest
+
+from endurancepy._types import (
+    LAPS_COLUMNS,
+    LAPS_COMPAT_COLUMNS,
+    RESULTS_COLUMNS,
+    WEATHER_COLUMNS,
+)
+from endurancepy.alkamel.analysis import read_analysis
+from endurancepy.alkamel.classification import read_classification
+from endurancepy.alkamel.headers import read_alkamel_csv
+from endurancepy.alkamel.timeparse import parse_duration, parse_elapsed
+from endurancepy.alkamel.weather import read_weather
+
+
+def test_exact_durations() -> None:
+    assert parse_duration("262.143") == pd.Timedelta(milliseconds=262143)
+    assert parse_duration(" -1:02,030 ") == -pd.Timedelta(milliseconds=62030)
+    assert parse_elapsed("25:10:01.123456789") == pd.Timedelta(
+        hours=25, minutes=10, seconds=1, nanoseconds=123456789
+    )
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        None,
+        pd.NA,
+        float("nan"),
+        "",
+        "inf",
+        "1e20",
+        "9" * 5000,
+        "1:-5",
+        "--1",
+        "1:60",
+        "1:60:00",
+        "1.5:02",
+        "1:02:03:04",
+        "bad",
+    ],
+)
+def test_invalid_duration(value: object) -> None:
+    assert pd.isna(parse_duration(value))
+
+
+@pytest.mark.parametrize("encoding", ["utf-8-sig", "utf-16", "cp1252"])
+@pytest.mark.parametrize("sep", [";", ",", "\t"])
+def test_csv_dialects(encoding: str, sep: str) -> None:
+    data = (
+        f' Team{sep} number\n "Caf\u00e9{sep} ""GT"""{sep}007{sep}\n'
+        f'"multi\nline"{sep}7A\n'
+    ).encode(encoding)
+    frame = read_alkamel_csv(data)
+    assert frame["NUMBER"].tolist() == ["007", "7A"]
+    assert frame["TEAM"].tolist() == [f'Caf\u00e9{sep} "GT"', "multi\nline"]
+
+
+@pytest.mark.parametrize(
+    ("data", "message"),
+    [
+        (b"\xef\xbb\xbf  <!doctype html>\n<html>", "HTML"),
+        (b"<html>\n<body>Oops</body>", "HTML"),
+        (b"NUMBER; number\n7;8", "NUMBER"),
+        (b"NUMBER;NUMBER\n7;8", "NUMBER"),
+        (b"NUMBER;TEAM\n007;GT;unexpected", "line 2"),
+        (b'NUMBER;TEAM\n007;"cut off', "line 2"),
+        (b"NUMBER;TEAM\n007;A\x00B", "NUL"),
+    ],
+)
+def test_invalid_csv(data: bytes, message: str) -> None:
+    with pytest.raises(ValueError, match=message):
+        read_alkamel_csv(data)
+
+
+def test_no_header() -> None:
+    with pytest.raises(pd.errors.EmptyDataError):
+        read_alkamel_csv(b"\xef\xbb\xbf \n")
+
+
+@pytest.mark.parametrize("row", [b"", b"007;"])
+def test_typed_empty_or_partial_input(row: bytes) -> None:
+    for frame, schema in [
+        (read_classification(b"NUMBER;FL_TIME;TOTAL_TIME\n" + row), RESULTS_COLUMNS),
+        (
+            read_analysis(b"NUMBER;LAP_TIME;PIT_TIME\n" + row),
+            {**LAPS_COLUMNS, **LAPS_COMPAT_COLUMNS},
+        ),
+        (read_weather(b"TIME_UTC_SECONDS;AIR_TEMP\n" + row), WEATHER_COLUMNS),
+    ]:
+        assert len(frame) == int(bool(row))
+        assert frame.dtypes.astype(str).to_dict() == schema
+
+
+def test_missing_identity_does_not_change_the_leader() -> None:
+    laps = read_analysis(
+        b"NUMBER;LAP_NUMBER;ELAPSED;CLASS\n"
+        b";1;10;GT\n7;1;90;GT\n007;1;89;\n7A;1;91;GT\n8;;92;GT\n9;0;0;GT"
+    ).set_index("CarNumber")
+    assert laps.loc["7", "Position"] == 2
+    assert laps.loc["7", "GapToLeader"] == pd.Timedelta(seconds=1)
+    assert laps.loc["7", "GapToLeaderInClass"] == pd.Timedelta(0)
+    assert laps.loc["7A", "PositionInClass"] == 2
+    assert pd.isna(laps.loc["007", "PositionInClass"])
+    assert laps["Position"].isna().sum() == 3
+    assert laps["GapToLeader"].isna().sum() == 3
+
+
+def test_tied_retired_and_lapped_cars_at_midnight() -> None:
+    laps = read_analysis(
+        b"NUMBER;LAP_NUMBER;ELAPSED;HOUR\n"
+        b"007;1;23:59:59;23:59:59\n7;1;23:59:59;23:59:59\n"
+        b"007;2;24:01:00;00:01:00\n7A;1;24:02:00;24:02:00"
+    )
+    assert laps["Position"].tolist() == [1, 1, 1, 3]
+    assert laps["PositionInClass"].isna().all()
+    assert laps["Hour"].iloc[1] == pytest.approx(1 / 60)
+    assert laps["Hour"].iloc[-1] == pytest.approx(2 / 60)
+    assert laps["Time"].iloc[-1] == pd.Timedelta(hours=24, minutes=2)
+    assert laps["GapToLeader"].iloc[-1] == pd.Timedelta(seconds=121)
+
+
+def test_repeated_pit_lap_and_missing_out_lap() -> None:
+    laps = read_analysis(
+        b"NUMBER;LAP_NUMBER;ELAPSED;LAP_TIME;PIT_TIME;FLAG_AT_FL\n"
+        b"7;1;90;90;3;GF\n7;1;90;90;3;GF\n7;3;270;90;;GF\n"
+        b"7;4;;90;5;GF\n7;5;450;90;;GF"
+    )
+    assert laps["Stint"].tolist() == [1, 2, 2, 3]
+    assert laps["PitOutTime"].isna().tolist() == [True, True, True, False]
+    assert laps["IsAccurate"].tolist() == [False, True, False, False]
+
+
+def test_conflicting_laps_are_ambiguous() -> None:
+    with pytest.raises(ValueError, match="duplicate|Duplicate"):
+        read_analysis(b"NUMBER;LAP_NUMBER;ELAPSED\n007;1;90\n007;1;91")
+
+
+def test_sector_fallback_and_decimal_comma() -> None:
+    laps = read_analysis(
+        b"NUMBER;S1;S1_SECONDS;KPH;S2_SECONDS;S3_SECONDS\n"
+        b"7;28.5;;172,5;28,7;inf\n8;27;27.1;165;30;31"
+    )
+    assert laps["Sector1Time"].tolist() == [
+        pd.Timedelta(milliseconds=28500),
+        pd.Timedelta(milliseconds=27100),
+    ]
+    assert laps["LapAvgSpeed"].iloc[0] == 172.5
+    assert laps["Sector2Time"].iloc[0] == pd.Timedelta(milliseconds=28700)
+    assert pd.isna(laps["Sector3Time"].iloc[0])
+
+
+def test_classification_ties_and_unplaced_cars() -> None:
+    results = read_classification(
+        b"NUMBER;POS;CLASS;LAPS;STATUS;TIME\n"
+        b"007;1;GT;4;;1'20,123\n7;1;GT;4;;\n7A;3;GT;3;;\n"
+        b"8;;GT;0;DNS;\n9;DNF;GT;1;Retired;"
+    )
+    assert results["CarNumber"].tolist() == ["007", "7", "7A", "8", "9"]
+    assert results["PositionInClass"].iloc[:3].tolist() == [1, 1, 3]
+    assert results["ClassifiedPositionInClass"].iloc[3:].isna().all()
+    assert results["BestLapTime"].iloc[0] == pd.Timedelta(milliseconds=80123)
+
+
+def test_invalid_classification_counters() -> None:
+    results = read_classification(
+        b"NUMBER;POSITION;LAPS\n7;1.5;2.5\n8;inf;-1\n9;0;1e30"
+    )
+    assert results[["Position", "Laps"]].isna().all().all()
+
+
+def test_weather_invalid_epoch_and_decimal_comma() -> None:
+    weather = read_weather(b"TIME_UTC_SECONDS;AIR_TEMP\n10;6,1\ninf;8\n1e30;inf\n70;9")
+    assert weather["Time"].iloc[3] == pd.Timedelta(seconds=60)
+    assert weather["Time"].iloc[1:3].isna().all()
+    assert weather["AirTemp"].iloc[0] == 6.1
+    assert pd.isna(weather["AirTemp"].iloc[2])
+
+
+def test_quoted_header_and_unnamed_first_field() -> None:
+    data = b'NUMBER,"unused;field",TEAM\n007,X,GT'
+    assert read_alkamel_csv(data)["NUMBER"].tolist() == ["007"]
+    data = b"\tNUMBER\tTEAM\n\t007\tGT"
+    assert read_alkamel_csv(data)["NUMBER"].tolist() == ["007"]
+
+
+def test_invalid_racing_times_do_not_count_as_fast_laps() -> None:
+    laps = read_analysis(
+        b"NUMBER;LAP_TIME;FLAG_AT_FL;S1;S2;S3\n"
+        b"7;-123;GF;;;\n8;0;GF;;;\n"
+        b"9;90;GF;9000000000;9000000000;9000000000"
+    )
+    assert laps["LapTime"].iloc[:2].isna().all()
+    assert not laps["IsAccurate"].iloc[:2].any()
+    assert laps["Sector1Time"].isna().all()
+
+
+def test_unrepresentable_weather_interval() -> None:
+    weather = read_weather(b"TIME_UTC_SECONDS\n-9000000000\n9000000000")
+    assert weather["Time"].iloc[0] == pd.Timedelta(0)
+    assert pd.isna(weather["Time"].iloc[1])
