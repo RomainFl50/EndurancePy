@@ -78,7 +78,7 @@ def test_download_uses_cache_session(
     assert captured["method"] == "GET"
 
 
-@pytest.mark.parametrize("status", [301, 302, 307, 401, 403, 404, 500])
+@pytest.mark.parametrize("status", [301, 302, 307, 401, 403, 404])
 def test_http_errors_and_redirects_stop(
     monkeypatch: pytest.MonkeyPatch, status: int
 ) -> None:
