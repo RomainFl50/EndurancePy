@@ -129,13 +129,17 @@ class Laps(_Metadata, pd.DataFrame):
     def pick_fastest(self, only_by_time: bool = False) -> Lap | None:
         """Return the fastest lap, or ``None`` if there is none.
 
-        Only personal-best flags are considered by default. Some archives do
-        not supply these flags. Use ``only_by_time=True`` for the lowest time
-        regardless of flags. Ties return the first matching row.
+        Prefer laps marked as personal bests. If this selection has no such
+        markers, or ``only_by_time=True``, use the lowest time regardless of
+        flags. Ties return the first matching row.
         """
         if not isinstance(only_by_time, bool):
             raise TypeError("only_by_time must be a boolean")
-        candidates = self if only_by_time else self[self._truthy("IsPersonalBest")]
+        candidates = self
+        if not only_by_time and "IsPersonalBest" in self:
+            marked = self._truthy("IsPersonalBest")
+            if marked.any():
+                candidates = self[marked]
         candidates = candidates[candidates["LapTime"].notna()]
         if len(candidates) == 0:
             return None
@@ -276,8 +280,9 @@ class Session:
     """Entry point for accessing the data of a single endurance session.
 
     A ``Session`` is normally created via :func:`endurancepy.get_session`. Most
-    data is only available after calling :meth:`load`. Data properties return
-    independent snapshots. Keep a local reference for repeated analysis.
+    data is only available after calling :meth:`load`. Data properties expose
+    the stored tables. Use ``.copy()`` before editing to avoid altering the session.
+    Edits do not invalidate previously derived results or track status.
     """
 
     def __init__(
@@ -372,7 +377,7 @@ class Session:
                     _resolve_season(self.series, self.year), laps=True, weather=weather
                 )
                 return
-            loaded = Laps(cached, session=self)
+            loaded = Laps(cached.copy(), session=self)
         self._load_sources(
             source=source if laps else None,
             results_source=results_source,
@@ -471,7 +476,7 @@ class Session:
             weather = read_weather(self._read_source(weather_source))
 
         if source is not None:
-            Cache.save_dataframe(self._cache_key(), pd.DataFrame(loaded))
+            Cache.save_dataframe(self._cache_key(), pd.DataFrame(loaded).copy())
         if loaded is not self._laps:
             self._track_status = None
         self._laps = loaded
@@ -502,14 +507,14 @@ class Session:
         """All laps of the session. Available after :meth:`load`."""
         if self._laps is None:
             raise DataNotLoadedError("Laps are not loaded; call Session.load() first.")
-        return self._laps.copy()
+        return self._laps
 
     @property
     def results(self) -> SessionResults:
         """Session classification (per car & per class).
 
-        Derived from :attr:`laps` (final order by laps then total time) when not
-        provided directly. Available once lap data is loaded.
+        Without a supplied classification, rank by best lap for practice,
+        qualifying and hyperpole, or by distance then elapsed time for races.
         """
         if self._results is None:
             if self._laps is None:
@@ -519,7 +524,7 @@ class Session:
             from endurancepy.results import from_laps
 
             self._results = from_laps(self._laps, session=self)
-        return self._results.copy()
+        return self._results
 
     @property
     def weather_data(self) -> pd.DataFrame:
@@ -528,7 +533,7 @@ class Session:
             raise DataNotLoadedError(
                 "Weather data is not loaded; call Session.load() first."
             )
-        return self._weather_data.copy()
+        return self._weather_data
 
     @property
     def track_status(self) -> pd.DataFrame:
@@ -545,7 +550,7 @@ class Session:
             from endurancepy.track_status import from_laps
 
             self._track_status = from_laps(self._laps)
-        return self._track_status.copy()
+        return self._track_status
 
     @property
     def cars(self) -> list[str]:

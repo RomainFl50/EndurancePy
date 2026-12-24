@@ -45,19 +45,38 @@ def test_unloaded_and_classification_only(session: Session) -> None:
         _ = session.laps
 
 
-def test_snapshot_isolation_and_repeat_load(session: Session) -> None:
+def test_mutable_tables_and_repeat_load(session: Session) -> None:
     session.load(source=LAPS, weather_source=WEATHER, results_source=OFFICIAL)
     for attr in ("laps", "results", "weather_data", "track_status"):
-        snapshot = getattr(session, attr)
-        column = snapshot.columns[0]
-        snapshot.pop(column)
-        assert column in getattr(session, attr)
+        table = getattr(session, attr)
+        table["Custom"] = 1
+        assert getattr(session, attr) is table
+        assert "Custom" in getattr(session, attr)
     session.load()
     assert session.cars == ["007", "7", "8"]
     assert len(session.weather_data) == 3
     reused = ep.get_session(2018, "WEC", 1, "Race")
     reused.load()
     assert len(reused.laps) == 11
+    assert "Custom" not in reused.laps
+
+
+def test_cached_frame_cannot_share_mutable_data(
+    session: Session,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    cache = {}
+    monkeypatch.setattr(
+        ep.Cache, "save_dataframe", lambda key, df: cache.update({key: df})
+    )
+    monkeypatch.setattr(ep.Cache, "load_dataframe", cache.get)
+    session.load(source=LAPS)
+    session.laps.loc[0, "LapNumber"] = 777
+    reused = ep.get_session(2018, "WEC", 1, "Race")
+    reused.load()
+    assert reused.laps.loc[0, "LapNumber"] == 1
+    reused.laps.loc[0, "LapNumber"] = 888
+    assert cache[session._cache_key()].loc[0, "LapNumber"] == 1
 
 
 def test_failed_reload_does_not_replace_data_or_cache(session: Session) -> None:
@@ -210,3 +229,61 @@ def test_unknown_final_time_never_borrows_a_previous_crossing() -> None:
     table = from_laps(laps)
     assert table.CarNumber.tolist() == ["7", "8", "83"]
     assert pd.isna(table.Time.iloc[1])
+
+
+TIMING = (
+    b"NUMBER;LAP_NUMBER;LAP_TIME;LAP_IMPROVEMENT;CLASS\n"
+    b"007;4;91.100;2;P\n007;6;90.900;0;P\n8;9;91.200;2;P\n9;8;92.000;0;GT"
+)
+
+
+@pytest.mark.parametrize(
+    "name", ["Free Practice 1", "FP2", "Qualifying P", "Q", "Hyperpole 2"]
+)
+def test_timed_session_best_valid_time_and_gap(name: str) -> None:
+    session = ep.get_session(2025, "WEC", 1, name)
+    laps = ep.read_analysis(TIMING, session=session)
+    original = laps.copy()
+    table = from_laps(laps)
+    assert table.session is session
+    assert table.CarNumber.tolist() == ["007", "8", "9"]
+    assert table.PositionInClass.tolist() == [1, 2, 1]
+    assert table.BestLapTime.iloc[0] == pd.Timedelta(milliseconds=91100)
+    assert table.BestLapTime.iloc[1] - table.BestLapTime.iloc[0] == pd.Timedelta(
+        milliseconds=100
+    )
+    assert table.BestLapTime.iloc[2] == pd.Timedelta(seconds=92)
+    assert laps.pick_fastest().LapNumber == 4
+    assert laps.pick_fastest(only_by_time=True).LapNumber == 6
+    pd.testing.assert_frame_equal(laps, original)
+
+
+def test_race_best_marker_does_not_change_distance_order(session: Session) -> None:
+    laps = ep.read_analysis(TIMING)
+    table = from_laps(laps, session=session)
+    assert table.CarNumber.tolist() == ["8", "9", "007"]
+    assert table.BestLapTime.iloc[-1] == pd.Timedelta(milliseconds=91100)
+    laps["IsPersonalBest"] = False
+    for unmarked in (laps, laps.drop(columns="IsPersonalBest")):
+        assert unmarked.pick_fastest().LapNumber == 6
+        assert from_laps(unmarked).BestLapTime.iloc[-1] == pd.Timedelta(
+            milliseconds=90900
+        )
+
+
+@pytest.mark.parametrize(
+    "partial", [b"NUMBER;LAP_TIME\n007;90", b"LAP_NUMBER;LAP_TIME\n1;90"]
+)
+def test_partial_analysis_with_no_rankable_lap(partial: bytes) -> None:
+    assert from_laps(ep.read_analysis(partial)).empty
+
+
+def test_no_time_has_no_qualifying_rank(session: Session) -> None:
+    session.name = "Qualifying"
+    laps = ep.read_analysis(TIMING, session=session)
+    laps.loc[laps.CarNumber == "007", "LapTime"] = pd.NaT
+    table = from_laps(laps)
+    assert table.CarNumber.tolist() == ["8", "9", "007"]
+    assert pd.isna(table.Position.iloc[-1])
+    assert pd.isna(table.PositionInClass.iloc[-1])
+    assert pd.isna(table.ClassifiedPosition.iloc[-1])

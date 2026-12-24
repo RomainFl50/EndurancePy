@@ -6,6 +6,7 @@ entries without a recorded lap. Do not infer a finishing status from distance.
 
 from __future__ import annotations
 
+import re
 from typing import TYPE_CHECKING
 
 import numpy as np
@@ -35,10 +36,25 @@ def _empty_column(dtype: str, index: pd.Index) -> pd.Series:
 def from_laps(laps: Laps, *, session: Session | None = None) -> SessionResults:
     """Reconstruct a :class:`SessionResults` from a :class:`Laps` table.
 
-    Cars are ranked by laps completed (descending) then total time (ascending),
-    both overall and within each class. Only identifiable cars with positive,
+    Practice, qualifying and hyperpole sessions rank by best lap. Subtract
+    the leader's BestLapTime for the gap. Race and unknown sessions rank by
+    completed laps then elapsed time. The session defaults to the laps' session.
+
+    Prefer marked personal bests per car, falling back to the raw minimum
+    only for cars without markers. Only identifiable cars with positive,
     whole lap numbers can be ranked. Status remains unknown.
     """
+    if session is None:
+        session = getattr(laps, "session", None)
+    timed = (
+        session is not None
+        and re.search(
+            r"\b(?:practice|qualifying|qualification|quali|hyperpole|fp\d*|q\d*)\b",
+            session.name,
+            re.IGNORECASE,
+        )
+        is not None
+    )
     frame = pd.DataFrame(laps)
     if not frame.empty:
         number = pd.to_numeric(frame["LapNumber"], errors="coerce")
@@ -60,19 +76,31 @@ def from_laps(laps: Laps, *, session: Session | None = None) -> SessionResults:
     summary = summary[["Class", "Manufacturer", "Team", "Time", "LapNumber"]].rename(
         columns={"Team": "TeamName", "LapNumber": "Laps"}
     )
-    summary["BestLapTime"] = groups["LapTime"].min()
+    times = frame["LapTime"]
+    if "IsPersonalBest" in frame:
+        marked = frame["IsPersonalBest"].fillna(False)
+        has_marker = marked.groupby(frame["CarNumber"], observed=True).transform("any")
+        times = times.where(marked | ~has_marker)
+    summary["BestLapTime"] = times.groupby(frame["CarNumber"], observed=True).min()
     summary["Crew"] = groups["Driver"].agg(
         lambda drivers: "; ".join(drivers.dropna().astype(str).unique())
     )
     summary = summary.reset_index()
-    summary = summary.sort_values(
-        ["Laps", "Time"], ascending=[False, True]
-    ).reset_index(drop=True)
+    if timed:
+        summary = summary.sort_values("BestLapTime", kind="stable", ignore_index=True)
+    else:
+        summary = summary.sort_values(
+            ["Laps", "Time"], ascending=[False, True], ignore_index=True
+        )
     summary["Position"] = summary.index + 1
     classes = summary["Class"].map(_name_key, na_action="ignore")
     summary["PositionInClass"] = (
         summary.groupby(classes, sort=False).cumcount() + 1
     ).astype("Int64")
+    if timed:
+        untimed = summary["BestLapTime"].isna()
+        summary["Position"] = summary["Position"].astype("Int64").mask(untimed)
+        summary["PositionInClass"] = summary["PositionInClass"].mask(untimed)
     summary["ClassifiedPosition"] = summary["Position"].astype("string")
     summary["ClassifiedPositionInClass"] = summary["PositionInClass"].astype("string")
 
