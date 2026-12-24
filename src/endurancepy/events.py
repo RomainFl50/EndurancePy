@@ -18,7 +18,7 @@ from typing import Any
 import pandas as pd
 from rapidfuzz import fuzz
 
-from endurancepy.core import Session
+from endurancepy.core import Session, _Metadata
 from endurancepy.exceptions import SeriesNotSupportedError, SessionNotAvailableError
 
 __all__ = [
@@ -108,6 +108,8 @@ _SESSION_DTYPES: dict[str, str] = {
 
 def _match_name(query: str, candidates: list[str]) -> str:
     """Best name match: substring containment (shortest), else partial_ratio."""
+    if not str(query).strip():
+        raise SessionNotAvailableError("Event name must not be blank.")
     if not candidates:
         raise SessionNotAvailableError(f"No events to match {query!r} against.")
     needle = str(query).strip().lower()
@@ -117,7 +119,7 @@ def _match_name(query: str, candidates: list[str]) -> str:
     return max(candidates, key=lambda c: fuzz.partial_ratio(needle, c.lower()))
 
 
-class EventSchedule(pd.DataFrame):
+class EventSchedule(_Metadata, pd.DataFrame):
     """A season's calendar for a given series (one row per event)."""
 
     _metadata = ["year", "series", "season"]
@@ -156,10 +158,10 @@ class EventSchedule(pd.DataFrame):
         return self[self["EventName"] == chosen].iloc[0]
 
 
-class Event(pd.Series):
+class Event(_Metadata, pd.Series):
     """A single event (race weekend / meeting)."""
 
-    _metadata = ["year", "series", "season"]
+    _metadata = ["name", "year", "series", "season"]
 
     @property
     def _constructor(self) -> type[Event]:
@@ -192,9 +194,8 @@ class Event(pd.Series):
 
         Returns a :class:`~pandas.DataFrame` (one row per session, ordered
         chronologically) with columns ``Session``, ``StartTime`` (date *and*
-        time of day) and ``Duration`` (the race length, derived from the portal's
-        per-hour folders; ``NaT`` for practice/qualifying, whose length the file
-        index does not encode).
+        time of day, without a time zone in the manifest) and ``Duration``
+        (race length from per-hour folders or ``NaT`` when unknown).
 
         Fetched on demand from the event's own portal page — the season calendar
         only lists the events, not the sessions inside each one.
@@ -219,10 +220,9 @@ class Event(pd.Series):
     def get_dates(self) -> tuple[dt.date, dt.date] | None:
         """The span of *dates* this event runs over: ``(first_day, last_day)``.
 
-        Dates only (no time of day) — the calendar amplitude of the race
-        weekend, e.g. ``(date(2019, 5, 2), date(2019, 5, 4))``. Returns ``None``
-        if no date can be resolved. Like :meth:`get_sessions`, this is fetched on
-        demand from the event's own page (it is not part of the season calendar).
+        Only session start dates are recorded. A race that continues into
+        the following day does not extend this span. Returns ``None`` when no
+        date can be resolved.
         """
         from endurancepy.alkamel import discovery
 
