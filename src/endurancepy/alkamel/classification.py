@@ -8,7 +8,8 @@ Targets the race classification layout (verified real header)::
 
 Times use an apostrophe for minutes (e.g. ``5:44'41.101``, ``1'58.056``). The
 parser is tolerant: practice/qualifying classifications use a different, wider
-schema, so missing columns are simply left empty. When a Classification CSV is
+schema with DRIVER1_FIRSTNAME / DRIVER1_SECONDNAME through driver 6.
+Missing columns are left empty. When a Classification CSV is
 not available, results are instead derived from the laps (see
 :mod:`endurancepy.results`).
 """
@@ -104,7 +105,16 @@ def to_results(raw: pd.DataFrame, *, session: Session | None = None) -> SessionR
             .reset_index(drop=True)
         )
     else:
-        crew = pd.Series("", index=index)
+        # Wide practice/qualifying files split names into up to six slots.
+        names = []
+        for slot in range(1, 7):
+            first = text(get(f"DRIVER{slot}_FIRSTNAME")).fillna("")
+            last = text(get(f"DRIVER{slot}_SECONDNAME")).fillna("")
+            names.append((first + " " + last).str.strip())
+        crew = pd.Series(
+            ["; ".join(filter(None, row)) for row in zip(*names, strict=True)],
+            index=index,
+        )
 
     vehicle = get("VEHICLE")
     manufacturer = get("MANUFACTURER")

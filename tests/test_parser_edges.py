@@ -127,9 +127,10 @@ def test_tied_retired_and_lapped_cars_at_midnight() -> None:
 
 def test_repeated_pit_lap_and_missing_out_lap() -> None:
     laps = read_analysis(
-        b"NUMBER;LAP_NUMBER;ELAPSED;LAP_TIME;PIT_TIME;FLAG_AT_FL\n"
-        b"7;1;90;90;3;GF\n7;1;90;90;3;GF\n7;3;270;90;;GF\n"
-        b"7;4;;90;5;GF\n7;5;450;90;;GF"
+        b"NUMBER;LAP_NUMBER;ELAPSED;LAP_TIME;CROSSING_FINISH_LINE_IN_PIT;"
+        b"PIT_TIME;FLAG_AT_FL\n"
+        b"7;1;90;90;B;;GF\n7;1;90;90;B;;GF\n7;3;270;90;;;GF\n"
+        b"7;4;;90;B;;GF\n7;5;450;90;;5;GF"
     )
     assert laps["Stint"].tolist() == [1, 2, 2, 3]
     assert laps["PitOutTime"].isna().tolist() == [True, True, True, False]
@@ -204,3 +205,73 @@ def test_unrepresentable_weather_interval() -> None:
     weather = read_weather(b"TIME_UTC_SECONDS\n-9000000000\n9000000000")
     assert weather["Time"].iloc[0] == pd.Timedelta(0)
     assert pd.isna(weather["Time"].iloc[1])
+
+
+def test_pit_crossings_and_following_durations() -> None:
+    laps = read_analysis(
+        b"NUMBER;LAP_NUMBER;ELAPSED;LAP_TIME;CROSSING_FINISH_LINE_IN_PIT;PIT_TIME\n"
+        b"007;4;400;100;;31\n007;1;100;100;;5\n007;3;300;100;B;24\n"
+        b"007;2;200;100;B;\n007;5;500;100;B;\n007;6;600;100;;\n"
+        b"007;7;700;100;B;\n7;1;100;100;;9"
+    )
+    # Initial outing, consecutive B crossings, a crossing with no reported
+    # duration and a retirement. After sorting, car 7 cannot supply 007's time.
+    assert laps["Stint"].tolist() == [1, 1, 2, 3, 3, 4, 4, 1]
+    assert laps["PitInTime"].dropna().dt.total_seconds().tolist() == [
+        200,
+        300,
+        500,
+        700,
+    ]
+    assert laps["PitTime"].dropna().index.tolist() == [1, 2]
+    assert laps["PitTime"].dropna().dt.total_seconds().tolist() == [24, 31]
+    assert laps["PitOutTime"].dropna().index.tolist() == [0, 2, 3, 5, 7]
+
+
+def test_unpaired_pit_time_is_only_an_outing_when_crossings_are_recorded() -> None:
+    laps = read_analysis(
+        b"NUMBER;LAP_NUMBER;ELAPSED;LAP_TIME;CROSSING_FINISH_LINE_IN_PIT;PIT_TIME\n"
+        b"7;1;90;90;;\n7;2;180;90;;25\n7;3;270;90;B;30\n7;4;360;90;;"
+    )
+    assert laps["PitInTime"].dropna().index.tolist() == [2]
+    assert laps["PitTime"].iloc[2] == pd.Timedelta(seconds=30)
+    assert laps["PitOutTime"].dropna().index.tolist() == [1, 3]
+
+
+def test_pit_duration_without_crossing_column_requires_adjacent_laps() -> None:
+    laps = read_analysis(
+        b"NUMBER;LAP_NUMBER;ELAPSED;LAP_TIME;PIT_TIME\n"
+        b"7;1;90;90;5\n7;2;180;90;25\n7;4;360;90;30"
+    )
+    assert laps["PitInTime"].dropna().index.tolist() == [0]
+    assert laps["PitTime"].iloc[0] == pd.Timedelta(seconds=25)
+    assert laps["Stint"].tolist() == [1, 2, 2]
+
+
+def test_best_lap_respects_source_markers_including_session_best() -> None:
+    laps = read_analysis(
+        b"NUMBER;LAP_NUMBER;LAP_TIME;LAP_IMPROVEMENT\n"
+        b"7;1;90;3\n7;2;89;0\n8;1;93;2\n9;1;95;0"
+    )
+    assert laps["IsPersonalBest"].tolist() == [True, False, True, False]
+    assert laps.pick_fastest()["LapNumber"] == 1
+    assert laps.pick_fastest(only_by_time=True)["LapNumber"] == 2
+
+
+@pytest.mark.parametrize("markers", [False, True])
+def test_unmarked_file_falls_back_to_each_cars_fastest_time(markers: bool) -> None:
+    data = b"NUMBER;LAP_NUMBER;LAP_TIME"
+    if markers:
+        data += b";LAP_IMPROVEMENT"
+    for row in [b"7;1;95", b"7;2;90", b"8;1;93", b"9;1;"]:
+        data += b"\n" + row + (b";0" if markers else b"")
+    assert read_analysis(data)["IsPersonalBest"].tolist() == [False, True, True, False]
+
+
+def test_wide_classification_crew_in_numeric_slot_order() -> None:
+    result = read_classification(
+        b"POS;NUMBER;DRIVER2_SECONDNAME;DRIVER1_FIRSTNAME;DRIVER1_SECONDNAME;"
+        b"DRIVER6_FIRSTNAME;DRIVER1_SHORTNAME;DRIVER2_FIRSTNAME\n"
+        b"1;007;TWO;A;ONE;C;ONE;B\n2;7;THREE;;;;;"
+    )
+    assert result["Crew"].tolist() == ["A ONE; B TWO; C", "THREE"]

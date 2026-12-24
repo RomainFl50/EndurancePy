@@ -52,6 +52,10 @@ def to_laps(raw: pd.DataFrame, *, session: Session | None = None) -> Laps:
     Exact repeats of a completed car-lap are counted once. Conflicting
     duplicates raise ValueError. Positions and gaps require a car, a positive
     lap number and elapsed time. Class metrics also require a known class.
+
+    IsPersonalBest marks LAP_IMPROVEMENT 1, 2 or 3 (including the session
+    best). A faster unmarked time remains in LapTime. Only when the whole file
+    lacks such markers do we flag each car's minimum timed lap, including ties.
     """
     n = len(raw)
     index = pd.RangeIndex(n)
@@ -102,12 +106,16 @@ def to_laps(raw: pd.DataFrame, *, session: Session | None = None) -> Laps:
     df["SpeedST"] = number("TOP_SPEED").astype("float64")
     df["LapAvgSpeed"] = number("KPH").astype("float64")
     df["TrackStatus"] = text("FLAG_AT_FL")
-    df["IsPersonalBest"] = number("LAP_IMPROVEMENT").isin([1, 2])
+    marked = number("LAP_IMPROVEMENT").isin([1, 2, 3])
+    if not marked.any():
+        best = df["LapTime"].groupby(df["CarNumber"]).transform("min")
+        marked = df["LapTime"].eq(best)
+    df["IsPersonalBest"] = marked
 
     # Helper columns (dropped before returning).
     crossing = text("CROSSING_FINISH_LINE_IN_PIT").fillna("").str.upper()
-    df["_PitTime"] = duration("PIT_TIME")
-    df["_Pitted"] = (crossing == "B") | df["_PitTime"].notna()
+    df["PitTime"] = duration("PIT_TIME")
+    df["_Pitted"] = crossing == "B"
 
     # Count a repeated record only once. There is no reliable way to choose
     # between conflicting records for the same completed car-lap.
@@ -121,28 +129,47 @@ def to_laps(raw: pd.DataFrame, *, session: Session | None = None) -> Laps:
     # Order per car/lap so the shift-based derivations are correct.
     df = df.sort_values(["CarNumber", "LapNumber"]).reset_index(drop=True)
 
-    out_lap = _derive_stints_and_pits(df)
+    out_lap = _derive_stints_and_pits(
+        df, has_crossings="CROSSING_FINISH_LINE_IN_PIT" in raw.columns
+    )
     _derive_sector_session_times(df)
     _derive_driver_change(df)
     _derive_positions(df)
     _derive_gaps(df)
     _derive_accuracy(df, out_lap)
 
-    df["PitTime"] = df["_PitTime"]  # keep the reported pit time (in-laps only)
-    df = df.drop(columns=["_PitTime", "_Pitted"])
+    df = df.drop(columns=["_Pitted"])
     return _finalize(df, session=session)
 
 
-def _derive_stints_and_pits(df: pd.DataFrame) -> pd.Series:
-    pitted = df["_Pitted"]
+def _derive_stints_and_pits(df: pd.DataFrame, *, has_crossings: bool) -> pd.Series:
+    """Pair pit crossings with durations after sorting and deduplication.
+
+    WEC and ELMS Analysis files mark the in-lap with B and report PIT_TIME
+    on the out-lap. Consecutive B laps can each end a visit and start another.
+    PitInTime and PitOutTime are line-crossing proxies, not pit-lane timestamps.
+    """
     car = df["CarNumber"]
-    # A new stint starts on the lap *after* a pit-in lap.
+    lap = df["LapNumber"]
+    reported = df["PitTime"]
+    adjacent = lap.groupby(car).diff().eq(1)
+    following = reported.where(adjacent).groupby(car).shift(-1)
+    if not has_crossings:
+        # Without a crossing column only a contiguous pair supports inference.
+        df["_Pitted"] = following.notna() & (lap > 0)
+    pitted = df["_Pitted"]
     previous_stop = pitted.groupby(car).shift(fill_value=False)
+    after_stop = previous_stop & adjacent
+
+    # Preserve same-row exports only when the duration cannot belong to a
+    # previous stop and there is no duration on the following lap.
+    same_row = pitted & adjacent & ~previous_stop & (lap > 1) & following.isna()
+    df["PitTime"] = following.fillna(reported.where(same_row)).where(pitted)
     df["Stint"] = previous_stop.groupby(car).cumsum().astype("float64") + 1
     df["PitInTime"] = df["Time"].where(pitted)
     df["LapStartTime"] = df["Time"] - df["LapTime"]
-    # A missing lap must not move the pit exit to a later observed lap.
-    out_lap = previous_stop & df["LapNumber"].groupby(car).diff().eq(1)
+    # Initial outings and orphan durations indicate an exit, not another stop.
+    out_lap = after_stop | (reported.notna() & ~same_row)
     df["PitOutTime"] = df["LapStartTime"].where(out_lap)
     return out_lap
 
