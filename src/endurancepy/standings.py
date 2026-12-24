@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import Any
 
+import numpy as np
 import pandas as pd
 
 __all__ = [
@@ -68,7 +69,7 @@ POINTS_PRESETS = {
     "wec_2024": _WEC,
     "wec_2025": _WEC,
     # ELMS Sporting Regulations V2, Art. 15.3.1–2.
-    "elms_2026": PointsScheme(_TOP_TEN, pole_bonus=1),
+    "elms_2026": PointsScheme(_TOP_TEN, pole_bonus=1, countback=True),
     # IMSA WeatherTech SSR, Art. 12.20 and 40.6.1.
     "imsa_2024": PointsScheme(
         (350, 320, 300, 280, *range(260, 0, -10)),
@@ -139,14 +140,32 @@ _UNCLASSIFIED = {
     "nc",
     "dns",
     "did not start",
+    "not started",
+    "did not finish",
+    "dnc",
+    "dnr",
+    "dis",
 }
+
+
+def _positions(frame: pd.DataFrame, column: str) -> pd.Series:
+    """Ignore non-positive placeholders without truncating fractional ranks."""
+    values = pd.to_numeric(frame[column], errors="coerce")
+    if (frame[column].notna() & (values.isna() | values.mod(1).ne(0))).any():
+        raise ValueError(f"{column} must contain whole positions or missing values")
+    return values.where(values.gt(0))
 
 
 def _bonuses(frame: pd.DataFrame, scheme: PointsScheme, per_class: bool) -> pd.Series:
     """Calculate bonuses on the whole field, before aggregating by entrant."""
     bonus = pd.Series(0.0, index=frame.index)
     suffix = "InClass" if per_class else ""
-    qualifying = frame.get("QualifyingPosition" + suffix)
+    key = "QualifyingPosition" + suffix
+    qualifying = (
+        _positions(frame, key)
+        if key in frame and (scheme.pole_bonus or scheme.qualifying_fraction)
+        else None
+    )
     if scheme.qualifying_fraction and qualifying is not None:
         bonus += (
             qualifying.map(lambda p: _points_for(p, scheme.points, scheme.tail_points))
@@ -154,10 +173,15 @@ def _bonuses(frame: pd.DataFrame, scheme: PointsScheme, per_class: bool) -> pd.S
         )
     if scheme.pole_bonus:
         grid = qualifying
-        if grid is None:
-            grid = frame.get("GridPosition" + suffix)
+        key = "GridPosition" + suffix
+        if grid is None and key in frame:
+            grid = _positions(frame, key)
         if grid is None and per_class and "GridPosition" in frame:
-            grid = frame.groupby("Class")["GridPosition"].rank(method="min")
+            grid = (
+                _positions(frame, "GridPosition")
+                .groupby(frame["Class"])
+                .rank(method="min")
+            )
         if grid is not None:
             bonus.loc[grid.eq(1).fillna(False)] += scheme.pole_bonus
     if scheme.fastest_lap_bonus and "BestLapTime" in frame:
@@ -204,32 +228,51 @@ def compute_standings(
         if round_names is not None and i >= len(round_names):
             raise ValueError("round_names must match the number of results")
         name = round_names[i] if round_names is not None else ""
-        if round_names is None and (scheme.round_tables or scheme.round_multipliers):
+        if (
+            not use_source_points
+            and round_names is None
+            and (scheme.round_tables or scheme.round_multipliers)
+        ):
             name = _event_name(result)
         column = f"R{i + 1}"
         rounds.append(column)
+        if len(result) == 0:
+            continue
+        if by not in result:
+            raise ValueError(f"{column} is missing the entrant column {by!r}")
+        if per_class and ("Class" not in result or result["Class"].isna().any()):
+            raise ValueError(f"{column} requires a Class for every entry")
+
         table = _match(name, scheme.round_tables, scheme.points)
         factor = _match(name, scheme.round_multipliers, 1)
         if use_source_points:
-            if "Points" not in result or result["Points"].isna().any():
+            if "Points" not in result:
                 raise ValueError("Source scoring requires complete Points")
-            scores = result["Points"].astype(float)
+            scores = pd.to_numeric(result["Points"], errors="coerce").astype(float)
+            if not np.isfinite(scores).all():
+                raise ValueError("Source scoring requires complete finite Points")
         else:
             scores = _bonuses(result, scheme, per_class)
-        for (_, row), score in zip(result.iterrows(), scores, strict=True):
-            entrant = row.get(by)
+
+        # The CSV can assign an ordinal even to a retired or excluded car.
+        positions = (
+            _positions(result, position_column)
+            if position_column in result
+            else pd.Series(index=result.index, dtype=float)
+        )
+        if per_class and "Position" in result:
+            positions = positions.where(_positions(result, "Position").notna())
+        if "Status" in result:
+            status = result["Status"].astype("string").str.strip().str.casefold()
+            positions = positions.mask(status.isin(_UNCLASSIFIED))
+        classes = result["Class"] if per_class else [None] * len(result)
+        for entrant, class_name, position, score in zip(
+            result[by], classes, positions, scores, strict=True
+        ):
             if pd.isna(entrant):
                 continue
-            position = row.get(position_column)
-            # Classification CSVs may still assign a class ordinal to a DNF.
-            if configured and (
-                ("Position" in row and pd.isna(row["Position"]))
-                or str(row.get("Status")).strip().casefold() in _UNCLASSIFIED
-            ):
-                position = None
             if not use_source_points:
                 score += _points_for(position, table, scheme.tail_points) * factor
-            class_name = row.get("Class") if per_class else None
             record = aggregate.setdefault(
                 (entrant, class_name),
                 {"Wins": 0, "Events": 0, "Class": class_name},

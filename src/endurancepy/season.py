@@ -72,13 +72,25 @@ class Season:
                         continue
                     session = event.get_session(name)
                     session._load_files(files, laps=laps, weather=False)
+                    results = session.results
+                    if (
+                        results.empty
+                        or results["CarNumber"].isna().all()
+                        or (
+                            results["Position"].isna().all()
+                            and results["Status"].isna().all()
+                        )
+                    ):
+                        raise ParsingError("No usable classification")
                     self._sessions[key] = session
                 except (
                     SessionNotAvailableError,
                     ParsingError,
-                    pd.errors.ParserError,
-                    pd.errors.EmptyDataError,
-                    UnicodeDecodeError,
+                    # pandas raises ValueError or TypeError when parsing
+                    # malformed CSVs or casting invalid nullable positions.
+                    ValueError,
+                    TypeError,
+                    OverflowError,
                 ) as exc:
                     LOGGER.warning("Skipping %s %s: %s", folder, name, exc)
 
