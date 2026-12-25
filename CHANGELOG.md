@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- [CSV and Parquet exports](docs/exports.md) for sessions and fixed-schema
+  analyses, with `read_export` to restore values and pandas dtypes.
 - `race-analyst`, a Claude Code agent that answers questions about a race or a season
   with the package (`.claude/agents/race-analyst.md`). See the
   [README](README.md#ask-an-agent).

@@ -21,6 +21,10 @@ __all__ = ["entry_metadata"]
 
 _Source: TypeAlias = Event | Session | pd.DataFrame | bytes | str | os.PathLike[str]
 _CAR_FIELDS = ["Class", "TeamName", "Manufacturer", "Vehicle", "Tyres"]
+_CAR_COLUMNS = dict.fromkeys(["CarNumber", *_CAR_FIELDS, "Crew"], "string")
+_DRIVER_COLUMNS = dict.fromkeys(
+    ["CarNumber", *_CAR_FIELDS, "Driver", "Category"], "string"
+)
 _RACE = re.compile(r"\brace\b", re.I)
 _TIMED = re.compile(
     r"\b(?:practice|qualifying|qualification|quali|hyperpole|fp\d*|q\d*)\b", re.I
@@ -149,7 +153,7 @@ def entry_metadata(
     car_values = _car_overrides(overrides)
     driver_values = _driver_overrides(categories)
 
-    fields = ["CarNumber", *_CAR_FIELDS, "Crew"]
+    fields = list(_CAR_COLUMNS)
     frames = []
     licences: dict[tuple[str, str], str] = {}
     for item in (source, *additional):
@@ -204,4 +208,4 @@ def entry_metadata(
         driver_values[key][1] if key in driver_values else licences.get((car, key))
         for car, key in zip(drivers["CarNumber"], keys, strict=True)
     ]
-    return drivers.reset_index(drop=True).astype("string")
+    return drivers.reset_index(drop=True).astype(_DRIVER_COLUMNS)

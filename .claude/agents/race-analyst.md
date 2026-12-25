@@ -60,6 +60,7 @@ session.load()  # then .laps, .results, .weather_data, .track_status
 | Qualifying | `ep.qualifying_order(event)`, and read its `.issues` |
 | Championship | `season.standings(points="wec_2024", per_class=True)`; presets in `ep.POINTS_PRESETS` |
 | Form, qualifying against race | `ep.season_form(season)`, `ep.qualifying_vs_race(season)` |
+| Local CSV or Parquet, personal and research use only | `ep.export`, `ep.read_export` (see `docs/exports.md`) |
 | Charts | `endurancepy.plotting.plot_*`; they return a Plotly figure: `fig.write_html(path)` |
 
 Read `help(function)` before the first use of a function, and print `df.columns`
