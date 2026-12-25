@@ -14,88 +14,192 @@ Guiding principles:
   contain; what we can't get cheaply is documented, not faked. (No car telemetry
   exists publicly for endurance — that is a permanent non-goal.)
 - **Optional heavy deps.** Plotting/interactive backends live behind extras
-  (`pip install endurancepy[plot]`); the core stays light.
+  (`pip install "endurancepy[interactive,plot]"`); the core stays light.
 
 ---
 
-## [Unreleased] — repaired archives, reliability, seasons
+## Where we are
 
-- Public archives: discovery through the JSON manifests works for WEC, ELMS, Asian
-  Le Mans Series and Le Mans Cup. IMSA has no public manifest. Recheck only
-  publicly advertised endpoints; do not automate login or bypass protection.
-- Reliability pass on every module, checked against official results: pit stops,
-  best laps, names, cache, standings, charts. See [`CHANGELOG.md`](CHANGELOG.md).
-- Season loader and points presets (planned for 0.5.0) are in.
-- Pace figures (`stint_summary`, `driver_summary`, `time_lost`) leave out
-  neutralised laps, the opening lap and restarts by default.
+**0.5.0 is published.** It loads calendars, sessions and whole seasons for WEC,
+ELMS, Asian Le Mans Series and Le Mans Cup, and provides laps, results, weather,
+track status, strategy tables, standings with year-specific points, and
+interactive charts. Samples of its figures were checked against official results
+(see the [README](README.md#status)).
 
----
+What the source does not give shapes the plan below:
 
-## 0.3.0 — Plotting (shipped)
+| Missing or partial | Consequence |
+|---|---|
+| Grid, points and penalty details in the classification CSV | Points are computed and `GridPosition` stays empty. Penalties already applied show in the final positions, without their reason |
+| Flags in older files (sampled races before 2021 for ELMS and Le Mans Cup, 2022 for WEC) | Neutralised laps and stops cannot be identified there, and the tables must say so |
+| Tyre changes and compounds | No tyre-life model, only the pace trend within a stint |
+| FIA driver categories in the lap files | Present in many practice and qualifying classifications, but not read yet. The caller supplies them until 0.7.0 |
+| A public IMSA manifest | No automatic discovery: IMSA files must be given explicitly |
 
-0.3.0 turned plotting into a first-class, endurance-aware feature.
-
-### Signature chart helpers
-
-Reusable functions that return the native figure (a `plotly.Figure` on the
-interactive path, or matplotlib `(fig, ax)` on the static path) — composable,
-never showing/blocking internally. (✅ = shipped.)
-
-- ✅ **`plot_strategy(session)`** — Gantt of the stints: one horizontal bar per
-  car, segmented by stint, the gaps being pit stops. *The* endurance plot.
-- ✅ **`plot_race_trace(session)`** — cumulative delta of each car vs a reference
-  pace ("race trace"): exposes position battles and the cost of neutralisations.
-- ✅ **`plot_position_evolution(session)`** — position lap-by-lap, overall and per
-  class (`in_class=`).
-- ✅ **`plot_gap(session)`** — gap to the (class) leader over the laps.
-- ✅ **`plot_pace(session)`** (box/violin) / ✅ **`plot_lap_evolution(session)`** —
-  pace distribution per class and the per-car evolution lines.
-- ✅ **`plot_driver_comparison(car)`** — pace distribution per driver within a crew.
-- ✅ **`plot_fastest_laps`** — best lap per car (delta to overall best), by class.
-- ✅ **`plot_stint_pace`** — lap time vs lap-in-stint (tyre/fuel degradation).
-- ✅ **`plot_top_speeds`** — top-speed distribution per class.
-- ✅ **Driver changes** are marked on `plot_strategy` (a caret at each new-driver
-  stint). Pit-stop durations are on `plot_pit_stops`.
-
-### Colour & style system
-
-- ✅ **`get_car_style()`** — a class colour **plus** a per-car dash/marker, so the
-  cars sharing one class colour stay distinguishable.
-- ✅ **De-duplicated legend** — charts group traces by class (one legend header per
-  class), so the `seen: set` copy-paste is gone.
-- ✅ **`get_team_color` + `TEAM_COLORS`** — team colours matched on a distinctive
-  substring of the entrant name.
-- **Per-series palettes** (IMSA GTP/GTD vs WEC Hypercar/LMGT3) and wider coverage.
-
-### Axes & theming
-
-- ✅ **Lap-time axis & hover formatting** — Plotly charts use a clock axis
-  (`M:SS.mmm`) and format hovers via `format_timedelta`; `laptime_formatter()` /
-  `format_time_axis(ax)` do the same on the matplotlib/seaborn path. (Timple is
-  the matplotlib-only alternative — see the library notes below.)
-- ✅ **Track-status overlay** — `add_track_status(fig, source)` shades FCY / safety
-  car / code 60 / red-flag lap windows on any lap-axis chart.
-- ✅ **Light/dark theme** — `setup_mpl(theme="light"|"dark")`.
-- **Seaborn static path** (ready-made static `plot_pace`/distribution charts on
-  top of the styling helpers).
-
-### Data prerequisites (done *with* the plotting)
-
-- ✅ **Per-lap `GapToLeader` / `GapToLeaderInClass`** computed in the Analysis
-  parser (`Position` / `PositionInClass` were already derived). These underpin the
-  gap, position and trace charts.
-- ✅ **`Hour`** (and, still to come, the session `Duration`/end time we deferred) for time axes.
+The order is: finish the race analysis, then seasons, then sharing, freeze the
+API, and 1.0.0. Live timing is a separate track that does not hold up 1.0.0.
 
 ---
 
-## Plotting library evaluation
+## 0.6.0 — Race-craft, deeper
 
-0.3.0 needs a backend decision. Endurance fields are **large** (often 30–60+ cars)
-and races are **long** (6–24 h, hundreds of laps), so a static chart of the whole
-field turns into spaghetti fast. **Interactivity is therefore a requirement, not a
-nicety**: zoom into a stint window, hover for car/driver/lap/gap, and click the
-legend to isolate a car or class. Plain matplotlib output also just looks dated
-next to Plotly/seaborn.
+0.5.0 made pit stops, stints and green-flag laps reliable. This milestone builds
+on them. In order of priority:
+
+1. **Session dates** — fill `LapStartDate` from the session date, the clock at the
+   line and the lap time, including races that pass midnight. It has no time zone,
+   and stays `NaT` for a local file unless a date is given. A loaded `Session`
+   exposes its observed duration, kept apart from the scheduled one.
+2. **On-track intervals** — a table with the time between two cars at the same
+   timing line, and the number of laps between them. There are three lines per
+   lap: the ends of sectors 1 and 2, and the finish. `battles()` and `plot_gap()`
+   keep today's gap at equal lap count by default.
+3. **Pit-stop cost** — an estimate: in-lap plus out-lap, minus two representative
+   clean laps of the same car. Stops under a recorded neutralisation are kept
+   apart; without flags that column is missing, not false. Incomplete visits get
+   no estimate.
+4. **Undercut / overcut** — pairs of cars of one class, on the same lap, that stop
+   within a few laps of each other: gap before the first stop, gap after the
+   second, who gained. It reports what happened, not why. `PlacesGained` stays as
+   the simple view.
+5. **Drivers** — day and night pace, best and worst stint. The caller can set the
+   night hours, as in `add_day_night`.
+6. **Charts** — stop durations on `plot_strategy`, undercuts on `plot_race_trace`.
+
+Done when: a notebook tells the strategy of a 24-hour race and of a 6-hour race,
+both with flags. A sample of stops matches the official pit-stop document, and
+finish-line intervals match `GAP_PREVIOUS` for cars on the same lap. Lapped cars,
+missing sectors and staggered stops are covered by synthetic tests
+(`docs/test_plan_0.6.0.md`).
+
+## 0.7.0 — Season stories
+
+Finish what 0.5.0 left open on seasons.
+
+1. **Qualifying order** — combine the qualifying and Hyperpole sessions of a round,
+   often split by class, into one order per class. Missing or ambiguous sessions
+   are reported. Double-header rounds are handled too. The next item needs this.
+2. **Season trends** — form of a car, crew or manufacturer round by round;
+   qualifying against race pace; qualifying order against finish.
+3. **Entry metadata** — car model and tyre supplier, and driver categories where the
+   practice and qualifying classifications give them. Values given by the caller
+   take precedence.
+4. **Class comparison** — pace of each manufacturer within its class across
+   rounds. It describes the gaps and does not attribute them to the Balance of
+   Performance.
+5. **Championship chart** — `plot_standings_evolution`, the standings recomputed
+   after each round, so that dropped scores are right and the last point equals
+   `compute_standings`.
+
+Done when: one notebook follows a title fight round by round, compares qualifying
+and race pace for a class, and ends on the published standings
+(`docs/test_plan_0.7.0.md`).
+
+## 0.8.0 — Sharing
+
+Let people use the result without a notebook.
+
+- **Race report and CLI** — `endurancepy report 2024 WEC "Le Mans"` writes one
+  HTML file that opens offline: strategy, race trace, gaps, pit stops, results.
+  The CLI only wraps a `report(session)` function. The report holds charts and
+  summary tables, not the full lap table, and credits the source.
+- **Exports** — CSV and Parquet for laps, results and strategy tables, for personal
+  and research use. Parquet keeps the types exactly; CSV comes with a reader that
+  restores them.
+- **Documentation site** — API reference, guides and gallery, built offline in CI.
+
+Draft design:
+[PR #26](https://github.com/RomainFl50/EndurancePy/pull/26) (`docs/plan_0.7.0.md`).
+It predates 0.5.0 and must be revised first.
+
+Done when: after `pip install "endurancepy[interactive]"` in a clean environment,
+the command writes a report whose charts work without a network; without Plotly it
+names the missing extra. Exports round-trip in the tests, and the site is online
+(`docs/test_plan_0.8.0.md`).
+
+## 0.9.0 — Coverage and API freeze
+
+No new theme. This is the release candidate for 1.0.0.
+
+- **Coverage** — for the four series that load automatically, check at least one
+  race of every season that publishes CSV files. Publish the result as a table:
+  laps, classification, flags, weather, driver categories. Every format quirk found
+  becomes a synthetic fixture.
+- **API review** — one pass over names, arguments, columns and extras. Remove or
+  rename here what 1.0.0 should not carry, so that 0.9.x is the exact surface that
+  freezes. Decide on the unused `pdf` and `live` extras, the `timecards` stub, the
+  ignored `messages` argument and the always-empty compatibility columns.
+- **Partial data** — keep the usable rows, return a typed empty table when nothing
+  can be computed, and name the file or field at fault where there is one.
+- **Performance** — set time and memory budgets for a full 24-hour race, report
+  included.
+
+Done when: the coverage table, the list of the public API and the deprecation
+policy are published, the partial-data tests pass, and the 24-hour benchmark is
+within budget.
+
+## 1.0.0 — Stable
+
+0.9.x plus time in use. Semantic versioning then applies to the documented public
+API: the `endurancepy` namespace and its exceptions, the data objects, the
+strategy, pace and standings tables with their documented columns, the `pick_*`
+filters, `plotting` and the CLI. `alkamel` internals and the cache layout stay free
+to change.
+
+Conditions:
+
+- 0.9.x has been used over at least one race weekend without a corrective release;
+- no known bug gives a wrong figure.
+
+IMSA automatic loading and live timing are **not** conditions.
+
+---
+
+## Live timing — separate track
+
+The protocol has not been verified, and access may be restricted. Start with a
+short study, at any time after 0.6.0:
+
+1. Is there a stream that is public, documented enough and allowed to be used,
+   without login or bypassing a protection?
+2. Can one session be recorded locally, outside Git, to check the protocol and
+   write a synthetic replay for the offline tests?
+
+If both answers are yes, ship an **experimental** client that fills the same
+`Laps` columns, so that existing tables and charts work. Live charts and event
+hooks (pit stop, lead change, neutralisation) come after. If not, record the
+finding here and drop the item.
+
+## Continuous
+
+- Watch for format changes and new seasons; the network tests are the first alert.
+- More verified points presets, each checked against a published final standing.
+- Recheck whether IMSA advertises a public endpoint. Do not automate a login or
+  bypass a protection.
+- Class, team and manufacturer colours.
+
+## Ideas, not scheduled
+
+Static seaborn charts, animated position and gap charts, per-series palettes,
+season form heatmap, traffic-adjusted pace once on-track intervals exist, and
+the extra timing loops that some Le Mans files publish.
+
+## Non-goals
+
+- **Car telemetry / per-driver channels** — no public endurance source exists.
+- **A track map** — no public GPS / positional source for these archives.
+- **A tyre-life model** — tyre changes and compounds are not published, and fuel
+  load hides the effect.
+- **Replicating a championship's exact regulations** — EndurancePy stays a
+  generic, configurable toolkit with presets, not a rules engine.
+- **A hosted service** — the library writes files; it does not run servers.
+
+---
+
+## Appendix — plotting library evaluation
+
+Decided in 0.3.0 and first published on PyPI in 0.5.0. Fields are large and races are long, so a chart of
+the whole field needs zoom, hover and a legend that isolates a car or class.
 
 | Library | Strengths | Trade-offs | Fit for EndurancePy |
 |---|---|---|---|
@@ -107,94 +211,6 @@ next to Plotly/seaborn.
 | **Altair (Vega-Lite)** | Declarative grammar-of-graphics, faceting | Awkward for custom timelines (Gantt/trace); data-size limits | Not planned |
 | **Timple** | matplotlib timedelta locators/formatters (by FastF1's author) | **matplotlib-only**; dormant (last release 0.1.6, May 2023) | Only on the seaborn/matplotlib path; otherwise superseded by our own formatter |
 
-**Recommendation:** Plotly-first (interactive), seaborn for static stats.
-
-1. **Plotly is the default backend** for the dense, signature charts (strategy
-   Gantt, race trace, position/gap evolution, lap evolution). Interactivity —
-   zoom into a stint, hover for car/driver/lap/gap, legend-toggle a class — is
-   what keeps a 50-car / 24 h chart readable. Use `Scattergl` (WebGL) for the
-   high-point-count traces, and export standalone HTML for sharing.
-2. **Seaborn for the static, statistical "pretty" path** (pace distributions:
-   violin/box/KDE per class) and clean print/PDF figures.
-3. **Duration formatting** is done with our own `format_timedelta` — as Plotly
-   tick text / `hovertemplate` on the Plotly path, and a small matplotlib
-   `Formatter` on the seaborn path. **Timple** is matplotlib-only and dormant, so
-   it's a documented opt-in for the seaborn path, not a dependency.
-4. Helpers stay **backend-aware but return the native figure** (`plotly.Figure`
-   or matplotlib `(fig, ax)`) so users can keep customising.
-5. Defer **Bokeh** and **HoloViews/Datashader** unless a dashboard need or a real
-   Plotly performance wall shows up.
-
----
-
-## Beyond 0.3.0 — future versions
-
-Framed as a fan/analyst: the things that make you actually *understand* an
-endurance race. Versions are a direction, not a promise; each item notes when it
-depends on data we still need to verify.
-
-### 0.4.0 — Race-craft & strategy analysis
-
-The story of an endurance race *is* strategy — this is where the library earns
-its keep for analysts.
-
-- **Pit-stop analysis** — ✅ the raw `PitTime` is kept on each in-lap;
-  `pit_stops()` lists every stop with the position gained/lost across it (a rough
-  undercut/overcut outcome) and `plot_pit_stops` charts them. Still to come:
-  pit-lane time loss and proper pairwise undercut/overcut attribution.
-- **Stint & degradation** — ✅ `stint_summary()` gives per-stint best/median pace
-  and a degradation slope (s/lap), and ✅ `fuel_corrected()` normalises pace to a
-  common fuel load. Still to come: tyre-life estimates.
-- **Driver analysis** — ✅ `driver_summary()` gives per-driver laps, time in car,
-  pace and consistency. Still to come: day vs night running, best/worst stint.
-- **Gap / interval engine** — ✅ `lead_changes()` (leadership periods),
-  ✅ `battles()` (cars nose-to-tail within Xs for N laps) and ✅ `time_lost()` (vs a
-  car's own clean pace). Still to come: real on-track intervals (not just
-  lap-aligned).
-- **Session context fill** — ✅ `Hour` (time of day) is populated from the CSV and
-  ✅ `add_day_night()` shades night windows on the charts. Still to come:
-  `LapStartDate` (needs the session date) and the deferred session `Duration` /
-  `EndTime` for non-races.
-
-### 0.5.0 — Season & championship
-
-Zoom out from one race to the title fight.
-
-- ✅ **Series-specific points** — [year-specific presets](docs/standings.md),
-  round scores, drop scores and bonuses. Verified the WEC 2024 LMGT3 teams
-  trophy. Other titles still need validation and eligibility data.
-- ✅ **Season loader** — `get_season`, sequential session loading, combined
-  results and standings. Reuse `driver_pace` for multi-round pace comparisons.
-- **Cross-event trends** — a car / driver / manufacturer's form across a season;
-  qualifying vs race pace; grid vs finish.
-- **Driver categories** (Bronze / Silver / Gold / Platinum) and **entry metadata**
-  (chassis / engine / tyre / category) — *if* the entry list / Classification CSV
-  exposes them. Am-class Bronze pace is a story of its own.
-- **Manufacturer / BoP lens** — class-performance comparison across events (data
-  permitting), to follow the Balance-of-Performance narrative.
-
-### 0.6.0 — Live
-
-Follow it as it happens.
-
-- **Live timing** via the existing `live` extra (socket.io) — streaming laps,
-  positions and gaps; live-updating charts; event hooks (pit, lead change, FCY).
-
-### Data & ecosystem (continuous)
-
-- ✅ **Classification-CSV parser**, tried on 114 public files. It does not read a
-  grid, points or penalties.
-- Wider **series / season coverage** & fixtures across WEC / ELMS / Asian Le Mans
-  / Le Mans Cup / IMSA, including historical archives (Le Mans deep dives).
-- **Race-report generator + CLI** — `endurancepy report 2024 WEC "Le Mans"` → one
-  shareable HTML with the strategy, race trace, gaps, pit stops and standings.
-- **Exports** (CSV / Parquet) and a hosted **docs site** with a rendered gallery.
-- **Plotting** — seaborn static charts, per-series palettes, animated
-  position/gap evolution.
-
-## Non-goals
-
-- **Car telemetry / per-driver channels** — no public endurance source exists.
-- **A track map** — no public GPS / positional source for these archives.
-- **Replicating a championship's exact regulations** — EndurancePy stays a
-  generic, configurable toolkit, not a rules engine.
+**Outcome:** Plotly is the default backend. Helpers return the native figure and
+format durations with `format_timedelta`. Bokeh and HoloViews stay out unless a
+real performance limit appears.

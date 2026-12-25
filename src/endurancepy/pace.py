@@ -24,9 +24,10 @@ car: compare crews of one car, or a class with balanced cars. Drivers are ranked
 on the races they ran, which is only fair if those are broadly the same ones —
 check ``Races`` before reading small differences.
 
-FIA categories (Platinum / Gold / Silver / Bronze) are **not** carried by the Al
-Kamel timing CSVs, so they are supplied by the caller via ``categories`` (a
-mapping of driver name to category). The match tolerates case, accents and word
+FIA categories (Platinum / Gold / Silver / Bronze) are not in the lap files. Many
+practice and qualifying classifications carry them, but they are not read yet, so
+the caller supplies them via ``categories`` (a mapping of driver name to
+category). The match tolerates case, accents and word
 order. When no category is known the driver is still ranked; its ``Category`` is
 left blank, so a caller can fall back to a per-class view.
 """
