@@ -18,6 +18,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `Session.results` includes the vehicle model and tyre supplier code.
   `entry_metadata()` combines classifications into a car or driver table,
   including published FIA categories. Caller overrides take precedence.
+- `manufacturer_pace()` compares manufacturers within each class by round,
+  with time and percentage gaps to the fastest pace. Pass `by_round=False`
+  for a season summary. Uncontested rounds count towards both `Rounds`
+  and `FastestRounds` and contribute 0% to `MeanGapPct`.
 
 ### Fixed
 

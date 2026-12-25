@@ -366,6 +366,51 @@ driver has only one eligible stint. Neither table corrects for weather or
 traffic, so check `BestLaps` / `WorstLaps` (and `DayLaps` / `NightLaps`) when
 interpreting the figures.
 
+### Manufacturer pace within a class
+
+```python
+season = ep.get_season(2024, "WEC")
+season.load()  # include race laps
+rounds = ep.manufacturer_pace(season, classes=["HYPERCAR", "LMGT3"])
+rounds[rounds["Class"] == "HYPERCAR"].pivot(
+    index="Round", columns="Manufacturer", values="GapPct"
+)
+summary = ep.manufacturer_pace(season, classes="HYPERCAR", by_round=False)
+```
+
+Season labels (`R1`, `R2`, …) preserve the original round numbers. You can also
+pass a mapping such as `{"Spa": spa, "Le Mans": le_mans}` or a sequence of
+sessions, `Laps` or DataFrames with optional `round_names` in the same order.
+Class and manufacturer names are matched without regard to case, accents or
+surrounding spaces. Both views use the latest spelling in input order, so
+`ENSO` and `Enso` share one column in the pivot. Laps missing a class,
+manufacturer, car number, lap number or positive lap time are skipped.
+Unloaded races and rounds with no eligible laps are skipped with a warning.
+
+Each car contributes its median lap time. `MedianLap` is the median of those
+car medians, so a car that ran longer gets the same weight as a car that retired
+early. Check `Cars` and `Laps` for the number of contributors and counted laps.
+`BestLap` is the raw minimum among counted laps and can include a deleted time.
+
+Lap 1 is always excluded. By default, laps must have no pit entry or exit and
+both the previous and current crossing must be green. When a race records no
+flags, the clean laps count and a warning is logged. With `green_only=False`,
+neutralised laps count and a car with no clean laps uses all its timed laps
+after lap 1. To compare the faster laps, pass e.g. `top_pct=20` to keep each
+car's quickest fifth, rounded up, before computing the medians and counts.
+
+`GapToFastest` measures the difference from the quickest manufacturer median in
+that class and round. `GapPct` divides that gap by the reference time and
+multiplies by 100. A one-second gap is 1% on a 100-second lap and 0.5% on a
+200-second lap. With `by_round=False`, `MeanGapPct` weights each of the
+manufacturer's counted `Rounds` equally. If a class has only one manufacturer
+in a round, that round counts towards `Rounds` and contributes 0% to
+`MeanGapPct`. `FastestRounds` counts all zero gaps, including ties and
+uncontested rounds.
+
+These are observed lap times. They cannot tell us how much of a gap came from
+Balance of Performance, tyres, weather, traffic or strategy.
+
 ## Qualifying order
 
 `qualifying_order` combines the qualifying and Hyperpole sessions of a round, often
