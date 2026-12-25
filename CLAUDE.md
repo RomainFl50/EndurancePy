@@ -25,6 +25,8 @@ src/endurancepy/
   strategy.py        race-craft tables: pit_stops, stint_summary,
                      driver_summary, lead_changes, battles, time_lost,
                      fuel_corrected
+  _clock.py          shared per-car session clock offset helper (intervals,
+                     pit_cost, undercut)
   intervals.py       track_intervals: time to the car ahead at S1, S2 and finish
   pit_cost.py        pit_stop_cost: in-lap + out-lap minus two reference laps
   undercut.py        undercuts: gaps of same-class rivals across staggered stops

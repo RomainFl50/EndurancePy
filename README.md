@@ -124,14 +124,16 @@ Available today:
 - [x] Al Kamel client, discovery through the public manifests, two-stage cache
 - [x] Calendars (`get_event_schedule`, `list_seasons`) and event sessions
 - [x] `Laps` with `pick_*` filters, `SessionResults`, weather, track status
-- [x] Strategy: pit stops, stints, drivers, lead changes, battles, time lost
-- [x] Interactive charts with neutralisation and night overlays
+- [x] Strategy and race-craft: pit stops and costs, stints, on-track intervals,
+  undercuts, day/night driver pace, lead changes, battles, time lost
+- [x] Session dates (`LapStartDate`, `Session.start`, `Session.observed_duration`)
+- [x] Interactive charts with stop durations, undercut markers, neutralisation
+  and night overlays
 - [x] [Season loading and standings](docs/standings.md) with year-specific points
 - [x] Tests, typing, packaging and PyPI releases
 
 Next:
 
-- [ ] 0.6.0: pit-stop cost, undercuts, on-track intervals, day and night pace
 - [ ] 0.7.0: season trends, qualifying order, driver categories and entry metadata
 - [ ] 0.8.0: race report and CLI, exports, documentation site
 - [ ] 0.9.0: coverage checks and API freeze, then 1.0.0

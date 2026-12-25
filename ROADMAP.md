@@ -20,11 +20,13 @@ Guiding principles:
 
 ## Where we are
 
-**0.5.0 is published.** It loads calendars, sessions and whole seasons for WEC,
-ELMS, Asian Le Mans Series and Le Mans Cup, and provides laps, results, weather,
-track status, strategy tables, standings with year-specific points, and
-interactive charts. Samples of its figures were checked against official results
-(see the [README](README.md#status)).
+**0.6.0 is published.** It loads calendars, sessions and whole seasons for WEC,
+ELMS, Asian Le Mans Series and Le Mans Cup, and provides dated laps, results,
+weather, track status, strategy and race-craft tables (pit stops and costs,
+stints, on-track intervals, undercuts, day/night driver pace), standings with
+year-specific points, and interactive charts. Samples of its figures were
+checked against official results and pit-stop documents (see the
+[README](README.md#status) and [`docs/test_plan_0.6.0.md`](docs/test_plan_0.6.0.md)).
 
 What the source does not give shapes the plan below:
 
@@ -73,9 +75,8 @@ finish-line intervals match `GAP_PREVIOUS` for cars on the same lap. Lapped cars
 missing sectors and staggered stops are covered by synthetic tests
 (`docs/test_plan_0.6.0.md`).
 
-Status: the six items are on `main`. The [test plan](docs/test_plan_0.6.0.md) and
-its [notebook](examples/test_plan_0_6_0.ipynb) check these conditions. The release
-is still to be cut.
+Status: shipped in 0.6.0. Verified with the [test plan](docs/test_plan_0.6.0.md)
+and its [notebook](examples/test_plan_0_6_0.ipynb).
 
 ## 0.7.0 — Season stories
 
