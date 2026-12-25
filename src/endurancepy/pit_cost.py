@@ -56,7 +56,6 @@ _NEUTRALISED = {
     "Yellow": True,
     "RedFlag": True,
 }
-_RACE_STOPPED = {status: status == "RedFlag" for status in _NEUTRALISED}
 
 
 def pit_stop_cost(
@@ -90,11 +89,10 @@ def pit_stop_cost(
       time, an in-lap on lap 1, an in-lap that itself left the pits (two in-laps in
       a row, for both visits) or a car-lap found twice;
     * the race was stopped meanwhile: the car crossed the line under a red flag at
-      the start or end of one of the two laps, or one of the lap times differs by
-      more than a second from the session clock (``Time``), which some files hold
-      during a stoppage. A red flag recorded by another car during the two laps
-      counts too, unless the clock was held in ``source``: times of different cars
-      cannot be compared then. A long repair is no stoppage and keeps its estimate;
+      the start or end of one of the two laps, another car did during them, or one
+      of the lap times differs by more than a second from the session clock
+      (``Time``), which some files hold during a stoppage. A long repair is no
+      stoppage and keeps its estimate;
     * the car has fewer than 3 clean laps.
 
     ``Neutralised`` is true when any car of ``source`` recorded a neutralisation
@@ -120,19 +118,13 @@ def pit_stop_cost(
     # The in-lap always ends at a known time; without the other end of a lap, only
     # the other lap is searched for flags.
     start = visits["_Start"].fillna(visits["_End"])
-    end = after["_End"].fillna(visits["_End"] + after["LapTime"])
-    end = end.fillna(visits["_End"])
+    end = after["_End"].fillna(visits["_End"])
 
-    def own(name: str) -> pd.Series:
+    def recorded(name: str) -> pd.Series:
         # Kleene logic: one crossing is enough, one unknown flag leaves a doubt.
-        return before[name] | visits[name] | after[name]
+        own = before[name] | visits[name] | after[name]
+        return own | _seen_between(observed, name, start, end)
 
-    neutralised = own("_Slow") | _seen_between(observed, "_Slow", start, end)
-    red = own("_Red").fillna(False).astype(bool)
-    if not observed["_Stopped"].any():
-        # Else the clock may have stepped back at the restart (Spa 2024), and cars
-        # still under red come after cars that had restarted.
-        red |= _seen_between(observed, "_Red", start, end)
     complete = (
         visits["LapNumber"].gt(1)
         & ~visits["_Repeated"]
@@ -141,12 +133,13 @@ def pit_stop_cost(
         & ~visits["_PitOut"]
         & ~after["_PitIn"].eq(True)
     )
+    red = recorded("_Red").fillna(False).astype(bool)
     stopped = visits["_Stopped"] | after["_Stopped"].eq(True) | red
     table = visits.assign(
         Lap=visits["LapNumber"],
         InLapTime=visits["LapTime"],
         OutLapTime=after["LapTime"],
-        Neutralised=neutralised,
+        Neutralised=recorded("_Slow"),
         **_references(observed, visits[complete & ~stopped], window),
     )
     table["Cost"] = table["InLapTime"] + table["OutLapTime"] - 2 * table["Reference"]
@@ -182,6 +175,7 @@ def _observed_laps(source: Any) -> pd.DataFrame:
     )
     assert laps is not None  # no column is required
     keys = ["CarNumber", "LapNumber"]
+    status = laps["TrackStatus"].map(status_for_flag, na_action="ignore")
     pit_in = laps["PitInTime"].notna()
     in_laps = pd.MultiIndex.from_frame(laps.loc[pit_in, keys].dropna())
     previous = pd.MultiIndex.from_arrays([laps["CarNumber"], laps["LapNumber"] - 1])
@@ -189,30 +183,37 @@ def _observed_laps(source: Any) -> pd.DataFrame:
         _PitIn=pit_in,
         _PitOut=laps["PitOutTime"].notna() | previous.isin(in_laps),
         _Repeated=laps.duplicated(keys, keep=False) & laps[keys].notna().all(axis=1),
-        _Slow=_flagged(laps["TrackStatus"], _NEUTRALISED),
-        _Red=_flagged(laps["TrackStatus"], _RACE_STOPPED),
-        # An in-lap crosses the line in the pits.
-        _End=laps["Time"].fillna(laps["PitInTime"]),
+        _Slow=status.map(_NEUTRALISED).astype("boolean"),
+        _Red=status.astype("string").eq("RedFlag"),
     )
-    # The previous crossing rather than the lap time, which includes stoppages.
-    start = _neighbours(laps, laps, -1)["_End"]
-    gap = (laps["_End"] - start - laps["LapTime"]).abs()
-    return laps.assign(
-        _Start=start.fillna(laps["_End"] - laps["LapTime"]),
-        _Stopped=gap > _CLOCK_TOLERANCE,
-    )
+    return laps.assign(**_corrected_clock(laps))
 
 
-def _flagged(flags: pd.Series, meaning: dict[str, bool]) -> pd.Series:
-    """What each finish-line flag means; missing if the flag is unknown."""
-    known = {
-        flag: meaning.get(status_for_flag(flag)) for flag in flags.dropna().unique()
+def _corrected_clock(laps: pd.DataFrame) -> dict[str, pd.Series]:
+    """Start and end of each lap, and whether the clock was held or reset during it.
+
+    A stoppage can set the clock back, on another lap for each car (Spa 2024). The
+    time lost on a lap is added to this crossing and the later ones of the car.
+    """
+    car, zero = laps["CarNumber"], pd.Timedelta(0)
+    numbers = laps["LapNumber"].mask(laps["_Repeated"])
+    follows = numbers.groupby(car).diff().eq(1)
+    # A missing crossing is the previous one plus the lap time.
+    timed = follows & laps["LapTime"].notna()
+    chain = [car, (~timed).groupby(car).cumsum()]
+    driven = laps["LapTime"].where(timed, zero).groupby(chain).cumsum()
+    clock = laps["Time"].fillna(laps["PitInTime"])
+    clock = clock.fillna((clock - driven).groupby(chain).ffill() + driven)
+
+    gap = laps["LapTime"] - (clock - clock.groupby(car).shift()).where(follows)
+    lost = gap.where(gap > _CLOCK_TOLERANCE, zero).groupby(car).cumsum()
+    end = clock + lost.fillna(zero)
+    start = end.groupby(car).shift().where(follows)
+    return {
+        "_Start": start.fillna(end - laps["LapTime"]),
+        "_End": end,
+        "_Stopped": gap.abs() > _CLOCK_TOLERANCE,
     }
-    return pd.Series(
-        [known.get(flag) if pd.notna(flag) else None for flag in flags],
-        index=flags.index,
-        dtype="boolean",
-    )
 
 
 def _seen_between(
@@ -222,7 +223,7 @@ def _seen_between(
 
     ``False`` when it is unknown too: it only says that nothing was recorded.
     """
-    times = observed.loc[observed[name].fillna(False).astype(bool), "Time"].dropna()
+    times = observed.loc[observed[name].fillna(False).astype(bool), "_End"].dropna()
     recorded = np.sort(times.to_numpy())
     known = start.notna() & end.notna()
     until_start = np.searchsorted(recorded, start[known].to_numpy(), side="left")
@@ -257,10 +258,9 @@ def _references(
         & ~observed["_Stopped"]
         & ~_seen_between(observed, "_Slow", observed["_Start"], observed["_End"])
     ]
-    seconds = pool["LapTime"].astype("int64")
     by_car = {
-        car: (pool.loc[rows, "LapNumber"].to_numpy(), seconds[rows].to_numpy())
-        for car, rows in pool.groupby("CarNumber").groups.items()
+        car: (own["LapNumber"].to_numpy(), own["LapTime"].astype("int64").to_numpy())
+        for car, own in pool.groupby("CarNumber")
     }
     nothing = (np.empty(0), np.empty(0, dtype="int64"))
     medians, counts, scopes = {}, {}, {}

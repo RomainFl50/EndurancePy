@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import math
 import random
 import statistics
 import warnings
@@ -253,6 +254,15 @@ def test_only_the_known_lap_is_searched() -> None:
     assert _one(pd.concat([laps, _crossing(800, "FCY")]))["Neutralised"] == True  # noqa: E712
 
 
+def test_in_lap_starts_a_lap_time_before_its_end_when_the_lap_before_is_absent() -> (
+    None
+):
+    laps = _car(NORMAL, stops=[7])
+    laps = laps[laps["LapNumber"] != 6]
+    assert _one(pd.concat([laps, _crossing(631, "FCY")]))["Neutralised"] == True  # noqa: E712
+    assert pd.isna(_one(pd.concat([laps, _crossing(629, "FCY")]))["Neutralised"])
+
+
 def test_other_cars_do_not_make_an_unknown_visit_green() -> None:
     laps = pd.concat([_car(NORMAL[:7], stops=[7]), _crossing(700, "GF")])
     assert pd.isna(_one(laps)["Neutralised"])
@@ -330,15 +340,67 @@ def test_red_flag_recorded_by_another_car_has_no_estimate() -> None:
     assert _seconds(_one(pd.concat([laps, _crossing(700, "SC")]))["Cost"]) == 58
 
 
-def test_red_flag_of_another_car_is_ignored_when_the_clock_stepped_back() -> None:
-    # At Spa 2024 the clock went back at the restart: on it, cars seen under red
-    # before the stoppage come after cars that had already restarted.
-    laps = _car(NORMAL, stops=[7])
-    restarted = _car([130.0, 100.0], stoppage={2: 7000}, flags={2: "SF"}, car="9")
-    stop = _one(pd.concat([laps, restarted, _crossing(700, "RF")]))
-    # Car 9 is under SF at 230 s: laps 2 and 3 are no reference, which is 102 s.
-    assert _seconds(stop["Cost"]) == 110 + 150 - 2 * 102
+def _held_clock(flag: str) -> pd.DataFrame:
+    """Two cars whose clock was held for 7000 s: car 7 on lap 4, car 8 on lap 8.
+
+    Car 8 ends lap 7 at 700 s, before the stoppage. Car 7 stops after it, from 630 to
+    890 s on the held clock, so the two only look simultaneous (as at Spa 2024).
+    """
+    stopped = _car(NORMAL, stops=[7], stoppage={4: 7000}, flags={4: "SF"})
+    other = _car([100.0] * 8, stoppage={8: 7000}, flags={7: flag}, car="8")
+    return pd.concat([stopped, other])
+
+
+@pytest.mark.parametrize("flag", ["RF", "FCY"])
+def test_flags_are_compared_on_the_clock_of_each_car(flag: str) -> None:
+    before = _one(_held_clock(flag))
+    assert before["Neutralised"] == False  # noqa: E712
+    assert _seconds(before["Cost"]) == 110 + 150 - 2 * 102  # laps 4 and 5 are out
+    # The same crossing at 700 s, now after the stoppage, is during the visit.
+    other = _car([100.0] * 8, stoppage={3: 7000}, flags={7: flag}, car="8")
+    laps = pd.concat([_held_clock("GF").query("CarNumber == '7'"), other])
+    assert _one(laps)["Neutralised"] == True  # noqa: E712
+
+
+@pytest.mark.parametrize("glitch", [0, 2, 7000])
+def test_mismatch_of_another_car_does_not_hide_a_red_flag(glitch: float) -> None:
+    other = _car([130.0, 100.0], stoppage={2: glitch}, car="9")
+    laps = [_car(NORMAL, stops=[7]), other, _crossing(700, "RF")]
+    _assert_no_estimate(_one(pd.concat(laps)))
+
+
+def test_stopped_out_lap_with_a_missing_time_has_no_estimate() -> None:
+    # The next lap shows that the clock was held; the red flag comes from car 8.
+    laps = _blank(_car(NORMAL, stops=[7], stoppage={8: 7000}), 8, "Time")
+    other = _car([130.0, 100.0], stoppage={2: 7000}, car="9")
+    _assert_no_estimate(_one(pd.concat([laps, other, _crossing(800, "RF")])))
+
+
+@pytest.mark.parametrize(
+    ("stops", "names"),
+    [([7], ("Time",)), ([7], ("Time", "LapTime")), ([], ("Time",))],
+)
+def test_flag_of_a_crossing_without_a_time(
+    stops: list[int], names: tuple[str, ...]
+) -> None:
+    other = _car([90.0, *[100.0] * 5, 110.0], stops=stops, flags={7: "RF"}, car="8")
+    laps = pd.concat([_car(NORMAL, stops=[7]), _blank(other, 7, *names)])
+    stop = ep.pit_stop_cost(laps).set_index("CarNumber").loc["7"]
     assert stop["Neutralised"] == True  # noqa: E712
+    _assert_no_estimate(stop)
+
+
+@pytest.mark.parametrize("name", ["Time", "LapTime"])
+def test_reference_lap_with_a_missing_time_is_checked(name: str) -> None:
+    laps = pd.concat([_car(NORMAL, stops=[7]), _crossing(400, "FCY")])
+    assert _one(laps)["ReferenceLaps"] == 9
+    assert _one(_blank(laps, 4, name))["ReferenceLaps"] == 9
+
+
+def test_small_clock_differences_do_not_add_up() -> None:
+    drift = dict.fromkeys(range(2, 7), 0.9)
+    laps = pd.concat([_car(NORMAL, stops=[7], stoppage=drift), _crossing(631, "FCY")])
+    assert _one(laps)["Neutralised"] == True  # noqa: E712
 
 
 def test_long_repair_without_a_stoppage_keeps_its_estimate() -> None:
@@ -467,6 +529,14 @@ def test_repeated_laps_are_no_reference() -> None:
     assert _one(pd.concat([longer, again]))["ReferenceLaps"] == 9
 
 
+def test_repeated_lap_does_not_date_the_next_one() -> None:
+    laps = _car(NORMAL, stops=[7])
+    again = laps[laps["LapNumber"] == 6].assign(Time=pd.Timedelta(seconds=580))
+    stop = _one(pd.concat([laps, again]))  # not a clock held for 50 s on lap 7
+    assert stop["ReferenceLaps"] == 9
+    assert _seconds(stop["Cost"]) == 110 + 150 - 2 * 102
+
+
 def test_same_visits_in_the_same_order_as_pit_stops() -> None:
     stops, costs = ep.pit_stops(RACE), ep.pit_stop_cost(RACE)
     shared = ["CarNumber", "Lap", "Stint", "Class", "PitTime"]
@@ -514,6 +584,7 @@ def _troubled_race(seed: int) -> pd.DataFrame:
     race.loc[rng.sample(rows, 4), "TrackStatus"] = None
     if seed % 2:  # stopped for an hour during lap 28, off the session clock
         race.loc[race["LapNumber"] == 28, "LapTime"] += pd.Timedelta(hours=1)
+    race.loc[rng.sample(rows, 2), "LapTime"] += pd.Timedelta(seconds=2)  # glitches
     for name in ("Time", "PitOutTime", "CarNumber"):
         race.loc[rng.sample(rows, 4), name] = None
     repeated = race.loc[rng.sample(rows, 3)]
@@ -543,7 +614,8 @@ class _Naive:
         for row in self.rows:
             row["Flag"] = (row["TrackStatus"] or "").strip().upper() or None
         self.window = window
-        self.clock_is_continuous = not any(map(self.stopped, self.rows))
+        for car in {row["CarNumber"] for row in self.rows}:
+            self.set_clock([row for row in self.rows if row["CarNumber"] == car])
 
     def lap(self, car: str, number: float) -> dict[str, Any]:
         """The lap if it is there exactly once, else an empty one."""
@@ -554,35 +626,37 @@ class _Naive:
         ]
         return found[0] if len(found) == 1 else dict.fromkeys(self.rows[0])
 
-    def span(self, row: dict[str, Any]) -> tuple[float | None, float | None]:
-        """Start and end of a lap on the session clock."""
-        end = row["PitInTime"] if row["Time"] is None else row["Time"]
-        start = self.lap(row["CarNumber"], row["LapNumber"] - 1)
-        begin = start["PitInTime"] if start["Time"] is None else start["Time"]
-        if begin is None and end is not None and row["LapTime"] is not None:
-            begin = end - row["LapTime"]
-        return begin, end
+    def set_clock(self, laps: list[dict[str, Any]]) -> None:
+        """Start and end of the laps of a car, on a clock that is never held."""
+        lost, clock = 0.0, None
+        for row in sorted(laps, key=lambda row: row["LapNumber"] or math.inf):
+            car, number, seconds = row["CarNumber"], row["LapNumber"], row["LapTime"]
+            now = row["PitInTime"] if row["Time"] is None else row["Time"]
+            previous = {} if None in (car, number) else self.lap(car, number - 1)
+            known = previous.get("LapNumber") and row is self.lap(car, number)
+            clock = previous["Clock"] if known else None
+            if now is None and clock is not None and seconds is not None:
+                now = clock + seconds
+            gap = 0.0
+            if None not in (now, clock, seconds):
+                gap = seconds - (now - clock)
+            if gap > 1:
+                lost += gap
+            row["Clock"], row["Stopped"] = now, abs(gap) > 1
+            row["End"] = None if now is None else now + lost
+            row["Start"] = previous["End"] if known else None
+            if row["Start"] is None and None not in (now, seconds):
+                row["Start"] = row["End"] - seconds
 
     def seen(self, flags: set[str], begin: float | None, end: float | None) -> bool:
         if begin is None or end is None:
             return False
         return any(
             row["Flag"] in flags
-            and row["Time"] is not None
-            and begin - 1e-6 <= row["Time"] <= end + 1e-6
+            and row["End"] is not None
+            and begin - 1e-6 <= row["End"] <= end + 1e-6
             for row in self.rows
         )
-
-    def stopped(self, row: dict[str, Any]) -> bool:
-        """The clock and the lap time disagree by more than a second."""
-        if row["LapNumber"] is None:
-            return False
-        previous = self.lap(row["CarNumber"], row["LapNumber"] - 1)
-        begin = previous["PitInTime"] if previous["Time"] is None else previous["Time"]
-        end = row["PitInTime"] if row["Time"] is None else row["Time"]
-        if None in (begin, end, row["LapTime"]):
-            return False
-        return abs(end - begin - row["LapTime"]) > 1
 
     def is_out_lap(self, row: dict[str, Any]) -> bool:
         return row["PitOutTime"] is not None or any(
@@ -610,27 +684,25 @@ class _Naive:
                 and other["Flag"] == "GF"
                 for other in self.rows
             )
-            and not self.seen({"FCY", "SF", "RF"}, *self.span(row))
-            and not self.stopped(row)
+            and not self.seen({"FCY", "SF", "RF"}, row["Start"], row["End"])
+            and not row["Stopped"]
         }
 
     def visit(self, row: dict[str, Any]) -> dict[str, Any]:
         car, lap = row["CarNumber"], row["LapNumber"]
         before, after = self.lap(car, lap - 1), self.lap(car, lap + 1)
-        begin, middle = self.span(row)
-        end = after["PitInTime"] if after["Time"] is None else after["Time"]
-        if end is None and middle is not None and after["LapTime"] is not None:
-            end = middle + after["LapTime"]
         flags = [before["Flag"], row["Flag"], after["Flag"]]
 
         def recorded(codes: set[str]) -> bool:
-            return self.seen(codes, begin, middle) or self.seen(codes, middle, end)
+            return self.seen(codes, row["Start"], row["End"]) or self.seen(
+                codes, row["End"], after["End"]
+            )
 
         neutralised = None if None in flags else False
         slow = {"FCY", "SF", "RF"}
         if slow & set(flags) or recorded(slow):
             neutralised = True
-        red = "RF" in flags or (self.clock_is_continuous and recorded({"RF"}))
+        red = "RF" in flags or recorded({"RF"})
         out = {
             "Neutralised": neutralised,
             "Cost": None,
@@ -654,8 +726,8 @@ class _Naive:
             and after["LapTime"] is not None
             and after["PitInTime"] is None
             and not red
-            and not self.stopped(row)
-            and not self.stopped(after)
+            and not row["Stopped"]
+            and not after["Stopped"]
         )
         if not complete or len(used) < 3:
             return out
