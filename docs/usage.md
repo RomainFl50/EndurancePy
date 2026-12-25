@@ -325,8 +325,11 @@ summary = ep.manufacturer_pace(season, classes="HYPERCAR", by_round=False)
 Season labels (`R1`, `R2`, …) preserve the original round numbers. You can also
 pass a mapping such as `{"Spa": spa, "Le Mans": le_mans}` or a sequence of
 sessions, `Laps` or DataFrames with optional `round_names` in the same order.
-Unloaded races and laps missing a class, manufacturer, car number, lap number
-or positive lap time are skipped.
+Class and manufacturer names are matched without regard to case, accents or
+surrounding spaces. Both views use the latest spelling in input order, so
+`ENSO` and `Enso` share one column in the pivot. Laps missing a class,
+manufacturer, car number, lap number or positive lap time are skipped.
+Unloaded races and rounds with no eligible laps are skipped with a warning.
 
 Each car contributes its median lap time. `MedianLap` is the median of those
 car medians, so a car that ran longer gets the same weight as a car that retired
@@ -344,8 +347,10 @@ car's quickest fifth, rounded up, before computing the medians and counts.
 that class and round. `GapPct` divides that gap by the reference time and
 multiplies by 100. A one-second gap is 1% on a 100-second lap and 0.5% on a
 200-second lap. With `by_round=False`, `MeanGapPct` weights each of the
-manufacturer's counted `Rounds` equally. `FastestRounds` counts zero gaps,
-including ties and rounds with just one manufacturer.
+manufacturer's counted `Rounds` equally. If a class has only one manufacturer
+in a round, that round counts towards `Rounds` and contributes 0% to
+`MeanGapPct`. `FastestRounds` counts all zero gaps, including ties and
+uncontested rounds.
 
 These are observed lap times. They cannot tell us how much of a gap came from
 Balance of Performance, tyres, weather, traffic or strategy.

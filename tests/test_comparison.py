@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 import pandas as pd
 import pytest
 
@@ -69,14 +70,57 @@ def test_summary_weights_rounds_equally_and_counts_ties() -> None:
     assert summary.MeanGapPct.tolist() == pytest.approx([0, 0.5, 2 / 3])
 
 
+def test_three_car_median() -> None:
+    laps = pd.concat([_car(1, "A", 100), _car(2, "A", 101), _car(3, "A", 110)])
+    row = ep.manufacturer_pace(laps).iloc[0]
+    assert row.Cars == 3
+    assert row.MedianLap == pd.Timedelta("101s")
+
+
+def test_consistent_labels_within_and_across_rounds() -> None:
+    races = {
+        "Silverstone": pd.concat(
+            [
+                _car(1, "ENSO", 100, klass="LMP2"),
+                _car(2, " Énso ", 104, klass="lmp2"),
+                _car(3, "Other", 100, klass=" LMP2 "),
+            ]
+        ),
+        "Spa": _car(1, "Enso", 105, klass="Lmp2"),
+    }
+    rounds = ep.manufacturer_pace(races, classes="LMP2")
+    assert rounds.Class.tolist() == ["Lmp2"] * 3
+    assert rounds.Manufacturer.tolist() == ["Other", "Enso", "Enso"]
+    assert rounds.Cars.tolist() == [1, 2, 1]
+    assert rounds.GapPct.tolist() == pytest.approx([0, 2, 0])
+    summary = ep.manufacturer_pace(races, by_round=False)
+    assert summary.Class.tolist() == ["Lmp2", "Lmp2"]
+    assert summary.Manufacturer.tolist() == ["Other", "Enso"]
+    # Spa has just one manufacturer, so its zero gap halves the mean.
+    assert summary.Rounds.tolist() == [1, 2]
+    assert summary.FastestRounds.tolist() == [1, 1]
+    assert summary.MeanGapPct.tolist() == pytest.approx([0, 1])
+
+
+@pytest.mark.parametrize("names", [pd.Index(["A", "B"]), np.array(["A", "B"])])
+def test_round_name_arrays(names: Any) -> None:
+    laps = _car(1, "A", 100)
+    rounds = ep.manufacturer_pace([laps, laps], round_names=names)
+    assert rounds.Round.tolist() == ["A", "B"]
+
+
 def test_fastest_percentage_per_car_and_class_filter() -> None:
     laps = pd.concat(
-        [_car(1, "A", 109, 91, 93), _car(2, "A", 98, 99), _car(3, "B", 80, klass="GT")]
+        [
+            _car(1, "A", 109, 91, 93),
+            _car(2, "A", 120, 121),
+            _car(3, "B", 80, klass="GT"),
+        ]
     )
     row = ep.manufacturer_pace(laps, classes="h", top_pct=50).iloc[0]
     # Round up half of three to two laps, half of two to one.
-    assert row.Laps == 3
-    assert row.MedianLap == pd.Timedelta(seconds=95)
+    assert (row.Cars, row.Laps) == (2, 3)
+    assert row.MedianLap == pd.Timedelta(seconds=106)
     assert row.BestLap == pd.Timedelta(seconds=91)
     assert ep.manufacturer_pace(laps, classes=["GT"]).Class.tolist() == ["GT"]
     assert ep.manufacturer_pace(laps, classes=["other"]).empty
@@ -96,10 +140,13 @@ def test_green_boundaries_and_pit_laps() -> None:
     assert row.MedianLap == pd.Timedelta("101.5s")
 
 
-def test_no_green_and_all_pit_fallback_per_car() -> None:
+def test_no_green_and_all_pit_fallback_per_car(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     pit = _car(1, "A", 120).assign(PitInTime=pd.Timedelta("1h"))
     laps = pd.concat([pit, _car(2, "A", 100)]).assign(TrackStatus="SF")
     assert ep.manufacturer_pace(laps).empty
+    assert "R1 skipped: no eligible laps" in caplog.text
     row = ep.manufacturer_pace(laps, green_only=False).iloc[0]
     assert (row.Cars, row.Laps) == (2, 2)
     assert row.MedianLap == pd.Timedelta("110s")
@@ -178,12 +225,22 @@ def test_typed_empty_and_missing_columns(by_round: bool) -> None:
     "kwargs",
     [
         {"top_pct": value}
-        for value in [0, -1, 101, True, "20", float("nan"), float("inf")]
+        for value in [
+            0,
+            -1,
+            101,
+            True,
+            "20",
+            float("nan"),
+            float("inf"),
+            np.timedelta64(5, "s"),
+        ]
     ]
     + [
         {"round_names": []},
         {"round_names": ["a", "b"]},
         {"round_names": "a"},
+        {"round_names": b"a"},
         {"round_names": [""]},
         {"round_names": 1},
         {"green_only": 1},

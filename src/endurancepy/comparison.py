@@ -2,14 +2,14 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Mapping
 from numbers import Real
 from typing import Any, TypeAlias
 
 import numpy as np
 import pandas as pd
 
-from endurancepy.core import Session, _matches
+from endurancepy.core import Session, _matches, _name_key
 from endurancepy.drivers import _used_laps, _validate_green_only
 from endurancepy.exceptions import DataNotLoadedError
 from endurancepy.logger import LOGGER
@@ -42,7 +42,7 @@ _SUMMARY_DTYPES = {
 
 
 def _rounds(
-    source: _Source, round_names: Sequence[str] | None
+    source: _Source, round_names: Iterable[str] | None
 ) -> list[tuple[str, _Race]]:
     if isinstance(source, Season):
         source = {f"R{n}": race for n, race in source.races().items()}
@@ -60,14 +60,14 @@ def _rounds(
             raise ValueError("source must contain sessions or lap tables")
         if round_names is None:
             names = [f"R{i}" for i in range(1, len(races) + 1)]
-        elif (
-            not isinstance(round_names, Sequence)
-            or isinstance(round_names, str)
-            or len(round_names) != len(races)
+        elif isinstance(round_names, (str, bytes)) or not isinstance(
+            round_names, Iterable
         ):
-            raise ValueError("round_names must match the number of races")
+            raise ValueError("round_names must be an iterable of labels")
         else:
             names = list(round_names)
+            if len(names) != len(races):
+                raise ValueError("round_names must match the number of races")
     if any(not isinstance(n, str) or not n.strip() for n in names):
         raise ValueError("round_names must be non-empty strings")
     if len(set(names)) != len(names):
@@ -75,6 +75,16 @@ def _rounds(
     if not all(isinstance(race, (Session, pd.DataFrame)) for race in races):
         raise ValueError("source must contain sessions or lap tables")
     return list(zip(names, races, strict=True))
+
+
+def _canonical_labels(frame: pd.DataFrame) -> pd.DataFrame:
+    """Use the last spelling of each class and manufacturer in a working table."""
+    columns = {}
+    for column in _KEYS:
+        labels = frame[column]
+        keys = labels.map({label: _name_key(label) for label in labels.unique()})
+        columns[column] = labels.str.strip().groupby(keys, sort=False).transform("last")
+    return frame.assign(**columns)
 
 
 def _round_pace(
@@ -104,8 +114,11 @@ def _round_pace(
     laps = laps[(laps["LapNumber"] > 1) & (laps["LapTime"] > pd.Timedelta(0))]
     for key in keys:
         laps = laps[laps[key].str.strip().ne("")]
+    # Variants in one race must share a car's lap selection and class reference.
+    laps = _canonical_labels(laps)
     laps = laps[_used_laps(laps, keys, green_only=green_only)]
     if laps.empty:
+        LOGGER.warning("%s skipped: no eligible laps.", name)
         return None
     if top_pct < 100:
         laps = laps.sort_values("LapTime")
@@ -138,7 +151,7 @@ def _round_pace(
 def manufacturer_pace(
     source: _Source,
     *,
-    round_names: Sequence[str] | None = None,
+    round_names: Iterable[str] | None = None,
     classes: str | Iterable[str] | None = None,
     green_only: bool = True,
     top_pct: float = 100,
@@ -152,6 +165,8 @@ def manufacturer_pace(
     ``round_names`` or use R1, R2, ... in input order. ``classes`` selects
     one or more classes as in ``pick_classes``. Unloaded races and laps missing
     car number, lap number, class, manufacturer or a positive time are skipped.
+    Class and manufacturer labels ignore case, accents and surrounding
+    whitespace. Both views use the latest spelling in input order.
 
     Exclude lap 1 and pit laps. By default the previous and current finish
     must both be green, unless the whole race lacks flags. With
@@ -166,9 +181,10 @@ def manufacturer_pace(
     ``GapPct`` expresses it as a percentage of that reference.
 
     With ``by_round=False``, rank by ``MeanGapPct`` within each class, weighting
-    each of the manufacturer's counted ``Rounds`` equally. ``FastestRounds``
-    includes ties and uncontested rounds. These observed gaps cannot be
-    attributed to Balance of Performance, tyres, weather, traffic or strategy.
+    each of the manufacturer's counted ``Rounds`` equally. Uncontested rounds
+    count with a zero gap. ``FastestRounds`` includes these rounds and ties.
+    These observed gaps cannot be attributed to Balance of Performance,
+    tyres, weather, traffic or strategy.
     """
     _validate_green_only(green_only)
     if not isinstance(by_round, bool):
@@ -195,7 +211,7 @@ def manufacturer_pace(
             frames.append(frame)
     if not frames:
         return _empty(_ROUND_DTYPES if by_round else _SUMMARY_DTYPES)
-    table = pd.concat(frames, ignore_index=True)
+    table = _canonical_labels(pd.concat(frames, ignore_index=True))
     if by_round:
         return table[list(_ROUND_DTYPES)].astype(_ROUND_DTYPES)
 
