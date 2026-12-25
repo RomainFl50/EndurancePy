@@ -61,6 +61,7 @@ session.load()  # then .laps, .results, .weather_data, .track_status
 | Championship | `season.standings(points="wec_2024", per_class=True)`; presets in `ep.POINTS_PRESETS` |
 | Form, qualifying against race | `ep.season_form(season)`, `ep.qualifying_vs_race(season)` |
 | Local CSV or Parquet, personal and research use only | `ep.export`, `ep.read_export` (see `docs/exports.md`) |
+| A report of a whole race to read or print | `ep.report(session, "race.html")`: one HTML file, races only (see `docs/report.md`). Personal and research use |
 | Charts | `endurancepy.plotting.plot_*`; they return a Plotly figure: `fig.write_html(path)`. For one class, pass its laps and `highlight=True` to the trace, gap and strategy charts |
 
 Read `help(function)` before the first use of a function, and print `df.columns`

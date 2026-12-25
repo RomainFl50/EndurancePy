@@ -31,12 +31,16 @@ def main() -> None:
     try:
         import plotly  # noqa: F401
     except ImportError:
-        try:
-            plotting.plot_strategy(session)
-        except ImportError as exc:
-            assert "endurancepy[interactive]" in str(exc)
-        else:
-            raise AssertionError("a chart needs plotly")
+        for draw in (
+            lambda: plotting.plot_strategy(session),
+            lambda: ep.report(session, "never-written.html"),
+        ):
+            try:
+                draw()
+            except ImportError as exc:
+                assert "endurancepy[interactive]" in str(exc)
+            else:
+                raise AssertionError("a chart needs plotly") from None
     print(f"endurancepy {ep.__version__} works from {package}")
 
 

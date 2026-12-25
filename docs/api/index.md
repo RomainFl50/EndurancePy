@@ -3,7 +3,8 @@
 The public functions and classes, from their docstrings. The
 [usage guide](../usage.md) shows how the parts work together.
 
-- [Loading and data objects](data.md): sessions, laps, results, calendars, cache, errors
+- [Loading and data objects](data.md): sessions, laps, results, calendars, race report, exports, cache,
+  errors
 - [Analysis](analysis.md): strategy, pace, qualifying, trends and standings
 - [Plotting](plotting.md): charts, overlays, colours and matplotlib helpers
 

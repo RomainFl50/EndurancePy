@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `report()` writes a [race report](docs/report.md): one HTML file with the results,
+  race story, gaps, strategy, stops and pace of each class. It opens without a network
+  and says what the data does not tell. No winner is announced without a published
+  classification.
 - [CSV and Parquet exports](docs/exports.md) for sessions and fixed-schema
   analyses, with `read_export` to restore values and pandas dtypes.
 - `race-analyst`, a Claude Code agent that answers questions about a race or a season

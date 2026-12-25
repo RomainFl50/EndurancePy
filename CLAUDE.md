@@ -49,10 +49,14 @@ src/endurancepy/
   standings.py       compute_standings, PointsScheme, POINTS_PRESETS
   _types.py          column schemas, empty columns, unclassified statuses
   track_status.py    flag timeline from the laps
+  reporting/         report(): _race.py (facts, what is unknown), _header.py,
+                     _sections.py, _charts.py, _page.py (HTML, escaping, data
+                     notice), _assets.py (CSS, script)
   exports.py         export / read_export and the fixed table schema registry
   cache.py           two-stage cache: raw HTTP (requests-cache/SQLite) +
                      parsed DataFrames (Parquet), namespaced by PARSER_VERSION
-tests/               offline suite + synthetic fixtures;
+tests/               offline suite + synthetic fixtures; invented_race.py writes the
+                     files of a whole fictional race;
                      test_integration_network.py is network-marked (self-skips)
 examples/            network-based scripts, executed offline in CI via the faked
                      download layer (test_examples.py); the notebooks are only

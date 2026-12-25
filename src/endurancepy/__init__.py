@@ -47,6 +47,7 @@ from endurancepy.qualifying import (
     QualifyingSession,
     qualifying_order,
 )
+from endurancepy.reporting import report
 from endurancepy.season import Season, get_season
 from endurancepy.standings import (
     POINTS_PRESETS,
@@ -111,6 +112,7 @@ __all__ = [
     "read_classification",
     "read_export",
     "read_weather",
+    "report",
     "season_form",
     "set_log_level",
     "stint_summary",
