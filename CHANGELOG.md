@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `track_intervals()` reports the time and signed lap difference to the car
+  ahead at each sector end and the finish, with filters for cars, pairs and
+  same-class traffic.
+
 ## [0.5.0] - 2026-12-25
 
 0.4.0 was tagged but never reached PyPI, because its deployment was not approved in
