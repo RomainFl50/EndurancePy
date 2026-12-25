@@ -20,6 +20,7 @@ src/endurancepy/
     clock.py           time of day + session clock -> LapStartDate, start, duration
     classification.py  Classification CSV -> SessionResults
     weather.py         Weather CSV -> weather_data
+    qualifying.py      qualifying session labels -> stage, classes and race
     timeparse.py       tolerant duration parsing (SS.mmm … H:MM:SS.mmm, >24h)
     headers.py         tolerant Al Kamel CSV reading (BOM, stray spaces, …)
   strategy.py        race-craft tables: pit_stops, stint_summary,
@@ -32,9 +33,16 @@ src/endurancepy/
   undercut.py        undercuts: gaps of same-class rivals across staggered stops
   drivers.py         day_night_pace, best_worst_stints
   pace.py            driver_pace: ranking of drivers over several races
+  qualifying.py      qualifying_order: qualifying + Hyperpole -> one order per class
+                     (rules in docs/qualifying.md)
+  entries.py         entry_metadata: car or driver list of a meeting (vehicle,
+                     tyre supplier, FIA categories)
+  comparison.py      manufacturer_pace: makes within their class, round by round
+  trends.py          season_form, qualifying_vs_race
   plotting/          colors.py (palettes), style.py (matplotlib), and the Plotly
                      charts by family: race.py, pace.py, strategy.py,
-                     overlays.py, _common.py; charts.py re-exports them
+                     standings.py, overlays.py, _common.py; charts.py re-exports
+                     them
   events.py          EventSchedule / Event (get_sessions, get_dates, get_race)
   results.py         SessionResults derivation from the laps
   season.py          get_season / Season: load rounds, combine results
