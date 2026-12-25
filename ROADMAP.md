@@ -119,6 +119,8 @@ Let people use the result without a notebook.
   and research use. Parquet keeps the types exactly; CSV comes with a reader that
   restores them.
 - **Documentation site** — API reference, guides and gallery, built offline in CI.
+- **Readable class charts** (done) — `highlight` on the race trace, gap and strategy
+  charts, for the report to draw one chart per class.
 
 Draft design:
 [PR #26](https://github.com/RomainFl50/EndurancePy/pull/26) (`docs/plan_0.7.0.md`).

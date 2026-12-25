@@ -34,14 +34,14 @@ session.load()
 
 | Function | What it shows |
 |---|---|
-| `plot_strategy(session, show_stop_durations=False)` | Stint/strategy Gantt — one bar per stint per car; borders mark pit stops; driver changes marked; the hover gives the duration of the stop that ended the stint. |
+| `plot_strategy(session, show_stop_durations=False, highlight=False)` | Stint/strategy Gantt — one bar per stint per car; borders mark pit stops; driver changes marked; the hover gives the duration of the stop that ended the stint. |
 | `plot_pit_stops(session)` | A bubble per pit stop (x = in-lap, y = car, size = time in the pits). |
 | `plot_lap_evolution(session)` | Lap time vs lap, one line per car (clock axis; switches to `H:MM:SS` when laps exceed one hour). |
 | `plot_pace(session, kind="box"\|"violin")` | Lap-time distribution per class. |
 | `plot_stint_pace(session, car=...)` | Lap time vs lap-in-stint — tyre/fuel degradation (pass `car` to isolate and distinguish each stint). |
 | `plot_position_evolution(session, in_class=False)` | Position lap-by-lap (P1 on top). |
-| `plot_gap(session, in_class=False)` | Gap to the (class) leader over the laps (leader on top). |
-| `plot_race_trace(session, undercuts=False)` | Cumulative delta to a constant reference pace, with undercuts and overcuts marked on request. |
+| `plot_gap(session, in_class=False, highlight=False)` | Gap to the (class) leader over the laps (leader on top). |
+| `plot_race_trace(session, undercuts=False, highlight=False)` | Cumulative delta to a constant reference pace, with undercuts and overcuts marked on request. |
 | `plot_fastest_laps(session)` | Each car's official best lap as a bar (delta to overall best); a car without one is left out. |
 | `plot_driver_comparison(session, car, kind="box"\|"violin")` | Pace distribution per driver in a crew. |
 | `plot_top_speeds(session)` | Top-speed (km/h) distribution per class. |
@@ -58,6 +58,37 @@ plotting.add_track_status(fig, session)
 plotting.add_day_night(fig, session)
 fig.write_html("race_trace.html")
 ```
+
+### One class of a large field
+
+Cars take the colour of their class, so 23 Hypercars look alike. Plot one class and
+bring out a few cars with `highlight`:
+
+```python
+hypercars = session.laps.pick_classes("HYPERCAR")
+
+plotting.plot_race_trace(hypercars, highlight=True).show()  # the first five
+plotting.plot_gap(hypercars, in_class=True, highlight=3).show()  # the first three
+plotting.plot_strategy(hypercars, highlight=["7", "007"]).show()  # these two cars
+```
+
+Each highlighted car has its own colour, the same on the three charts for the same
+laps and the same `highlight`. On the trace and the gaps, the other cars are grey and
+hidden: click one in the legend to show it, and the axis adapts. A double-click shows
+one car alone, and a second one shows every car. On the strategy chart, the other
+cars stay in grey and the rows are in finishing order.
+
+- **Finishing order.** It comes from the classification of the session, when it is
+  loaded. Cars that are not classified, such as a leader that retired, come last.
+  Otherwise, it comes from the laps: distance, then elapsed time. A plain
+  `DataFrame` has no session, so its laps decide.
+- **Reference of the trace.** A constant pace would lose hours behind the safety car
+  and crush the gaps. With `highlight`, the reference follows the median lap of the
+  cars you pass, neutralisations included, and is level with the best placed one
+  at the start and at the end. The distance between two lines on a lap is their true gap.
+- **Undercuts** are only marked on the highlighted cars.
+- **Several classes** count as one field, in overall order. A car number without laps
+  raises `ValueError`.
 
 ### Stop durations on the strategy chart
 

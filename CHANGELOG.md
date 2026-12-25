@@ -12,6 +12,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `race-analyst`, a Claude Code agent that answers questions about a race or a season
   with the package (`.claude/agents/race-analyst.md`). See the
   [README](README.md#ask-an-agent).
+- `highlight` on `plot_race_trace`, `plot_gap` and `plot_strategy` makes one class of
+  a large field readable: the first five cars, or those you choose, have their own
+  colour, and the others are a click away. Charts do not change without it. See
+  [the guide](docs/plotting.md#one-class-of-a-large-field).
 
 ## [0.7.0] - 2026-12-25
 

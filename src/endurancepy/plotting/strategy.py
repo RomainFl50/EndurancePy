@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
@@ -17,9 +18,15 @@ from endurancepy.plotting._common import (
     _import_go,
     _is_flag,
     _laps_frame,
+    _prep,
     _to_timedelta_series,
 )
+from endurancepy.plotting._highlight import (
+    _checked_highlight,
+    _choose,
+)
 from endurancepy.plotting.colors import (
+    DEFAULT_COLOR,
     get_class_color,
 )
 
@@ -29,6 +36,9 @@ if TYPE_CHECKING:
 
 #: Height in pixels of a car's row that leaves room for text inside the bars.
 _LABELLED_ROW = 28
+
+#: Legend entry of the cars that ``highlight`` leaves in grey.
+_OTHER_CARS = "Other cars"
 
 #: No-break spaces that keep a label clear of the driver-change carets around it.
 _CARET_GAP = "\u00a0\u00a0"
@@ -71,6 +81,7 @@ def plot_strategy(
     title: str = "Race strategy",
     show_driver_changes: bool = True,
     show_stop_durations: bool = False,
+    highlight: bool | int | str | Iterable[str | int] = False,
 ) -> go.Figure:
     """Stint / strategy chart: one bar per stint, per car, coloured by class.
 
@@ -87,6 +98,10 @@ def plot_strategy(
     show_stop_durations:
         Write the time in the pits (``PitTime``) at the end of the stint that the
         stop closes. Labels too wide for their bar are hidden until you zoom in.
+    highlight:
+        Give a few cars their own colour, the same as in :func:`plot_race_trace`,
+        where the argument is described. The others stay visible, in grey, and the
+        rows are in finishing order.
 
     Each car gets a horizontal bar per stint along the lap axis; the gaps/borders
     between a car's bars mark its pit stops. Bars are coloured by class (one
@@ -94,13 +109,15 @@ def plot_strategy(
     driver(s), lap range and the stop that ended it (``N/A`` when its duration is
     unknown). Returns a :class:`plotly.graph_objects.Figure`.
 
-    Raises ``ValueError`` if ``show_stop_durations`` is not a boolean.
+    Raises ``ValueError`` if ``show_stop_durations`` is not a boolean, or if
+    ``highlight`` is not valid or names a car without laps.
     """
     go = _import_go()
     if not _is_flag(show_stop_durations):
         raise ValueError(
             f"show_stop_durations must be True or False, not {show_stop_durations!r}"
         )
+    wanted = _checked_highlight(highlight)
     frame = _laps_frame(source)
     if frame.empty or not _has_columns(frame, "CarNumber", "LapNumber", "Stint"):
         return go.Figure(layout={"title": title})
@@ -109,6 +126,7 @@ def plot_strategy(
     if frame.empty:
         return go.Figure(layout={"title": title})
 
+    chosen = _choose(wanted, source, _prep(source)) if wanted else None
     frame = frame.copy()
     frame["_car"] = _clean_car_series(frame["CarNumber"])
     frame["_klass"] = _clean_class_series(frame)
@@ -160,9 +178,24 @@ def plot_strategy(
     # Order the car axis by class, then numeric car number (top-down).
     car_class = stints.groupby("_car")["klass"].last()
     cars = sorted(car_class.index, key=lambda c: (str(car_class[c]), _car_sort_key(c)))
+    stints["name"] = stints["klass"].astype(str)
+    names = sorted(stints["name"].unique())
+    if chosen:
+        cars = [car for car in chosen.order if car in car_class.index]
+        own = stints["_car"].isin(chosen.cars)
+        stints["name"] = stints["_car"].where(own, _OTHER_CARS)
+        present = set(stints["name"])
+        names = [n for n in (*chosen.cars, _OTHER_CARS) if n in present]
 
+    klass = "%{customdata[6]}" if chosen else "%{fullData.name}"
     traces: list[dict[str, Any]] = []
-    for klass, rows in stints.groupby("klass", sort=True):
+    for name in names:
+        rows = stints[stints["name"] == name]
+        look = chosen.look(name) if chosen else None
+        if look:
+            color = look[0]
+        else:
+            color = DEFAULT_COLOR if chosen else get_class_color(name)
         first = rows["first"].to_numpy(dtype=np.int32)
         last = rows["last"].to_numpy(dtype=np.int32)
         customdata = list(
@@ -173,6 +206,8 @@ def plot_strategy(
                 first.tolist(),
                 last.tolist(),
                 rows["hover"].tolist(),
+                # The name of the trace is no longer the class.
+                *([rows["klass"].tolist()] if chosen else []),
                 strict=True,
             )
         )
@@ -183,21 +218,23 @@ def plot_strategy(
                 "x": (last - first + 1).tolist(),  # bar length in laps
                 "base": first.tolist(),  # first lap of the stint
                 "orientation": "h",
-                "name": str(klass),
-                "legendgroup": str(klass),
+                "name": name,
+                "legendgroup": name,
                 "marker": {
-                    "color": get_class_color(str(klass)),
+                    "color": color,
                     "line": {"color": "rgba(255,255,255,0.55)", "width": 0.75},
                 },
                 "customdata": customdata,
                 "hovertemplate": (
-                    "Car %{y} · %{fullData.name}<br>"
+                    f"Car %{{y}} · {klass}<br>"
                     "Stint %{customdata[0]} — laps %{customdata[3]}–%{customdata[4]} "
                     "(%{customdata[2]})<br>"
                     "%{customdata[1]}%{customdata[5]}<extra></extra>"
                 ),
             }
         )
+        if look:
+            traces[-1]["marker"]["pattern"] = {"shape": look[2]}
         if show_stop_durations:
             traces[-1] |= {
                 "text": [
@@ -245,7 +282,7 @@ def plot_strategy(
         barmode="overlay",
         xaxis_title="Lap number",
         yaxis_title="Car",
-        legend_title="Class",
+        legend_title=chosen.legend if chosen else "Class",
         height=_car_axis_height(len(cars)),
     )
     if show_stop_durations:

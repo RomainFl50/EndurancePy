@@ -1,0 +1,144 @@
+"""The cars that stand out on a race chart, and the finishing order behind them."""
+
+from __future__ import annotations
+
+from collections.abc import Iterable
+from dataclasses import dataclass
+from numbers import Integral
+from typing import Any
+
+import numpy as np
+import pandas as pd
+
+from endurancepy._types import is_unclassified
+from endurancepy.core import Session
+from endurancepy.exceptions import DataNotLoadedError
+from endurancepy.plotting._common import (
+    _UNKNOWN_CLASS,
+    _clean_car_series,
+    _is_flag,
+    _to_timedelta_series,
+)
+from endurancepy.plotting.colors import _DASHES, _HIGHLIGHT_COLORS
+
+#: How many cars ``highlight=True`` brings out.
+_LEADERS = 5
+
+#: Fill pattern of a bar, where a line would change its dash.
+_PATTERNS = ("", "/", ".", "x")
+
+
+@dataclass(frozen=True)
+class _Highlight:
+    """Cars in finishing order, those that stand out, and the legend title."""
+
+    order: list[str]
+    cars: list[str]
+    legend: str
+
+    def look(self, car: str) -> tuple[str, str, str] | None:
+        """Colour, dash and bar pattern of a highlighted car, else ``None``."""
+        if car not in self.cars:
+            return None
+        # The dash only changes once every colour is in use.
+        turn, index = divmod(self.cars.index(car), len(_HIGHLIGHT_COLORS))
+        turn %= len(_DASHES)
+        return _HIGHLIGHT_COLORS[index], _DASHES[turn], _PATTERNS[turn]
+
+
+def _is_whole(value: Any) -> bool:
+    """Whether ``value`` is an integer (numpy counts durations as integers)."""
+    return (
+        isinstance(value, Integral)
+        and not _is_flag(value)
+        and not isinstance(value, np.timedelta64)
+    )
+
+
+def _checked_highlight(value: Any) -> int | list[str]:
+    """How many cars, or which ones; 0 for none. Raise ``ValueError`` otherwise."""
+    if _is_flag(value):
+        return _LEADERS if value else 0
+    if _is_whole(value) and value > 0:
+        return int(value)
+    named = [value] if isinstance(value, str) else value
+    if isinstance(named, Iterable) and not isinstance(named, (bytes, bytearray)):
+        items = list(named)
+        cars = [str(i).strip() for i in items if isinstance(i, str) or _is_whole(i)]
+        if cars and len(cars) == len(items) and all(cars):
+            return list(dict.fromkeys(cars))
+    raise ValueError(
+        "highlight must be True, False, a positive number of cars or a list of "
+        f"car numbers, not {value!r}"
+    )
+
+
+def _published(source: Any) -> pd.DataFrame | None:
+    """The results of the session behind ``source``; never loads anything."""
+    session = source if isinstance(source, Session) else None
+    if session is None and isinstance(source, pd.DataFrame):
+        # A plain table can have a column with this name.
+        found = getattr(source, "session", None)
+        session = found if isinstance(found, Session) else None
+    if session is None:
+        return None
+    try:
+        return pd.DataFrame(session.results)
+    except DataNotLoadedError:
+        return None
+
+
+def _finishing_order(source: Any, frame: pd.DataFrame) -> list[str]:
+    """The cars of ``frame`` (see :func:`_prep`) in finishing order.
+
+    The classification of the session decides, and cars that it does not classify
+    come last. Cars without a position there, or all of them without a session,
+    are in the order of the laps: distance, then elapsed time.
+    """
+    elapsed = _to_timedelta_series(frame["Time"]) if "Time" in frame.columns else pd.NaT
+    last = (
+        frame[["_car", "LapNumber"]]
+        .assign(_elapsed=elapsed)
+        .sort_values("LapNumber", kind="stable")
+        .drop_duplicates("_car", keep="last")
+        .sort_values(["LapNumber", "_elapsed"], ascending=[False, True])
+    )
+    on_the_road = last["_car"].tolist()
+
+    results = _published(source)
+    if results is None or results.empty:
+        return on_the_road
+    position = pd.to_numeric(results["Position"], errors="coerce").astype("float64")
+    ranks: dict[str, tuple[int, float]] = {}
+    for car, place, out in zip(
+        _clean_car_series(results["CarNumber"]),
+        position.fillna(np.inf),
+        is_unclassified(results["Status"]),
+        strict=True,
+    ):
+        group = 2 if out else 0 if np.isfinite(place) else 1
+        ranks.setdefault(car, (group, place))
+    # The sort is stable, so ties keep the order of the laps.
+    return sorted(on_the_road, key=lambda car: ranks.get(car, (1, np.inf)))
+
+
+def _choose(wanted: int | list[str], source: Any, frame: pd.DataFrame) -> _Highlight:
+    """Apply a :func:`_checked_highlight` value to a frame that has laps.
+
+    ``frame`` holds every car of the source, before a chart drops the laps that it
+    cannot draw: a car then has the same colour on all the charts.
+    """
+    order = _finishing_order(source, frame)
+    if isinstance(wanted, int):
+        cars = order[:wanted]
+    else:
+        cars = wanted
+        unknown = [car for car in cars if car not in order]
+        if unknown:
+            raise ValueError(
+                f"highlight: no laps of car {', '.join(unknown)}; "
+                f"the cars are {', '.join(order)}"
+            )
+    classes = frame["_klass"].unique()
+    named = len(classes) == 1 and classes[0] != _UNKNOWN_CLASS
+    return _Highlight(order, cars, str(classes[0]) if named else "Car")

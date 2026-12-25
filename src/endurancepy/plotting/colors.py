@@ -25,6 +25,12 @@ __all__ = [
 _DASHES = ("solid", "dash", "dot", "dashdot")
 _SYMBOLS = ("circle", "square", "diamond", "triangle-up", "x", "star", "hexagon")
 
+#: Colours of the cars that stand out in a class, in order. Every pair stays apart
+#: with normal and red-green deficient vision (OKLab distance >= 11), and each has
+#: >= 3:1 contrast on white and on #111418. No yellow or orange: the flag bands of
+#: ``add_track_status`` use them.
+_HIGHLIGHT_COLORS = ("#4392F7", "#B63135", "#17A92A", "#870DFE", "#FC35BF", "#147175")
+
 #: Fallback colour for unknown classes/manufacturers (readable on light & dark).
 DEFAULT_COLOR = "#777777"
 
