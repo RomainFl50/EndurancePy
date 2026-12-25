@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import builtins
 import http.server
 import sqlite3
 import subprocess
@@ -131,6 +132,23 @@ def test_busy_file_is_waited_for_but_never_deleted(
     failures.extend([PermissionError("in use")] * 100)
     assert Cache.load_dataframe("k") is None
     assert path.exists()
+
+
+def test_arrow_threads_get_no_python_file(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Arrow's threads may outlive the read and abort an exiting interpreter."""
+    path = Cache.save_dataframe("k", _FRAME)
+    opened: list[str] = []
+
+    def spy(file: object, *args: object, **kwargs: object) -> object:
+        opened.append(str(file))
+        return real_open(file, *args, **kwargs)  # type: ignore[call-overload]
+
+    real_open = builtins.open
+    monkeypatch.setattr(builtins, "open", spy)
+    loaded = Cache.load_dataframe("k")
+    assert loaded is not None
+    pd.testing.assert_frame_equal(loaded, _FRAME)
+    assert str(path) not in opened
 
 
 @pytest.mark.parametrize(
