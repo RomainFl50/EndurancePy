@@ -35,6 +35,7 @@ from endurancepy.events import (
     get_session,
     list_seasons,
 )
+from endurancepy.intervals import track_intervals
 from endurancepy.logger import enable_console_logging, set_log_level
 from endurancepy.pace import driver_pace
 from endurancepy.season import Season, get_season
@@ -53,6 +54,7 @@ from endurancepy.strategy import (
     stint_summary,
     time_lost,
 )
+from endurancepy.undercut import undercuts
 from endurancepy.utils import format_laptime, format_timedelta
 
 try:
@@ -93,4 +95,6 @@ __all__ = [
     "set_log_level",
     "stint_summary",
     "time_lost",
+    "track_intervals",
+    "undercuts",
 ]
