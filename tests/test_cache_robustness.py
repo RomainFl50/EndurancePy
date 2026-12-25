@@ -80,22 +80,20 @@ def test_laps_keep_their_dtypes() -> None:
 
 
 @pytest.mark.parametrize("size", [0, 50, -20])
-def test_damaged_table_is_dropped(size: int) -> None:
+def test_damaged_table_is_replaced(size: int) -> None:
     path = Cache.save_dataframe("k", _FRAME)
     assert path is not None
     path.write_bytes(path.read_bytes()[:size])
     assert Cache.load_dataframe("k") is None
-    assert not path.exists()
     Cache.save_dataframe("k", _FRAME)
     assert Cache.load_dataframe("k") is not None
 
 
-def test_damaged_metadata_is_dropped() -> None:
+def test_damaged_metadata_is_ignored() -> None:
     path = Cache.save_metadata("k", {"a": 1})
     assert path is not None
     path.write_text('{"a":')
     assert Cache.load_metadata("k") is None
-    assert not path.exists()
 
 
 def test_interrupted_write_keeps_the_previous_table(

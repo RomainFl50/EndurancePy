@@ -11,8 +11,8 @@ cache directory is resolved from :meth:`enable_cache`, then the
 ``ENDURANCEPY_CACHE`` environment variable, then an OS-default location.
 
 The cache is an optimisation, never a reason to fail: an entry that cannot be
-read counts as missing (and is dropped when it is damaged), and one that cannot
-be written is skipped with a warning in the ``endurancepy`` log.
+read counts as missing (the next write replaces it), and one that cannot be
+written is skipped with a warning in the ``endurancepy`` log.
 """
 
 from __future__ import annotations
@@ -48,6 +48,8 @@ CACHE_ENV_VAR = "ENDURANCEPY_CACHE"
 PARSER_VERSION = 2
 
 _HTTP_CACHE_NAME = "endurancepy_http_cache"
+#: SQLite's own temporary files, next to the database.
+_SQLITE_SIDECARS = ("-journal", "-wal", "-shm")
 _PARSED_SUBDIR = "parsed"
 _HTTP_EXPIRE_SECONDS = 12 * 3600
 
@@ -95,31 +97,46 @@ def _is_damaged(exc: sqlite3.Error) -> bool:
     return type(exc) is sqlite3.DatabaseError
 
 
-class _OfflineAdapter(requests.adapters.BaseAdapter):
-    """Refuse to send anything (offline mode without a usable cache)."""
-
-    def send(self, *args: Any, **kwargs: Any) -> requests.Response:
-        raise requests.ConnectionError("Offline mode is on.")
-
-    def close(self) -> None:
-        """Nothing to close."""
+def _delete_database(database: Path) -> None:
+    """Delete a SQLite file and its sidecars, and nothing else."""
+    for suffix in ("", *_SQLITE_SIDECARS):
+        database.with_name(database.name + suffix).unlink(missing_ok=True)
 
 
-class _CachedSession(requests_cache.CachedSession):  # type: ignore[misc]
-    """A cached session that falls back to the network if SQLite fails."""
+class _Session(requests.Session):
+    """A session that obeys offline mode, even when it was obtained before."""
+
+    def send(
+        self, request: requests.PreparedRequest, **kwargs: Any
+    ) -> requests.Response:
+        if Cache.is_offline():
+            raise requests.ConnectionError("Offline mode is on.")
+        return super().send(request, **kwargs)
+
+
+class _CachedSession(requests_cache.CacheMixin, _Session):  # type: ignore[misc]
+    """A cached session that goes on without its cache if SQLite fails."""
 
     def send(  # type: ignore[override]
         self, request: requests.PreparedRequest, **kwargs: Any
     ) -> Any:
+        self.settings.only_if_cached = Cache.is_offline()
+        received: list[requests.Response] = []
+
+        def keep(response: requests.Response, *args: Any, **kwargs: Any) -> None:
+            received.append(response)
+
+        request = request.copy()
+        request.register_hook("response", keep)
         try:
             return super().send(request, **kwargs)
         except sqlite3.Error as exc:
             LOGGER.warning("HTTP cache unusable (%s); continuing without it", exc)
             if _is_damaged(exc):
-                Cache._discard_http_cache()
-            if Cache.is_offline():
-                raise requests.ConnectionError("Offline mode is on.") from exc
-            return requests.Session.send(self, request, **kwargs)
+                Cache._discard_http_cache(self)
+            if received:  # only storing it failed: do not ask the portal twice
+                return received[-1]
+            return _Session.send(self, request, **kwargs)
 
 
 def _default_cache_dir() -> Path:
@@ -186,8 +203,7 @@ class Cache:
             shutil.rmtree(parsed)
         if deep:
             cls._close_http_session()  # Windows cannot delete an open database
-            for db in path.glob(_HTTP_CACHE_NAME + "*"):
-                db.unlink(missing_ok=True)
+            _delete_database(path / f"{_HTTP_CACHE_NAME}.sqlite")
 
     # -- enable/disable -----------------------------------------------------
     @classmethod
@@ -226,7 +242,8 @@ class Cache:
     def requests_session(cls) -> requests.Session:
         """Return a session: cached when enabled, plain otherwise.
 
-        In offline mode, a session without a cache refuses every request.
+        In offline mode, including when it is set later, the cached one only
+        answers from the cache and the plain one refuses every request.
         """
         if cls._enabled:
             session = cls._http_session
@@ -235,13 +252,8 @@ class Cache:
             if cls._http_session is None:
                 cls._http_session = cls._open_http_session()
             if cls._http_session is not None:
-                cls._http_session.settings.only_if_cached = cls._offline
                 return cls._http_session
-        plain = requests.Session()
-        if cls._offline:
-            plain.mount("https://", _OfflineAdapter())
-            plain.mount("http://", _OfflineAdapter())
-        return plain
+        return _Session()
 
     @classmethod
     def _open_http_session(cls) -> Any:
@@ -266,7 +278,7 @@ class Cache:
             # The exception held the half-open connection (hence ``str`` above and
             # leaving the handler first); Windows cannot delete an open file.
             gc.collect()
-            cls._discard_http_cache()
+            cls._delete_damaged(directory / f"{_HTTP_CACHE_NAME}.sqlite")
         return None
 
     @classmethod
@@ -276,14 +288,24 @@ class Cache:
             session.close()
 
     @classmethod
-    def _discard_http_cache(cls) -> None:
+    def _discard_http_cache(cls, session: Any) -> None:
+        """Delete the damaged database of ``session``, unless another took over."""
+        database = Path(session.cache.db_path)
+        session.close()
+        current = cls._http_session
+        if current is session:
+            cls._http_session = None
+        elif current is not None and Path(current.cache.db_path) == database:
+            return
+        cls._delete_damaged(database)
+
+    @staticmethod
+    def _delete_damaged(database: Path) -> None:
         """Delete a damaged HTTP cache; it only holds downloadable copies."""
-        cls._close_http_session()
-        for file in cls._active_dir().glob(_HTTP_CACHE_NAME + "*"):
-            try:
-                file.unlink(missing_ok=True)
-            except OSError as exc:
-                LOGGER.warning("Cannot delete the damaged cache %s: %s", file, exc)
+        try:
+            _delete_database(database)
+        except OSError as exc:
+            LOGGER.warning("Cannot delete the damaged cache %s: %s", database, exc)
 
     @classmethod
     def forget_response(cls, cache_key: str) -> None:
@@ -303,7 +325,10 @@ class Cache:
         if not names:
             raise ValueError("Empty cache key.")
         root = cls._active_dir() / _PARSED_SUBDIR / f"v{PARSER_VERSION}"
-        return root.joinpath(*names[:-1], names[-1] + suffix)
+        # The digest separates keys that give the same path: "a//b" and "a/b", or
+        # "RACE" and "race" where the file system ignores case.
+        digest = hashlib.sha256(key.encode("utf-8", "replace")).hexdigest()[:12]
+        return root.joinpath(*names[:-1], f"{names[-1]}-{digest}{suffix}")
 
     @classmethod
     def _save(cls, path: Path, write: Callable[[Path], object]) -> Path | None:
@@ -327,19 +352,17 @@ class Cache:
 
     @classmethod
     def _load(cls, path: Path, read: Callable[[Path], Any]) -> Any:
-        """Read an entry; ``None`` if absent, disabled, unreadable or damaged."""
+        """Read an entry; ``None`` if absent, disabled, unreadable or damaged.
+
+        A damaged file is left for the next write to replace. Deleting it here
+        could remove what another process has just written.
+        """
         if not cls._enabled or not path.is_file():
             return None
         try:
             return _patiently(lambda: read(path))
-        except (FileNotFoundError, PermissionError) as exc:
-            LOGGER.warning("Cannot read the cache entry %s: %s", path, exc)
         except (OSError, ValueError, pa.ArrowException) as exc:
-            LOGGER.warning("Dropping the damaged cache entry %s: %s", path, exc)
-            try:
-                path.unlink(missing_ok=True)
-            except OSError as error:
-                LOGGER.warning("Cannot delete %s: %s", path, error)
+            LOGGER.warning("Ignoring the unreadable cache entry %s: %s", path, exc)
         return None
 
     @classmethod

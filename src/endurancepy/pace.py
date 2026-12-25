@@ -172,6 +172,7 @@ def _race_gaps(
             "Seconds": laps["LapTime"].dt.total_seconds(),
         }
     ).sort_values("Seconds", kind="stable")
+    laps = laps[laps["Seconds"] > 0]  # zero stands for an unknown time
 
     crew = laps.groupby(["Class", "Car", "_Key"])["Seconds"]
     count = crew.transform("size")

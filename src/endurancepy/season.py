@@ -42,10 +42,9 @@ class Season:
         # practice, a support series, or another weekend.
         records = discovery.fetch_index(self.series.host, str(self.schedule.season))
         by_event: dict[tuple[str, str], list[discovery.ResultFile]] = {}
-        for file in records:
-            if self.series.keyword.casefold() in file.series.casefold():
-                label = discovery._session_label(file.session).casefold()
-                by_event.setdefault((file.event, label), []).append(file)
+        for file in discovery._series_records(records, self.series.keyword):
+            label = discovery._session_label(file.session).casefold()
+            by_event.setdefault((file.event, label), []).append(file)
 
         for idx in range(len(self.schedule)):
             event = self.schedule.iloc[idx]

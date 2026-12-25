@@ -7,6 +7,7 @@ degradation, on-track gaps and battle detection follow.
 
 from __future__ import annotations
 
+from numbers import Real
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
@@ -112,8 +113,9 @@ def _empty(dtypes: dict[str, str]) -> pd.DataFrame:
 
 def _duration(value: str | float | pd.Timedelta) -> pd.Timedelta:
     """A user-given duration; bare numbers are seconds (not pandas' nanoseconds)."""
-    if isinstance(value, (int, float)):
-        return pd.Timedelta(seconds=value)
+    # numpy registers its durations as numbers.
+    if isinstance(value, Real) and not isinstance(value, np.timedelta64):
+        return pd.Timedelta(seconds=float(value))
     return pd.Timedelta(value)
 
 
@@ -147,7 +149,10 @@ def _typed_laps(
             # An all-missing column may have any dtype, including one that does
             # not cast (NaT is a datetime to pandas), so it is rebuilt as well.
             columns[name] = pd.Series(None, index=index, dtype=dtype)
-    laps = pd.DataFrame(columns).dropna(subset=list(required))
+    laps = pd.DataFrame(columns)
+    if "TrackStatus" in laps:
+        laps["_FullyGreen"] = _is_fully_green(laps)  # needs the laps dropped next
+    laps = laps.dropna(subset=list(required))
     laps = laps.sort_values("LapNumber", kind="stable")
     _warn_if_repeated(laps)
     return laps
@@ -180,15 +185,17 @@ def _is_fully_green(laps: pd.DataFrame) -> pd.Series:
     """Laps that also *started* under green, opening lap excluded.
 
     The timing data only has the flag at the finish line, so the first lap after
-    a neutralisation reads green although most of it was slow. When the source
-    records no flag at all, every lap but the first qualifies.
+    a neutralisation reads green although most of it was slow. The lap before must
+    therefore be present and green: a lap filtered out proves nothing. When the
+    source records no flag at all, every lap but the first qualifies.
     """
     raced = laps["LapNumber"].ne(1)
     if laps["TrackStatus"].isna().all():
         return raced
-    green = _is_green(laps)
-    started = green.groupby(laps["CarNumber"]).shift(fill_value=True)
-    return raced & green & started
+    green = _is_green(laps) & laps["LapNumber"].notna()
+    line = pd.MultiIndex.from_arrays([laps["CarNumber"], laps["LapNumber"]])
+    start = pd.MultiIndex.from_arrays([laps["CarNumber"], laps["LapNumber"] - 1])
+    return raced & green & start.isin(line[green])
 
 
 #: Lap columns needed by :func:`_pace_table`.
@@ -199,7 +206,7 @@ def _pace_table(laps: pd.DataFrame, keys: list[str], *, green_only: bool) -> Any
     """Laps, span and pace statistics per ``keys`` group, indexed by ``keys``."""
     clean = _is_clean(laps)
     if green_only:
-        clean &= _is_fully_green(laps)
+        clean &= laps["_FullyGreen"]
         used = clean
     else:
         has_clean = clean.groupby([laps[key] for key in keys]).transform("any")
@@ -310,7 +317,8 @@ def stint_summary(
     By default clean laps **include laps run under a safety car, FCY or red
     flag**, which can dominate the slope and even flip its sign. With
     ``green_only=True`` best lap, median and slope use only laps that started and
-    ended under green, without the opening lap (missing when a stint has none);
+    ended under green, without the opening lap (missing when a stint has none). A
+    lap whose previous one is not in ``source`` is left out, its start is unknown;
     if the source records no flags, only the opening lap is left out. Prefer it
     to compare degradation.
 

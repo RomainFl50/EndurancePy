@@ -676,47 +676,32 @@ def plot_race_trace(source: Any, *, title: str = "Race trace") -> go.Figure:
     return fig
 
 
-def _leader_time_windows(
-    frame: pd.DataFrame,
-) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray] | None:
-    """Return ``(laps, lo_idx, hi_idx, order)`` aligning each lap to leader time.
+def _leader_crossings(frame: pd.DataFrame) -> pd.DataFrame | None:
+    """The first crossing of each lap; ``None`` without any elapsed time.
 
-    For each lap ``L``, finds the slice ``[lo_idx[i], hi_idx[i])`` of rows in
-    ``frame`` (sorted by ``Time``) whose line crossing occurred within half a
-    median lap of the leader's crossing for lap ``L``. Returns ``None`` if
-    ``Time`` is absent or all missing.
+    A slower class completes the same lap number much later, so its flag or hour
+    says nothing about the leader's lap.
     """
     if "Time" not in frame.columns:
         return None
-    times_td = _to_timedelta_series(frame["Time"])
-    valid = times_td.notna()
-    if not valid.any():
+    elapsed = _to_timedelta_series(frame["Time"])
+    if elapsed.isna().all():
         return None
+    ordered = frame.assign(_elapsed=elapsed).sort_values("_elapsed", kind="mergesort")
+    return ordered.drop_duplicates("LapNumber").sort_values("LapNumber")
 
-    sub = frame.loc[valid]
-    t_sec = times_td.loc[valid].dt.total_seconds().to_numpy(dtype="float64")
-    order = np.argsort(t_sec, kind="mergesort")
-    t_sorted = t_sec[order]
 
-    # Estimate a sensible half-lap time window around the leader's timestamp.
-    half_lap = 60.0
-    if "LapTime" in sub.columns:
-        lt_s = _to_timedelta_series(sub["LapTime"]).dt.total_seconds().dropna()
-        if not lt_s.empty:
-            med = float(lt_s.median())
-            if np.isfinite(med) and med > 0:
-                half_lap = med * 0.5
-
-    leader = pd.Series(t_sec, index=sub.index).groupby(sub["LapNumber"]).min()
-    leader = leader.sort_index()
-    laps = leader.index.to_numpy(dtype="float64")
-    leader_t = leader.to_numpy(dtype="float64")
-
-    lo = np.searchsorted(t_sorted, leader_t - half_lap, side="left")
-    hi = np.searchsorted(t_sorted, leader_t + half_lap, side="right")
-    # Store original positional indices into ``frame`` so callers can index directly.
-    orig_pos = np.flatnonzero(valid.to_numpy())[order]
-    return laps, lo, hi, orig_pos
+def _lap_runs(laps: pd.Series, labels: pd.Series) -> list[tuple[float, float, Any]]:
+    """``(first, last, label)`` of consecutive laps sharing a (non-null) label."""
+    runs: list[tuple[float, float, Any]] = []
+    for lap, label in zip(laps.astype("float64"), labels, strict=True):
+        if pd.isna(label):
+            continue
+        if runs and runs[-1][2] == label and lap <= runs[-1][1] + 1.0:
+            runs[-1] = (runs[-1][0], lap, label)
+        else:
+            runs.append((lap, lap, label))
+    return runs
 
 
 def add_track_status(fig: go.Figure, source: Any) -> go.Figure:
@@ -724,67 +709,28 @@ def add_track_status(fig: go.Figure, source: Any) -> go.Figure:
 
     Reads the per-lap ``TrackStatus`` and adds a coloured band for each
     contiguous run of FCY / safety car / code 60 / slow zone / red flag on the
-    lap (x) axis. When ``Time`` is present, the active field flag for each lap
-    is sampled at the leader's race timestamp so multi-class races align
-    neutralisations with the right laps. A no-op when no flags are present (e.g.
-    older seasons). Returns ``fig`` for chaining.
+    lap (x) axis. The flag of a lap is the one the leader crossed the line under,
+    or the next car on that lap if the leader's is unknown. Without ``Time``, it
+    is the most frequent one. A no-op when no flags are present (e.g. older
+    seasons). Returns ``fig`` for chaining.
     """
     frame = _laps_frame(source)
     if frame.empty or not _has_columns(frame, "LapNumber", "TrackStatus"):
         return fig
-    flags = frame.dropna(subset=["LapNumber", "TrackStatus"])
+    flags = frame.dropna(subset=["LapNumber", "TrackStatus"]).copy()
     if flags.empty:
         return fig
 
-    codes_arr = flags["TrackStatus"].astype(str).str.strip().str.upper().to_numpy()
-    windows = _leader_time_windows(flags)
-
-    per_lap: list[tuple[float, str]] = []
-    if windows is not None:
-        laps, lo, hi, orig_pos = windows
-        sorted_codes = codes_arr[orig_pos]
-        for lap, start_i, end_i in zip(laps, lo, hi, strict=True):
-            if end_i <= start_i:
-                continue
-            vals, counts = np.unique(sorted_codes[start_i:end_i], return_counts=True)
-            # Break ties conservatively in favour of green flag if present.
-            max_count = counts.max()
-            winners = vals[counts == max_count]
-            chosen = "GF" if "GF" in winners else str(winners[0])
-            per_lap.append((float(lap), chosen))
-    else:
-        laps_arr = flags["LapNumber"].to_numpy(dtype="float64")
-        order = np.argsort(laps_arr, kind="mergesort")
-        laps_sorted = laps_arr[order]
-        codes_sorted = codes_arr[order]
-        uniq_laps, split_idx = np.unique(laps_sorted, return_index=True)
-        for i, lap in enumerate(uniq_laps):
-            start_i = int(split_idx[i])
-            end_i = (
-                int(split_idx[i + 1]) if i + 1 < len(split_idx) else len(laps_sorted)
-            )
-            vals, counts = np.unique(codes_sorted[start_i:end_i], return_counts=True)
-            max_count = counts.max()
-            winners = vals[counts == max_count]
-            chosen = "GF" if "GF" in winners else str(winners[0])
-            per_lap.append((float(lap), chosen))
-
-    runs: list[tuple[float, float, str]] = []
-    current: tuple[float, float, str] | None = None
-    for lap, code in per_lap:
-        if code in _NEUTRAL_STATUS:
-            if current and current[2] == code and lap <= current[1] + 1.0:
-                current = (current[0], lap, code)
-            else:
-                if current:
-                    runs.append(current)
-                current = (lap, lap, code)
-        elif current:
-            runs.append(current)
-            current = None
-    if current:
-        runs.append(current)
-
+    flags["_code"] = flags["TrackStatus"].astype(str).str.strip().str.upper()
+    leader = _leader_crossings(flags)
+    if leader is None:
+        # Break ties in favour of green if present.
+        counts = flags.groupby(["LapNumber", "_code"]).size().reset_index(name="_n")
+        counts["_other"] = counts["_code"].ne("GF")
+        counts = counts.sort_values(["LapNumber", "_n", "_other"], ascending=[1, 0, 1])
+        leader = counts.drop_duplicates("LapNumber")
+    codes = leader["_code"].where(leader["_code"].isin(_NEUTRAL_STATUS))
+    runs = _lap_runs(leader["LapNumber"], codes)
     if not runs:
         return fig
 
@@ -826,10 +772,10 @@ def add_day_night(
 
     Uses the per-lap ``Hour`` (time of day, populated by the Analysis parser):
     laps whose hour falls inside ``[night_start, night_end)`` (wrapping across
-    midnight when ``night_start > night_end``) count as night. When ``Time`` is
-    present, aligns each lap to the leader's timestamp so multi-class races stay
-    accurate. A no-op when ``Hour`` is absent or the race ran entirely in
-    daylight. Returns ``fig`` for chaining.
+    midnight when ``night_start > night_end``) count as night. The hour of a lap
+    is the leader's at the line; without ``Time``, at least half of the cars must
+    have completed it at night. A no-op when ``Hour`` is absent or the race ran
+    entirely in daylight. Returns ``fig`` for chaining.
     """
     frame = _laps_frame(source)
     if frame.empty or not _has_columns(frame, "LapNumber", "Hour"):
@@ -842,7 +788,7 @@ def add_day_night(
     valid_h = np.isfinite(h_vals)
     if not valid_h.any():
         return fig
-    hours = hours.loc[valid_h]
+    hours = hours.loc[valid_h].copy()
     h_mod = np.mod(h_vals[valid_h], 24.0)
     ns = night_start % 24.0
     ne = night_end % 24.0
@@ -853,48 +799,13 @@ def add_day_night(
     else:
         return fig
 
-    windows = _leader_time_windows(hours)
-    per_lap: list[tuple[float, bool]] = []
-    if windows is not None:
-        laps, lo, hi, orig_pos = windows
-        night_sorted = is_night[orig_pos]
-        for lap, start_i, end_i in zip(laps, lo, hi, strict=True):
-            if end_i > start_i:
-                per_lap.append(
-                    (float(lap), bool(night_sorted[start_i:end_i].mean() >= 0.5))
-                )
-    else:
-        laps_arr = hours["LapNumber"].to_numpy(dtype="float64")
-        order = np.argsort(laps_arr, kind="mergesort")
-        laps_sorted = laps_arr[order]
-        night_sorted = is_night[order]
-        uniq_laps, split_idx = np.unique(laps_sorted, return_index=True)
-        for i, lap in enumerate(uniq_laps):
-            start_i = int(split_idx[i])
-            end_i = (
-                int(split_idx[i + 1]) if i + 1 < len(split_idx) else len(laps_sorted)
-            )
-            per_lap.append(
-                (float(lap), bool(night_sorted[start_i:end_i].mean() >= 0.5))
-            )
-
-    runs: list[tuple[float, float]] = []
-    current: tuple[float, float] | None = None
-    for lap, night_flag in per_lap:
-        if night_flag:
-            if current and lap <= current[1] + 1.0:
-                current = (current[0], lap)
-            else:
-                if current:
-                    runs.append(current)
-                current = (lap, lap)
-        elif current:
-            runs.append(current)
-            current = None
-    if current:
-        runs.append(current)
-
-    for start, end in runs:
+    hours["_night"] = is_night
+    leader = _leader_crossings(hours)
+    if leader is None:
+        share = hours.groupby("LapNumber")["_night"].mean()
+        leader = (share >= 0.5).reset_index()
+    runs = _lap_runs(leader["LapNumber"], leader["_night"].where(leader["_night"]))
+    for start, end, _ in runs:
         fig.add_vrect(
             x0=start - 0.5,
             x1=end + 0.5,
@@ -1004,6 +915,9 @@ def plot_stint_pace(
     if frame.empty or not _has_columns(frame, "LapTime", "Stint"):
         return fig
     frame["_lt"] = _to_timedelta_series(frame["LapTime"])
+    # From every lap of the stint: the first one may have no lap time.
+    stint_start = frame.groupby(["_car", "Stint"])["LapNumber"].transform("min")
+    frame["_lis"] = frame["LapNumber"] - stint_start + 1
     frame = frame.dropna(subset=["_lt", "Stint"])
     if car is not None:
         frame = frame[frame["_car"] == str(car).strip()]
@@ -1012,11 +926,7 @@ def plot_stint_pace(
 
     frame = frame.copy()
     frame["_stint"] = frame["Stint"].astype(int)
-    frame["_lis"] = (
-        frame["LapNumber"]
-        - frame.groupby(["_car", "_stint"])["LapNumber"].transform("min")
-        + 1
-    ).astype(np.int32)
+    frame["_lis"] = frame["_lis"].astype(np.int32)
     y_vals, yaxis_cfg, hover_token, labels = _duration_axis_data(frame["_lt"])
     frame["_y"] = y_vals
     if labels is not None:
@@ -1044,11 +954,15 @@ def plot_stint_pace(
             x_parts: list[np.ndarray] = []
             y_parts: list[np.ndarray] = []
             cd_parts: list[Any] = []
+            # A single lap has no line: mark it, or it would be invisible.
+            sizes: list[int] = []
             for stint_num, sg in cg.groupby("_stint", sort=True):
                 if x_parts:
                     x_parts.append(sep_x)
                     y_parts.append(sep_y)
                     cd_parts.append(["", ""] if labels is not None else "")
+                    sizes.append(0)
+                sizes.extend([6] if len(sg) == 1 else [0] * len(sg))
                 x_parts.append(sg["_lis"].to_numpy(dtype="float64"))
                 y_parts.append(sg["_y"].to_numpy())
                 stint_str = str(stint_num)
@@ -1063,12 +977,19 @@ def plot_stint_pace(
                 else f"#%{{fullData.name}} stint %{{customdata}}<br>"
                 f"Lap in stint %{{x}} · {hover_token}<extra></extra>"
             )
+            lone = any(sizes)
+            marker = {
+                "color": style["color"],
+                "symbol": style["symbol"],
+                "size": sizes,
+            }
             traces.append(
                 {
                     "type": "scatter",
                     "x": np.concatenate(x_parts),
                     "y": np.concatenate(y_parts),
-                    "mode": "lines",
+                    "mode": "lines+markers" if lone else "lines",
+                    "marker": marker if lone else None,
                     "name": this_car,
                     "legendgroup": klass,
                     "legendgrouptitle": {"text": klass} if klass not in seen else None,
@@ -1220,41 +1141,10 @@ def plot_pit_stops(source: Any, *, title: str = "Pit stops") -> go.Figure:
     from endurancepy.strategy import pit_stops
 
     fig = go.Figure(layout={"title": title})
-    raw = _laps_frame(source)
-    if raw.empty or not _has_columns(raw, "CarNumber", "LapNumber", "PitInTime"):
-        return fig
-    # Guard against partial DataFrames lacking columns that strategy.pit_stops reads,
-    # and against pandas 3's datetime64[s] inference when every PitTime is NaT.
-    if "Stint" not in raw.columns:
-        raw["Stint"] = np.nan
-    has_pit_time = (
-        "PitTime" in raw.columns
-        and raw.loc[raw["PitInTime"].notna(), "PitTime"].notna().any()
-    )
-    if has_pit_time:
-        stops = pit_stops(raw)
-    else:
-        in_laps = raw[raw["PitInTime"].notna()].dropna(
-            subset=["CarNumber", "LapNumber"]
-        )
-        if in_laps.empty:
-            return fig
-        stops = pd.DataFrame(
-            {
-                "CarNumber": in_laps["CarNumber"],
-                "Lap": in_laps["LapNumber"],
-                "Class": in_laps["Class"]
-                if "Class" in in_laps.columns
-                else pd.Series(pd.NA, index=in_laps.index),
-                "PitTime": pd.Series(
-                    pd.NaT, index=in_laps.index, dtype="timedelta64[ns]"
-                ),
-            }
-        )
+    stops = pit_stops(source).dropna(subset=["Lap"])
     if stops.empty:
         return fig
 
-    stops = stops.copy()
     stops["_car"] = _clean_car_series(stops["CarNumber"])
     stops["_klass"] = _clean_class_series(stops)
     secs = _to_timedelta_series(stops["PitTime"]).dt.total_seconds()

@@ -42,8 +42,8 @@ _PLAIN_FILE_RE = re.compile(
 _FINAL_FILE_RE = re.compile(r"_(?:final|official)(?=[_.])", re.IGNORECASE)
 _DRAFT_FILE_RE = re.compile(r"_(?:provisional|unofficial)(?=[_.])", re.IGNORECASE)
 
-#: Names some seasons use for the championship's own folder, tried in order when
-#: the usual keyword is absent from an event (Le Mans 2016, Road to Le Mans, ...).
+#: Names some events use for the championship's own folder, tried in order when
+#: the usual keyword is absent from the event (Le Mans 2016, Road to Le Mans, ...).
 _SERIES_FALLBACKS: dict[str, tuple[str, ...]] = {
     "WEC": ("24 Heures du Mans", "Test Day"),
     "European Le Mans": ("ELMS",),
@@ -167,14 +167,19 @@ def _session_label(session_folder: str) -> str:
 def _series_records(
     records: list[ResultFile], series_keyword: str | None
 ) -> list[ResultFile]:
-    """Records of one championship, without the event's support series."""
+    """Records of one championship, without each event's support series."""
     if series_keyword is None:
         return records
-    for name in (series_keyword, *_SERIES_FALLBACKS.get(series_keyword, ())):
-        pool = [r for r in records if name.lower() in r.series.lower()]
-        if pool:
-            return pool
-    return []
+    names = (series_keyword, *_SERIES_FALLBACKS.get(series_keyword, ()))
+
+    def rank(record: ResultFile) -> int:
+        folder = record.series.lower()
+        return next((i for i, n in enumerate(names) if n.lower() in folder), len(names))
+
+    best: dict[str, int] = {}
+    for record in records:
+        best[record.event] = min(rank(record), best.get(record.event, len(names)))
+    return [r for r in records if rank(r) == best[r.event] < len(names)]
 
 
 def _listing(values: Iterable[str]) -> str:
