@@ -9,16 +9,22 @@ from urllib.parse import quote, unquote, urljoin, urlsplit, urlunsplit
 
 from endurancepy.alkamel import client
 from endurancepy.exceptions import SessionNotAvailableError
+from endurancepy.logger import LOGGER
 
 if TYPE_CHECKING:
     from endurancepy.alkamel.discovery import ResultFile
 
 SETTINGS_URL = "https://5ucg0oksmg.execute-api.us-west-2.amazonaws.com/dev/v2/settings"
+#: Hosts a manifest may point to, besides the one that served the gallery.
+_ALKAMEL_DOMAINS = (".alkamelcloud.com", ".alkamelsystems.com")
 _SEASON_ID = re.compile(r"^\d+_\d{4}(?:-\d{4})?$")
 
 
 def public_url(path: str, origin: str = "") -> str:
-    """Resolve relative paths from the gallery origin and encode exactly once."""
+    """Resolve relative paths from the gallery origin and encode exactly once.
+
+    With an ``origin``, the result must stay on its host or on an Al Kamel one.
+    """
     if not isinstance(path, str) or not path:
         raise SessionNotAvailableError("Al Kamel manifest is missing a URL.")
     url = urlsplit(urljoin(origin + "/", path))
@@ -29,6 +35,15 @@ def public_url(path: str, origin: str = "") -> str:
         or url.password is not None
     ):
         raise SessionNotAvailableError("Al Kamel requires a public HTTPS URL.")
+    host = url.hostname or ""
+    if (
+        origin
+        and host != urlsplit(origin).hostname
+        and not host.endswith(_ALKAMEL_DOMAINS)
+    ):
+        raise SessionNotAvailableError(
+            f"Al Kamel manifest points to an unexpected host: {host}"
+        )
     encoded = "/".join(quote(unquote(part), safe="") for part in url.path.split("/"))
     return urlunsplit((url.scheme, url.netloc, encoded, url.query, url.fragment))
 
@@ -80,13 +95,31 @@ def season_index(host: str) -> tuple[str, dict[str, str]]:
     return origin, seasons
 
 
-def document_urls(nodes: list[dict[str, Any]], origin: str) -> Iterator[str]:
-    """Walk all depths, including race Hour N folders."""
+def _path_of(url: object) -> str:
+    """Lower-case path of a document URL, without its query string."""
+    return str(url).partition("?")[0].partition("#")[0].lower()
+
+
+def document_urls(
+    nodes: list[dict[str, Any]], origin: str, suffix: str = ""
+) -> Iterator[str]:
+    """Walk all depths, including race Hour N folders.
+
+    ``suffix`` keeps one file type, e.g. ``".csv"`` (most documents are PDFs).
+    A document with an unusable URL is skipped with a warning, so that it does
+    not hide the rest of the season.
+    """
     for node in nodes:
-        if node.get("url"):
-            yield public_url(node["url"], origin)
+        path = node.get("url")
+        if path and _path_of(path).endswith(suffix):
+            try:
+                url = public_url(path, origin)
+            except (SessionNotAvailableError, ValueError) as exc:
+                LOGGER.warning("Ignoring document %r: %s", path, exc)
+            else:
+                yield url
         if "children" in node:
-            yield from document_urls(_items(node, "children"), origin)
+            yield from document_urls(_items(node, "children"), origin, suffix)
 
 
 def result_files(host: str, season: str) -> list[ResultFile]:
@@ -95,12 +128,15 @@ def result_files(host: str, season: str) -> list[ResultFile]:
 
     origin, seasons = season_index(host)
     if season not in seasons:
-        raise SessionNotAvailableError(f"Al Kamel season not listed: {season}")
+        raise SessionNotAvailableError(
+            f"Al Kamel season not listed: {season}. "
+            f"Available: {', '.join(sorted(seasons)) or 'none'}."
+        )
     manifest = client.download_json(seasons[season])
     records = []
     seen = set()
-    for url in document_urls(_items(manifest, "folders"), origin):
-        if not urlsplit(url).path.lower().endswith(".csv") or url in seen:
+    for url in document_urls(_items(manifest, "folders"), origin, ".csv"):
+        if url in seen:
             continue
         seen.add(url)
         record = _parse_path(urlsplit(url).path.lstrip("/"), download_url=url)

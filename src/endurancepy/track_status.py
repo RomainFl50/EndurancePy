@@ -33,11 +33,16 @@ FLAG_STATUS: dict[str, str] = {
 
 def status_for_flag(flag: str) -> str:
     """Map a raw flag code (e.g. ``"FCY"``) to a readable status."""
-    return FLAG_STATUS.get(str(flag).upper(), str(flag).upper())
+    code = str(flag).strip().upper()
+    return FLAG_STATUS.get(code, code)
 
 
 def from_laps(laps: Laps) -> pd.DataFrame:
-    """Build the track-status timeline (one row per flag change) from laps."""
+    """Return observed status changes, retaining input order for tied times.
+
+    Crossing flags cannot establish exact transition times or which of two
+    simultaneous observations took precedence.
+    """
     empty = {
         name: pd.Series(dtype=dtype) for name, dtype in TRACK_STATUS_COLUMNS.items()
     }
@@ -51,13 +56,16 @@ def from_laps(laps: Laps) -> pd.DataFrame:
         return pd.DataFrame(empty)
     events = events.sort_values("Time", kind="stable")
 
-    status = events["TrackStatus"]
+    labels = {flag: status_for_flag(flag) for flag in events["TrackStatus"].unique()}
+    events["Status"] = events["TrackStatus"].map(labels).astype("string")
+    events = events[events["Status"] != ""]
+    status = events["Status"]
     changed = status.ne(status.shift()).fillna(True).astype(bool)
     changes = events[changed].reset_index(drop=True)
     return pd.DataFrame(
         {
             "Time": changes["Time"].astype("timedelta64[ns]"),
-            "Status": changes["TrackStatus"].map(status_for_flag).astype("string"),
+            "Status": changes["Status"],
             "Message": changes["TrackStatus"].astype("string"),
         }
     )

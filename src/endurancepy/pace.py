@@ -8,14 +8,21 @@ Method (per race, per ``(Class, CarNumber, Driver)``):
 
 * keep only clean laps — timed, no pit in/out, not the opening lap, and (when
   the ``IsAccurate`` flag is present) accurate laps only, which drops laps run
-  under a non-green track status;
+  under a non-green track status. A race whose timing records no flag at all
+  (older seasons) has no accurate lap by construction: its clean laps are used;
 * require at least ``min_laps`` such laps;
 * take the mean of the fastest ``top_fraction`` of them (a robust "representative
   pace", min. 5 laps);
 * express it as a percentage gap to the fastest representative pace of the same
   class in that race.
 
-Across races, a driver's figure is the mean of their per-race gaps.
+Across races, a driver's figure is the mean of their per-race gaps. Spellings of
+a name that differ by case, accents, hyphens or word order are one driver.
+
+The reference is the fastest *driver of the race*, so the figure mixes driver and
+car: compare crews of one car, or a class with balanced cars. Drivers are ranked
+on the races they ran, which is only fair if those are broadly the same ones —
+check ``Races`` before reading small differences.
 
 FIA categories (Platinum / Gold / Silver / Bronze) are **not** carried by the Al
 Kamel timing CSVs, so they are supplied by the caller via ``categories`` (a
@@ -32,6 +39,8 @@ from typing import Any
 
 import pandas as pd
 
+from endurancepy.logger import LOGGER
+
 __all__ = ["driver_pace", "CATEGORY_LABELS"]
 
 #: FIA category codes to human labels (French, matching the dashboard).
@@ -47,31 +56,35 @@ _PACE_DTYPES = {
 }
 
 
-def _ascii_lower(name: Any) -> str:
-    return (
-        unicodedata.normalize("NFKD", str(name or ""))
-        .encode("ascii", "ignore")
-        .decode()
-        .lower()
-    )
+#: Letters that Unicode does not decompose into a base letter and an accent.
+_LETTERS = str.maketrans(
+    {"ø": "o", "ł": "l", "đ": "d", "ð": "d", "ı": "i", "æ": "ae", "œ": "oe", "þ": "th"}
+)
+
+
+def _plain(name: Any) -> str:
+    """Lowercased and unaccented (``"Sébastien BOURDAIS"`` -> ``"sebastien ..."``)."""
+    if name is None or name is pd.NA:
+        return ""
+    text = unicodedata.normalize("NFKD", str(name)).casefold().translate(_LETTERS)
+    return "".join(ch for ch in text if not unicodedata.combining(ch))
 
 
 def _norm_name(name: Any) -> str:
-    """Letters only, lowercased and unaccented (``"Sébastien BOURDAIS"`` -> ...)."""
-    return "".join(ch for ch in _ascii_lower(name) if ch.isalpha())
+    """Letters and digits only, lowercased and unaccented."""
+    return "".join(ch for ch in _plain(name) if ch.isalnum())
 
 
 def _name_key(name: Any) -> str:
-    """Word-order-independent key: sorted lowercased letter tokens.
+    """Word-order-independent key: sorted lowercased words.
 
     Griiip entry lists and Al Kamel CSVs sometimes order a name differently
     (``"Will Stevens"`` vs ``"Stevens Will"``); this makes a category lookup
-    survive that.
+    survive that. Punctuation inside a word is dropped, not the word itself
+    (``"O'Ward"`` -> ``"oward"``).
     """
-    tokens = [
-        tok for tok in _ascii_lower(name).replace("-", " ").split() if tok.isalpha()
-    ]
-    return " ".join(sorted(tokens))
+    words = (_norm_name(word) for word in _plain(name).replace("-", " ").split())
+    return " ".join(sorted(word for word in words if word))
 
 
 def _build_category_index(categories: Mapping[str, str] | None) -> dict[str, str]:
@@ -79,8 +92,9 @@ def _build_category_index(categories: Mapping[str, str] | None) -> dict[str, str
     for name, cat in (categories or {}).items():
         code = str(cat or "").upper()[:1]
         if code in CATEGORY_LABELS:
-            index[_norm_name(name)] = code
-            index[_name_key(name)] = code
+            for key in (_norm_name(name), _name_key(name)):
+                if key:  # an empty name would match every other one
+                    index[key] = code
     return index
 
 
@@ -96,18 +110,88 @@ def _laps_frame(source: Any) -> pd.DataFrame:
     return pd.DataFrame(laps)
 
 
-def _clean_pace_laps(group: pd.DataFrame, *, accurate_only: bool) -> pd.DataFrame:
+def _sources(races: Any) -> list[Any]:
+    """The lap sources as a list; a single Session/Laps/DataFrame is one race."""
+    if isinstance(races, pd.DataFrame) or hasattr(races, "load"):
+        return [races]
+    return list(races)
+
+
+def _clean_pace_laps(laps: pd.DataFrame, *, accurate_only: bool) -> pd.DataFrame:
     """Timed laps representative of pure pace (no pit in/out, no opening lap)."""
-    mask = group["LapTime"].notna()
-    if "LapNumber" in group:
-        mask &= group["LapNumber"] != 1
-    if "PitInTime" in group:
-        mask &= group["PitInTime"].isna()
-    if "PitOutTime" in group:
-        mask &= group["PitOutTime"].isna()
-    if accurate_only and "IsAccurate" in group:
-        mask &= group["IsAccurate"].fillna(False).astype(bool)
-    return group[mask]
+    mask = laps["LapTime"].notna()
+    if "LapNumber" in laps:
+        mask &= laps["LapNumber"].ne(1).fillna(True).astype(bool)
+    if "PitInTime" in laps:
+        mask &= laps["PitInTime"].isna()
+    if "PitOutTime" in laps:
+        mask &= laps["PitOutTime"].isna()
+    if accurate_only and "IsAccurate" in laps:
+        if "TrackStatus" in laps and laps["TrackStatus"].isna().all():
+            LOGGER.warning(
+                "No track status recorded: accurate laps are unknown, "
+                "using every clean lap of this race."
+            )
+        else:
+            mask &= laps["IsAccurate"].fillna(False).astype(bool)
+    return laps[mask]
+
+
+#: Columns a race needs to be ranked, and those that refine the lap selection.
+_REQUIRED = ["Class", "CarNumber", "Driver", "LapTime"]
+_OPTIONAL = ["LapNumber", "PitInTime", "PitOutTime", "IsAccurate", "TrackStatus"]
+
+
+def _race_gaps(
+    source: Any, *, min_laps: int, top_fraction: float, accurate_only: bool
+) -> pd.DataFrame | None:
+    """One row per ``(Class, _Key)`` driver of a race: name, % gap and clean laps."""
+    frame = _laps_frame(source)
+    missing = [name for name in _REQUIRED if name not in frame]
+    if frame.empty or missing:
+        LOGGER.warning(
+            "Race skipped: %s.",
+            f"no {', '.join(missing)} column" if missing else "it has no laps",
+        )
+        return None
+    columns = [*_REQUIRED, *(name for name in _OPTIONAL if name in frame)]
+    laps = pd.DataFrame({name: frame[name].array for name in columns})
+    laps = _clean_pace_laps(laps, accurate_only=accurate_only)
+    laps = laps.dropna(subset=["Class", "CarNumber", "Driver"])
+    if laps.empty:
+        return None
+
+    names = laps["Driver"].astype(str)
+    keys = {name: _name_key(name) or name for name in names.unique()}
+    laps = pd.DataFrame(
+        {
+            "Class": laps["Class"].astype(str),
+            "Car": laps["CarNumber"].astype(str),
+            "_Key": names.map(keys),
+            "Driver": names,
+            "Seconds": laps["LapTime"].dt.total_seconds(),
+        }
+    ).sort_values("Seconds", kind="stable")
+    laps = laps[laps["Seconds"] > 0]  # zero stands for an unknown time
+
+    crew = laps.groupby(["Class", "Car", "_Key"])["Seconds"]
+    count = crew.transform("size")
+    fastest = crew.cumcount() < (count * top_fraction).astype(int).clip(lower=5)
+    stats = (
+        laps[fastest & (count >= min_laps)]
+        .assign(Laps=count)
+        .groupby(["Class", "Car", "_Key"])
+        .agg(
+            Driver=("Driver", "first"), Pace=("Seconds", "mean"), Laps=("Laps", "first")
+        )
+        .reset_index()
+    )
+    best = stats.groupby("Class")["Pace"].transform("min")
+    stats["Gap"] = 100.0 * (stats["Pace"] / best - 1.0)
+    # A driver who raced two cars of a class counts once, with both gaps averaged.
+    return stats.groupby(["Class", "_Key"], as_index=False).agg(
+        Driver=("Driver", "first"), Gap=("Gap", "mean"), Laps=("Laps", "sum")
+    )
 
 
 def _empty_pace() -> pd.DataFrame:
@@ -117,7 +201,7 @@ def _empty_pace() -> pd.DataFrame:
 
 
 def driver_pace(
-    races: Iterable[Any],
+    races: Iterable[Any] | Any,
     *,
     categories: Mapping[str, str] | None = None,
     min_laps: int = 10,
@@ -131,19 +215,22 @@ def driver_pace(
     races:
         One lap source per round — a :class:`~endurancepy.core.Session`, a
         :class:`~endurancepy.core.Laps`, or a plain ``DataFrame`` with at least
-        ``CarNumber``, ``Driver``, ``Class`` and ``LapTime`` columns.
+        ``CarNumber``, ``Driver``, ``Class`` and ``LapTime`` columns. A single
+        source is taken as one round. Rounds without laps or without one of these
+        columns are skipped, with a warning in the log.
     categories:
         Optional mapping of driver name to FIA category (``"P"``/``"G"``/``"S"``
         /``"B"``, or the full label). Used only to fill the ``Category`` column;
         matching is case/accent/word-order tolerant.
     min_laps:
-        Minimum clean laps a driver must have in a race to count there.
+        Minimum clean laps a driver must have, in one car, for a race to count.
     top_fraction:
         Fraction of fastest clean laps averaged into the representative pace
-        (at least 5 laps).
+        (at least 5 laps); between 0 and 1.
     accurate_only:
         When ``True`` and an ``IsAccurate`` column is present, keep only accurate
-        laps (drops laps under a non-green track status).
+        laps (drops laps under a non-green track status). Ignored for a race
+        that records no track status at all.
 
     Returns
     -------
@@ -151,65 +238,36 @@ def driver_pace(
         One row per ``(Class, Driver)``: ``Driver``, ``Category``, ``Class``,
         ``MeanGapPercent`` (mean % gap to the class's best pace across the
         driver's races), ``Races`` and ``Laps``. Sorted by ``MeanGapPercent``.
+        ``Driver`` is spelled as in the driver's latest race.
     """
-    cat_index = _build_category_index(categories)
-    per_race: list[dict[tuple[str, str], dict[str, Any]]] = []
-
-    for source in races:
-        frame = _laps_frame(source)
-        if frame.empty or "Driver" not in frame or "LapTime" not in frame:
-            continue
-        gaps: dict[tuple[str, str, str], dict[str, Any]] = {}
-        for (cls, car, driver), group in frame.dropna(subset=["Driver"]).groupby(
-            ["Class", "CarNumber", "Driver"], sort=False
-        ):
-            clean = _clean_pace_laps(group, accurate_only=accurate_only)
-            secs = clean["LapTime"].dt.total_seconds().dropna().sort_values()
-            if len(secs) < min_laps:
-                continue
-            count = max(5, int(len(secs) * top_fraction))
-            pace = float(secs.iloc[:count].mean())
-            gaps[(str(cls), str(car), str(driver))] = {
-                "pace": pace,
-                "laps": int(len(secs)),
-            }
-        # Best representative pace per class in this race.
-        best: dict[str, float] = {}
-        for (cls, _car, _driver), rec in gaps.items():
-            best[cls] = min(best.get(cls, float("inf")), rec["pace"])
-        race_rows: dict[tuple[str, str], dict[str, Any]] = {}
-        for (cls, _car, driver), rec in gaps.items():
-            race_rows[(cls, driver)] = {
-                "gap": 100.0 * (rec["pace"] / best[cls] - 1.0),
-                "laps": rec["laps"],
-            }
-        per_race.append(race_rows)
-
-    # Aggregate across races by (Class, Driver).
-    agg: dict[tuple[str, str], dict[str, Any]] = {}
-    for race_rows in per_race:
-        for (cls, driver), rec in race_rows.items():
-            record = agg.setdefault(
-                (cls, driver), {"gaps": [], "laps": 0, "driver": driver, "cls": cls}
-            )
-            record["gaps"].append(rec["gap"])
-            record["laps"] += rec["laps"]
-
-    if not agg:
+    if not 0 <= top_fraction <= 1:
+        raise ValueError(f"top_fraction must be between 0 and 1, got {top_fraction!r}")
+    gaps = [
+        _race_gaps(
+            source,
+            min_laps=min_laps,
+            top_fraction=top_fraction,
+            accurate_only=accurate_only,
+        )
+        for source in _sources(races)
+    ]
+    ranked = [race for race in gaps if race is not None and not race.empty]
+    if not ranked:
         return _empty_pace()
 
-    rows = []
-    for (cls, driver), record in agg.items():
-        gaps_list = record["gaps"]
-        rows.append(
-            {
-                "Driver": driver,
-                "Category": _lookup_category(cat_index, driver),
-                "Class": cls,
-                "MeanGapPercent": sum(gaps_list) / len(gaps_list),
-                "Races": len(gaps_list),
-                "Laps": record["laps"],
-            }
+    table = (
+        pd.concat(ranked, ignore_index=True)
+        .groupby(["Class", "_Key"], as_index=False)
+        .agg(
+            Driver=("Driver", "last"),
+            MeanGapPercent=("Gap", "mean"),
+            Races=("Gap", "size"),
+            Laps=("Laps", "sum"),
         )
-    table = pd.DataFrame(rows).astype(_PACE_DTYPES)
-    return table.sort_values(["MeanGapPercent", "Driver"]).reset_index(drop=True)
+    )
+    cat_index = _build_category_index(categories)
+    table["Category"] = [_lookup_category(cat_index, name) for name in table["Driver"]]
+    table = table[list(_PACE_DTYPES)].astype(_PACE_DTYPES)
+    return table.sort_values(["MeanGapPercent", "Driver", "Class"]).reset_index(
+        drop=True
+    )

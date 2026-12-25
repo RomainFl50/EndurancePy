@@ -2,12 +2,18 @@
 
 from __future__ import annotations
 
+import os
 from collections.abc import Iterator
 from typing import Any
+from urllib.parse import urlsplit
 
 import pytest
+import requests
 
 from endurancepy.cache import Cache
+
+# Figures are only drawn in memory: never open a window, nor need a display.
+os.environ.setdefault("MPLBACKEND", "Agg")
 
 
 @pytest.fixture
@@ -33,6 +39,23 @@ def mock_manifests(monkeypatch: pytest.MonkeyPatch) -> Any:
         monkeypatch.setattr("endurancepy.alkamel.client.download_json", fake_json)
 
     return install
+
+
+@pytest.fixture(autouse=True)
+def _no_real_network(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Fail instead of silently testing against the live portal."""
+    if os.environ.get("ENDURANCEPY_NETWORK") == "1":
+        return
+    send = requests.adapters.HTTPAdapter.send
+
+    def guarded(
+        self: Any, request: requests.PreparedRequest, *args: Any, **kwargs: Any
+    ) -> requests.Response:
+        if urlsplit(str(request.url)).hostname not in ("127.0.0.1", "localhost"):
+            pytest.fail(f"Offline test reached the network: {request.url}")
+        return send(self, request, *args, **kwargs)
+
+    monkeypatch.setattr(requests.adapters.HTTPAdapter, "send", guarded)
 
 
 @pytest.fixture(autouse=True)

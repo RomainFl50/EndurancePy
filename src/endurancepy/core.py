@@ -1,17 +1,21 @@
 """Core data objects: Session, Laps/Lap, SessionResults/CarResult.
 
-These mirror FastF1's ``core`` module. :meth:`Session.load` reads an Analysis
-CSV (from a path, bytes or URL) into :attr:`Session.laps`; results and track
-status are derived from the laps on access. Automatic discovery of remote files
-and the weather/race-control parsers are not implemented yet.
+Sessions can load local CSVs, cached laps or public manifest files. Where no
+official classification is supplied, results are estimated from lap crossings.
 """
 
 from __future__ import annotations
 
+import datetime as dt
+import math
 import os
+import re
+import unicodedata
 from collections.abc import Iterable
+from numbers import Real
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
+from urllib.parse import quote
 
 import pandas as pd
 
@@ -20,23 +24,93 @@ from endurancepy.exceptions import DataNotLoadedError, SessionNotAvailableError
 from endurancepy.logger import LOGGER
 
 if TYPE_CHECKING:
+    from endurancepy.alkamel.discovery import ResultFile
     from endurancepy.events import Series
+
+#: A younger session may still be running or be corrected, so its parsed tables
+#: are not kept. Covers a 24-hour race, any time zone (the archive gives local
+#: times) and the 12 hours during which a downloaded file is reused.
+_SETTLED_AFTER = dt.timedelta(days=3)
 
 __all__ = ["CarResult", "Lap", "Laps", "Session", "SessionResults"]
 
 
 def _to_list(value: Any) -> list[Any]:
     """Wrap a scalar in a list; pass through (non-string) iterables as a list."""
+    if isinstance(value, (bytes, bytearray)):
+        raise TypeError("Expected text or numbers, got raw bytes")
     if isinstance(value, str) or not isinstance(value, Iterable):
         return [value]
     return list(value)
 
 
-class Laps(pd.DataFrame):
+def _integers(value: Any) -> list[int]:
+    numbers = []
+    for item in _to_list(value):
+        if isinstance(item, bool) or not isinstance(item, (Real, str)):
+            raise TypeError(f"Expected a lap or stint number, got {item!r}")
+        number = float(item)
+        if not number.is_integer():
+            raise ValueError(f"Expected a whole lap or stint number, got {item!r}")
+        numbers.append(int(number))
+    return numbers
+
+
+def _name_key(name: str) -> str:
+    decomposed = unicodedata.normalize("NFD", name.strip().casefold())
+    return "".join(c for c in decomposed if not unicodedata.combining(c))
+
+
+def _matches(names: pd.Series, values: Any) -> pd.Series:
+    # Normalize each distinct label only once, even for a 24-hour race.
+    keys = {_name_key(str(v)) for v in _to_list(values)}
+    matches = [v for v in names.dropna().unique() if _name_key(str(v)) in keys]
+    return names.isin(matches)
+
+
+def _best_lap_times(laps: pd.DataFrame) -> pd.Series:
+    """The lap times that can be a best lap; the others are ``NaT``.
+
+    Officials mark one best lap per car, so a faster unmarked lap was deleted and
+    a car without a marked lap has no best lap. ``IsPersonalBest`` is missing when
+    the source has no such markers: every lap time then counts.
+    """
+    times = laps["LapTime"]
+    if "IsPersonalBest" not in laps:
+        return times
+    marked = laps["IsPersonalBest"].astype("boolean").fillna(True).astype(bool)
+    return times.where(marked)
+
+
+class _Metadata:
+    """Extend pandas' single-input metadata propagation to concat and merge."""
+
+    _metadata: list[str]
+
+    def __finalize__(self, other: Any, method: str | None = None, **kwargs: Any) -> Any:
+        super().__finalize__(other, method=method, **kwargs)  # type: ignore[misc]
+        if method in ("concat", "merge"):
+            inputs = other.objs if method == "concat" else [other.left, other.right]
+            for field in self._metadata:
+                if field == "name":  # pandas handles Series names on concat
+                    continue
+                values = [
+                    getattr(obj, field, None)
+                    for obj in inputs
+                    if field in obj._metadata
+                ]
+                if values and all(value == values[0] for value in values):
+                    setattr(self, field, values[0])
+        return self
+
+
+class Laps(_Metadata, pd.DataFrame):
     """A table of laps (one row per car-lap), as a pandas ``DataFrame`` subclass.
 
     Adds endurance-aware ``pick_*`` filtering helpers on top of normal DataFrame
-    functionality. Slicing a single row yields a :class:`Lap`.
+    functionality. Slicing a single row yields a :class:`Lap`. Name filters
+    match full labels ignoring case, accents and surrounding whitespace.
+    Car numbers preserve leading zeros, so 7 and "7" differ from "007".
     """
 
     _metadata = ["session"]
@@ -58,57 +132,75 @@ class Laps(pd.DataFrame):
 
     # -- filtering (FastF1 parity) ------------------------------------------
     def pick_drivers(self, identifiers: Any) -> Laps:
-        """Return the laps of one or more drivers (by number or name)."""
+        """Return the laps of one or more drivers (by crew slot or full name)."""
         ids = [str(i) for i in _to_list(identifiers)]
-        mask = self["DriverNumber"].isin(ids) | self["Driver"].isin(ids)
+        mask = self["DriverNumber"].isin(ids) | _matches(self["Driver"], ids)
         return self[mask]
 
     def pick_teams(self, names: Any) -> Laps:
         """Return the laps of one or more teams."""
-        return self[self["Team"].isin([str(n) for n in _to_list(names)])]
+        return self[_matches(self["Team"], names)]
 
     def pick_laps(self, lap_numbers: Any) -> Laps:
         """Return laps matching one or more lap numbers."""
-        nums = [int(n) for n in _to_list(lap_numbers)]
+        nums = _integers(lap_numbers)
         return self[self["LapNumber"].isin(nums)]
 
     def pick_fastest(self, only_by_time: bool = False) -> Lap | None:
-        """Return the fastest lap, or ``None`` if there is none.
+        """Return the fastest official lap, or ``None`` if there is none.
 
-        By default only laps flagged as a personal best are considered (a faster
-        lap not marked best was likely deleted). With ``only_by_time=True`` the
-        lowest lap time is returned outright.
+        Officials mark the best lap of each car (``IsPersonalBest``). Only marked
+        laps count, so a selection without one, such as a single stint or a
+        driver who did not set the car's best lap, gives ``None``. Unmarked laps
+        may have been deleted. When the source has no markers at all, or with
+        ``only_by_time=True``, the lowest time counts. Ties return the first
+        matching row.
         """
-        candidates = self if only_by_time else self[self._truthy("IsPersonalBest")]
-        candidates = candidates[candidates["LapTime"].notna()]
-        if len(candidates) == 0:
+        if not isinstance(only_by_time, bool):
+            raise TypeError("only_by_time must be a boolean")
+        times = self["LapTime"] if only_by_time else _best_lap_times(self)
+        if times.isna().all():
             return None
-        return candidates.loc[candidates["LapTime"].idxmin()]
+        return self.iloc[int(times.reset_index(drop=True).idxmin())]
 
     def pick_quicklaps(self, threshold: float | None = None) -> Laps:
-        """Return laps quicker than ``threshold`` times the best lap time."""
+        """Return laps at or below ``threshold`` times the best lap time."""
         coefficient = self.QUICKLAP_THRESHOLD if threshold is None else threshold
+        if isinstance(coefficient, bool) or not isinstance(coefficient, Real):
+            raise TypeError("threshold must be a number")
+        if not math.isfinite(coefficient) or coefficient <= 0:
+            raise ValueError("threshold must be positive and finite")
         fastest = self["LapTime"].min()
         if pd.isna(fastest):
             return self.iloc[0:0]
         return self[self["LapTime"] <= fastest * coefficient]
 
     def pick_track_status(self, status: str, how: str = "equals") -> Laps:
-        """Return laps set under a given track status (e.g. ``"GF"``, ``"FCY"``)."""
+        """Filter finish-line flags, e.g. "GF" or "FCY".
+
+        "any" and "none" match whole codes separated by punctuation or
+        whitespace, e.g. "FCY,SC". "contains" and "excludes" use substrings.
+        """
+        if not isinstance(status, str):
+            raise TypeError("status must be a string")
+        status = status.strip().upper()
         values = self["TrackStatus"].fillna("")
+        flags = {v: v.strip().upper() for v in values.unique()}
         if how == "equals":
-            mask = values == status
-        elif how == "contains":
-            mask = values.str.contains(status, regex=False)
-        elif how == "excludes":
-            mask = ~values.str.contains(status, regex=False)
-        elif how == "any":
-            mask = values.apply(lambda v: any(c in v for c in status))
-        elif how == "none":
-            mask = values.apply(lambda v: not any(c in v for c in status))
+            matches = [v for v, flag in flags.items() if flag == status]
+        elif how in ("contains", "excludes"):
+            matches = [v for v, flag in flags.items() if status in flag]
+        elif how in ("any", "none"):
+            codes = set(re.findall(r"[A-Z0-9]+", status))
+            matches = [
+                v
+                for v, flag in flags.items()
+                if codes.intersection(re.findall(r"[A-Z0-9]+", flag))
+            ]
         else:
             raise ValueError(f"Invalid value for 'how': {how!r}")
-        return self[mask]
+        mask = values.isin(matches)
+        return self[~mask if how in ("none", "excludes") else mask]
 
     def pick_wo_box(self) -> Laps:
         """Return laps that are neither in-laps nor out-laps."""
@@ -137,27 +229,25 @@ class Laps(pd.DataFrame):
 
     def pick_classes(self, classes: Any) -> Laps:
         """Return the laps of one or more classes (e.g. ``"HYPERCAR"``)."""
-        values = [str(c).upper() for c in _to_list(classes)]
-        return self[self["Class"].str.upper().isin(values)]
+        return self[_matches(self["Class"], classes)]
 
     def pick_manufacturers(self, names: Any) -> Laps:
         """Return the laps of one or more manufacturers."""
-        values = [str(n).upper() for n in _to_list(names)]
-        return self[self["Manufacturer"].str.upper().isin(values)]
+        return self[_matches(self["Manufacturer"], names)]
 
     def pick_stints(self, numbers: Any) -> Laps:
         """Return the laps belonging to one or more stints."""
-        return self[self["Stint"].isin([float(n) for n in _to_list(numbers)])]
+        return self[self["Stint"].isin(_integers(numbers))]
 
     def _truthy(self, column: str) -> pd.Series:
         """Boolean mask for a nullable-boolean column (``NA`` treated as False)."""
         return self[column].fillna(False).astype(bool)
 
 
-class Lap(pd.Series):
+class Lap(_Metadata, pd.Series):
     """A single lap, as a pandas ``Series`` subclass."""
 
-    _metadata = ["session"]
+    _metadata = ["name", "session"]
 
     @property
     def _constructor(self) -> type[Lap]:
@@ -168,7 +258,7 @@ class Lap(pd.Series):
         return Laps
 
 
-class SessionResults(pd.DataFrame):
+class SessionResults(_Metadata, pd.DataFrame):
     """Classification for a session (one row per car/crew), per overall and class."""
 
     _metadata = ["session"]
@@ -187,14 +277,13 @@ class SessionResults(pd.DataFrame):
 
     def pick_classes(self, classes: Any) -> SessionResults:
         """Return the results restricted to one or more classes."""
-        values = [str(c).upper() for c in _to_list(classes)]
-        return self[self["Class"].str.upper().isin(values)]
+        return self[_matches(self["Class"], classes)]
 
 
-class CarResult(pd.Series):
+class CarResult(_Metadata, pd.Series):
     """The result of a single car/crew, as a pandas ``Series`` subclass."""
 
-    _metadata = ["session"]
+    _metadata = ["name", "session"]
 
     @property
     def _constructor(self) -> type[CarResult]:
@@ -205,11 +294,21 @@ class CarResult(pd.Series):
         return SessionResults
 
 
+def _is_settled(file: ResultFile) -> bool:
+    """Whether the session of a file is old enough for the file to be final."""
+    from endurancepy.alkamel.discovery import session_datetime
+
+    start = session_datetime(file.session)
+    return start is None or dt.datetime.now() - start > _SETTLED_AFTER
+
+
 class Session:
     """Entry point for accessing the data of a single endurance session.
 
     A ``Session`` is normally created via :func:`endurancepy.get_session`. Most
-    data is only available after calling :meth:`load`.
+    data is only available after calling :meth:`load`. Data properties expose
+    the stored tables. Use ``.copy()`` before editing to avoid altering the session.
+    Edits do not invalidate previously derived results or track status.
     """
 
     def __init__(
@@ -229,6 +328,8 @@ class Session:
         self._results: SessionResults | None = None
         self._weather_data: pd.DataFrame | None = None
         self._track_status: pd.DataFrame | None = None
+        # Whether weather was looked for, as opposed to left out by weather=False.
+        self._weather_checked = False
 
     def __repr__(self) -> str:
         return f"<Session {self.year} {self.series} {self.event!r} - {self.name}>"
@@ -246,6 +347,18 @@ class Session:
     ) -> None:
         """Load the session's data.
 
+        Explicit files take precedence over a default event season. An
+        explicit season selects discovery and overrides file sources. Loading
+        new laps replaces derived data and, if requested, weather. A failed
+        parse leaves the previous session intact.
+
+        With no arguments a loaded session reuses its in-memory data, and a new
+        one reuses the laps, classification and weather parsed earlier. Only a
+        session that started more than 3 days ago is kept that way: a race in
+        progress is read again from the archive, through downloads that are
+        reused for 12 hours. To get the very latest files, load inside
+        ``with endurancepy.Cache.disabled():``.
+
         Parameters
         ----------
         laps:
@@ -257,8 +370,8 @@ class Session:
             Accepted for FastF1 API compatibility; not loaded yet.
         source:
             Analysis CSV to read laps from: raw ``bytes``, a filesystem path, or
-            an ``http(s)`` URL. When omitted, the parsed laps are loaded from the
-            cache if present, otherwise the season is resolved from ``year``
+            an ``http(s)`` URL. When omitted, the parsed tables are loaded from
+            the cache if present, otherwise the season is resolved from ``year``
             and the public manifests are used.
         weather_source:
             Optional Weather CSV (``bytes`` / path / URL) for ``weather_data``.
@@ -268,7 +381,7 @@ class Session:
         season:
             Al Kamel season id (e.g. ``"08_2018-2019"``). When given, the event's
             files are discovered from the portal and downloaded automatically
-            (the event/session are fuzzy-matched against this session's names).
+            (the event/session are matched against this session's names).
 
         Raises
         ------
@@ -276,63 +389,54 @@ class Session:
             If no public archive is available, access is restricted, or the
             upstream request/manifest is invalid.
         """
-        season = season if season is not None else self.default_season
-        if (
-            season is None
-            and source is None
-            and laps
-            and weather_source is None
-            and results_source is None
-            and Cache.load_dataframe(self._cache_key()) is None
-        ):
-            from endurancepy.events import _resolve_season
-
-            season = _resolve_season(self.series, self.year)
+        explicit = any(x is not None for x in (source, weather_source, results_source))
         if season is not None:
             self._load_via_discovery(season, laps=laps, weather=weather)
             return
-        if weather and weather_source is not None:
-            from endurancepy.alkamel.weather import read_weather
 
-            self._weather_data = read_weather(self._read_source(weather_source))
-        if laps:
-            self._load_laps(source)
-        if results_source is not None:
-            from endurancepy.alkamel.classification import read_classification
+        if not explicit:
+            self._load_default(laps=laps, weather=weather)
+            return
 
-            self._results = read_classification(
-                self._read_source(results_source), session=self
-            )
-
-    def _load_laps(self, source: bytes | str | os.PathLike[str] | None) -> None:
-        key = self._cache_key()
-        if source is None:
-            cached = Cache.load_dataframe(key)
-            if cached is not None:
-                self._laps = Laps(cached, session=self)
-                self._results = None
-                self._track_status = None
-                return
+        if laps and source is None and self._laps is None and not self._restore():
             raise SessionNotAvailableError(
-                "No laps in cache. Pass source=<path|bytes|url> or season=<id> to "
-                "Session.load(), or parse a file directly with "
-                "endurancepy.alkamel.analysis.read_analysis()."
+                "No laps in cache. Pass source or set laps=False to "
+                "load only weather or classification."
             )
-        from endurancepy.alkamel.analysis import read_analysis
+        self._load_sources(
+            source=source if laps else None,
+            results_source=results_source,
+            weather_source=weather_source if weather else None,
+            loaded=self._laps,
+            replace_laps=laps and source is not None,
+            replace_weather=weather and laps and source is not None,
+            # Given files stand for the whole session: there is nothing to search.
+            weather_checked=self._weather_checked or source is not None,
+        )
 
-        data = self._read_source(source)
-        self._laps = read_analysis(data, session=self)
-        self._results = None
-        self._track_status = None
-        Cache.save_dataframe(key, pd.DataFrame(self._laps))
+    def _load_default(self, *, laps: bool, weather: bool) -> None:
+        """Load from memory, else the parsed cache, else the public archive."""
+        if laps and self._laps is None:
+            self._restore()
+        loaded = self._laps is not None or (not laps and self._results is not None)
+        if loaded and (self._weather_checked or not weather):
+            return
+
+        from endurancepy.events import _resolve_season
+
+        try:
+            season = self.default_season or _resolve_season(self.series, self.year)
+            self._load_via_discovery(season, laps=laps, weather=weather)
+        except SessionNotAvailableError as exc:
+            if not loaded:
+                raise
+            LOGGER.warning("Using the loaded session without weather: %s", exc)
 
     def _load_via_discovery(self, season: str, *, laps: bool, weather: bool) -> None:
         from endurancepy.alkamel import discovery
-        from endurancepy.alkamel.analysis import read_analysis
-        from endurancepy.alkamel.classification import read_classification
-        from endurancepy.alkamel.client import download
-        from endurancepy.alkamel.weather import read_weather
 
+        if not str(self.event).strip() or not self.name.strip():
+            raise SessionNotAvailableError("Event and session names must not be blank.")
         host = self.series.host
         LOGGER.info(
             "Loading %s %s '%s' %s (season %s)",
@@ -342,43 +446,158 @@ class Session:
             self.name,
             season,
         )
-        event = discovery.find_event(
-            discovery.fetch_events(host, season), str(self.event)
-        )
+        events = discovery.fetch_events(host, season)
+        if isinstance(self.event, int):
+            match = next((e for e in events if e.round == self.event), None)
+            if match is None:
+                raise SessionNotAvailableError(f"No event with round {self.event}.")
+            event = match
+        else:
+            event = discovery.find_event(events, self.event, year=self.year)
         LOGGER.info("Matched event '%s' -> %s", self.event, event.event_folder)
         records = discovery.fetch_index(host, season, event=event.event_folder)
+        if self.name.strip().casefold() == "race":
+            # A weekend may have practice data but no race yet.
+            records = [
+                r
+                for r in records
+                if re.search(r"\brace\b", discovery._session_label(r.session), re.I)
+            ]
         files = discovery.resolve_session_files(
             records,
             event=event.name,
             session=self.name,
             series_keyword=self.series.keyword,
         )
+        self._load_files(files, laps=laps, weather=weather)
+
+    def _load_files(
+        self, files: dict[str, ResultFile], *, laps: bool, weather: bool
+    ) -> None:
+        """Load resolved files, shared by single-session and season discovery."""
+
         LOGGER.info(
             "Resolved files: %s",
             ", ".join(f"{kind}={rf.filename}" for kind, rf in files.items()) or "none",
         )
-        if laps and "analysis" in files:
-            self._laps = read_analysis(
-                download(files["analysis"].url(host)), session=self
-            )
-            self._results = None
-            self._track_status = None
-            LOGGER.info("Parsed %d laps", len(self._laps))
-            Cache.save_dataframe(self._cache_key(), pd.DataFrame(self._laps))
-        if "classification" in files:
-            self._results = read_classification(
-                download(files["classification"].url(host)), session=self
-            )
-        if weather and "weather" in files:
-            self._weather_data = read_weather(download(files["weather"].url(host)))
 
-    def _cache_key(self) -> str:
-        def safe(value: object) -> str:
-            return str(value).strip().replace("/", "-").replace(" ", "_")
+        def url(kind: str) -> str | None:
+            return files[kind].url(self.series.host) if kind in files else None
 
-        return (
-            f"{self.series.name}/{self.year}/{safe(self.event)}/{safe(self.name)}/laps"
+        self._load_sources(
+            source=url("analysis") if laps else None,
+            weather_source=url("weather") if weather else None,
+            results_source=url("classification"),
+            loaded=None if laps else self._laps,
+            replace_laps=laps,
+            replace_weather=weather,
+            weather_checked=weather,
+            season=next((file.season for file in files.values()), None),
+            keep=all(_is_settled(file) for file in files.values()),
         )
+
+    def _load_sources(
+        self,
+        *,
+        source: bytes | str | os.PathLike[str] | None,
+        weather_source: bytes | str | os.PathLike[str] | None,
+        results_source: bytes | str | os.PathLike[str] | None,
+        loaded: Laps | None,
+        replace_laps: bool,
+        replace_weather: bool,
+        weather_checked: bool,
+        season: str | None = None,
+        keep: bool = True,
+    ) -> None:
+        """Parse all requested files before publishing or caching a new snapshot."""
+        from endurancepy.alkamel.analysis import read_analysis
+        from endurancepy.alkamel.classification import read_classification
+        from endurancepy.alkamel.weather import read_weather
+
+        results = None if replace_laps else self._results
+        weather = None if replace_weather else self._weather_data
+        if source is not None:
+            loaded = read_analysis(self._read_source(source), session=self)
+            LOGGER.info("Parsed %d laps", len(loaded))
+        if results_source is not None:
+            results = read_classification(
+                self._read_source(results_source), session=self
+            )
+        if weather_source is not None:
+            weather = read_weather(self._read_source(weather_source))
+
+        if loaded is not self._laps:
+            self._track_status = None
+        self._laps = loaded
+        self._results = results
+        self._weather_data = weather
+        self._weather_checked = weather is not None or weather_checked
+        if source is not None and keep:
+            self._store(season)
+
+    def _store(self, season: str | None) -> None:
+        """Cache the parsed tables as one snapshot.
+
+        The description is emptied first and written last, so tables of two
+        different loads, or of an interrupted one, are never combined.
+        """
+        info = self._cache_key("session")
+        Cache.save_metadata(info, {})
+        tables = {
+            "laps": self._laps,
+            "results": self._results,
+            "weather": self._weather_data,
+        }
+        present = [name for name, table in tables.items() if table is not None]
+        for name in present:
+            frame = pd.DataFrame(tables[name]).copy()
+            if Cache.save_dataframe(self._cache_key(name), frame) is None:
+                return
+        Cache.save_metadata(
+            info,
+            {
+                "tables": present,
+                "weather_checked": self._weather_checked,
+                "season": season,
+            },
+        )
+
+    def _restore(self) -> bool:
+        """Read the snapshot written by :meth:`_store`, if it is complete.
+
+        It must come from given files or from the season that ``load()`` would
+        choose: 2019 belongs to two WEC seasons.
+        """
+        from endurancepy.events import _season_year
+
+        info = Cache.load_metadata(self._cache_key("session")) or {}
+        season = info.get("season")
+        if season is not None and season != self.default_season:
+            if self.default_season or _season_year(season) != self.year:
+                return False
+        tables: dict[str, pd.DataFrame] = {}
+        for name in info.get("tables", ()):
+            table = Cache.load_dataframe(self._cache_key(name))
+            if table is None:
+                return False
+            tables[name] = table.copy()
+        if "laps" not in tables:
+            return False
+        self._laps = Laps(tables["laps"], session=self)
+        if "results" in tables:
+            self._results = SessionResults(tables["results"], session=self)
+        if "weather" in tables:
+            self._weather_data = tables["weather"]
+        self._weather_checked = bool(info.get("weather_checked"))
+        self._track_status = None
+        return True
+
+    def _cache_key(self, table: str = "laps") -> str:
+        def safe(value: object) -> str:
+            return quote(str(value).strip(), safe="").replace(".", "%2E")
+
+        names = f"{safe(self.event)}/{safe(self.name)}/{table}"
+        return f"{self.series.name}/{self.year}/{names}"
 
     @staticmethod
     def _read_source(source: bytes | str | os.PathLike[str]) -> bytes:
@@ -402,8 +621,8 @@ class Session:
     def results(self) -> SessionResults:
         """Session classification (per car & per class).
 
-        Derived from :attr:`laps` (final order by laps then total time) when not
-        provided directly. Available once lap data is loaded.
+        Without a supplied classification, rank by best lap for practice,
+        qualifying and hyperpole, or by distance then elapsed time for races.
         """
         if self._results is None:
             if self._laps is None:
@@ -447,7 +666,7 @@ class Session:
         of FastF1's ``Session.drivers``). Available once lap data is loaded."""
         return [str(number) for number in self.results["CarNumber"].tolist()]
 
-    def get_car(self, number: str) -> CarResult:
+    def get_car(self, number: str | int) -> CarResult:
         """Return the :class:`CarResult` for a given car number."""
         results = self.results
         match = results[results["CarNumber"] == str(number)]

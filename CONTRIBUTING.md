@@ -5,9 +5,8 @@ for endurance racing (WEC, ELMS, Asian Le Mans Series, Le Mans Cup, IMSA) what
 [FastF1](https://github.com/theOehrly/Fast-F1) did for Formula 1, and it is very
 much a community effort.
 
-This project is in an **early / design phase** — there is no runnable package
-yet, only the design groundwork. That means there is a lot of high-impact work
-available, and good first contributions are easy to find.
+The project is in **alpha**: the package is usable, and its API can still change. Bug reports with a series, a season and an event are especially
+useful, because file formats differ between them.
 
 By participating, you agree to abide by our
 [Code of Conduct](CODE_OF_CONDUCT.md).
@@ -16,7 +15,7 @@ By participating, you agree to abide by our
 
 ## Ways to contribute
 
-- **Code** — implement one of the milestones (parsers, cache, core objects…).
+- **Code** — fix a bug or implement an item of the [roadmap](ROADMAP.md).
 - **Documentation** — improve docs, examples, docstrings.
 - **Test data** — help build small, shareable fixtures (see the legal note
   below — do **not** commit raw Al Kamel archives).
@@ -29,8 +28,9 @@ write code.
 
 ## Understand the design first
 
-Before writing code, please read the design documents — they are the functional
-and technical spec for the package:
+[`CLAUDE.md`](CLAUDE.md) has a map of the modules and the project's conventions.
+Two design documents (in French) explain the original choices. The code has moved
+on since, so trust the code and the docstrings where they differ:
 
 - [`docs/analyse_fastf1.md`](docs/analyse_fastf1.md) — exhaustive inventory of
   FastF1's content and how each piece maps onto endurance / Al Kamel data.
@@ -43,9 +43,6 @@ underlying public data exists.
 
 ## Development setup
 
-> The package skeleton is being bootstrapped; once `pyproject.toml` lands, the
-> setup below applies.
-
 ```bash
 # 1. Fork and clone
 git clone https://github.com/<your-username>/EndurancePy.git
@@ -55,11 +52,8 @@ cd EndurancePy
 python -m venv .venv
 source .venv/bin/activate        # Windows: .venv\Scripts\activate
 
-# 3. Install in editable mode with dev extras
-pip install -e ".[dev]"
-
-# 4. (optional) install pre-commit hooks
-pre-commit install
+# 3. Install in editable mode with the dev tools and the plotting libraries
+pip install -e ".[dev,interactive,plot]"
 ```
 
 ## Coding guidelines
@@ -77,16 +71,21 @@ pre-commit install
 
 ## Tests
 
-- Use `pytest`. Run the suite with:
+- Use `pytest`. Run the checks of the CI with:
   ```bash
-  pytest
+  pytest -n auto            # offline; fails if a test reaches the network
+  ruff format --check . && ruff check .
+  mypy src
   ```
+- Without the plotting extras the chart tests are skipped.
+- CI also runs the suite with the lowest versions declared in `pyproject.toml`
+  (Python 3.10, pandas 2.0) and uses the wheel without any extra.
 - New parsing logic must come with tests.
 - Prefer **small, synthetic fixtures** that reproduce the format (a couple of
   cars, two classes, a few laps, a pit stop, a caution period). **Do not commit
   real Al Kamel timing files** (see the legal note).
-- Network-dependent tests must be marked (e.g. `@pytest.mark.network`) and stay
-  off by default.
+- Network-dependent tests must be marked `@pytest.mark.network` and stay off by
+  default. Run them with `ENDURANCEPY_NETWORK=1 pytest -m network`.
 
 ## Commit messages
 

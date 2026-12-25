@@ -36,7 +36,13 @@ from endurancepy.events import (
 )
 from endurancepy.logger import enable_console_logging, set_log_level
 from endurancepy.pace import driver_pace
-from endurancepy.standings import Standings, compute_standings
+from endurancepy.season import Season, get_season
+from endurancepy.standings import (
+    POINTS_PRESETS,
+    PointsScheme,
+    Standings,
+    compute_standings,
+)
 from endurancepy.strategy import (
     battles,
     driver_summary,
@@ -54,9 +60,12 @@ except PackageNotFoundError:  # pragma: no cover - not installed (e.g. source tr
     __version__ = "0.0.0"
 
 __all__ = [
+    "POINTS_PRESETS",
     "Cache",
     "Event",
     "EventSchedule",
+    "PointsScheme",
+    "Season",
     "Series",
     "Standings",
     "__version__",
@@ -70,6 +79,7 @@ __all__ = [
     "fuel_corrected",
     "get_event",
     "get_event_schedule",
+    "get_season",
     "get_session",
     "lead_changes",
     "list_seasons",

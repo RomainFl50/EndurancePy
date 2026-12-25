@@ -46,10 +46,16 @@ convenient, **pandas-based** objects, primarily from the publicly available
 
 ## Status
 
-> 🟡 **Alpha.** The core works end-to-end (verified against the live portal):
-> sessions, laps, results, schedules, weather, track status, plotting and
-> standings. APIs may still change. Contributions welcome (see
-> [Contributing](#contributing)).
+> 🟡 **Alpha.** The package works end to end with the public
+> archives: calendars, sessions, laps, results, weather, track status, strategy
+> tables, season standings and charts. APIs may still change before 1.0.
+
+| Series | Automatic loading | Checked in December 2026 |
+|---|---|---|
+| WEC | yes | races from 2012 to 2026 compared with the official results |
+| ELMS | yes | races from 2013 to 2026 |
+| Asian Le Mans Series, Le Mans Cup | yes | a few races of each |
+| IMSA | **no** | its portal has no public manifest. Local CSV files can be parsed |
 
 The first goal is explicit: **offer the same content as FastF1 wherever the
 underlying data exists.** Two structural limitations are known up front:
@@ -61,29 +67,33 @@ archives.
 
 ## Install
 
+The latest version on PyPI is 0.2.0, which can no longer find the archives. Until
+the next release, install from GitHub:
+
 ```bash
-pip install endurancepy            # once released on PyPI
-pip install "endurancepy[plot]"    # with the plotting extra (matplotlib)
-# from a checkout:
-pip install -e ".[dev]"
+pip install "endurancepy[interactive,plot] @ git+https://github.com/RomainFl50/EndurancePy"
 ```
+
+`interactive` (Plotly charts) and `plot` (matplotlib styling) are optional.
+
+Python 3.10 to 3.14. To work on the package itself, see
+[CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Usage
 
 The API mirrors FastF1, with an added **series** axis (several championships
-coexist). A session loads from an Analysis CSV (path, bytes or URL), or discovers
-public files through Al Kamel JSON manifests when no source/cache is available.
-WEC 2026 is verified; see [portal availability](docs/alkamel-public-manifests.md)
-for current ELMS/IMSA limitations.
+coexist). `load()` finds and downloads the public files; the cache keeps them.
 
 ```python
+from pathlib import Path
+
 import endurancepy as ep
 
-ep.Cache.enable_cache("./endurancepy-cache")
+Path("endurancepy-cache").mkdir(exist_ok=True)
+ep.Cache.enable_cache("endurancepy-cache")
 
-# Load a session from an Analysis CSV
-session = ep.get_session(2024, series="WEC", event="Le Mans", session="Race")
-session.load(source="path/to/23_Analysis_Race.CSV")
+session = ep.get_session(2025, series="WEC", event="Spa", session="Race")
+session.load()  # or load(source="23_Analysis_Race.CSV") for a local file
 
 # Classification (per car / per class)
 session.results
@@ -94,10 +104,14 @@ session.cars  # car numbers in finishing order
 laps = session.laps
 laps.pick_cars(["7", "8"])
 laps.pick_classes("LMGT3")
-laps.pick_drivers("Kamui KOBAYASHI")
 fastest = laps.pick_fastest()
 
-# Derived side data
+# Strategy
+ep.pit_stops(session)
+ep.stint_summary(session, green_only=True)
+
+# Side data
+session.weather_data
 session.track_status  # green / FCY / SC / code 60 / red
 ```
 
@@ -106,23 +120,22 @@ and runnable **[examples/](examples/)** (scripts + a Jupyter notebook) for more.
 
 ## Roadmap
 
-- [x] Inventory FastF1's full content and API surface
-- [x] Map FastF1 features → endurance data availability (Al Kamel)
-- [x] License & project groundwork
-- [x] Al Kamel client + two-stage cache
-- [x] `Analysis` CSV parser → `Laps` (+ `pick_*` filters)
-- [x] `SessionResults` (per car & per class), derived from laps
-- [x] Track-status timeline (flags / FCY / SC / code 60)
-- [x] `Session.load` from a file/bytes/URL + parsed-laps caching
-- [x] Weather CSV parser + result-file discovery (verified formats)
-- [x] Race Classification CSV parser → `SessionResults`
-- [x] Auto-discovery: `Session.load(season=...)` finds & downloads the files
-- [x] `Event` / `EventSchedule` + `list_seasons` (browse seasons; year auto-resolves)
-- [x] `plotting` colour helpers (by class / manufacturer)
-- [x] Championship standings (configurable points calculator)
-- [ ] Docs, tests, packaging & PyPI release
-- [ ] **0.3.0 — plotting**: chart helpers (strategy, race trace, pace…), colour/style
-  system, lap-time axes, track-status overlay
+Available today:
+
+- [x] Al Kamel client, discovery through the public manifests, two-stage cache
+- [x] Calendars (`get_event_schedule`, `list_seasons`) and event sessions
+- [x] `Laps` with `pick_*` filters, `SessionResults`, weather, track status
+- [x] Strategy: pit stops, stints, drivers, lead changes, battles, time lost
+- [x] Interactive charts with neutralisation and night overlays
+- [x] [Season loading and standings](docs/standings.md) with year-specific points
+- [x] Tests, typing, packaging and PyPI releases
+
+Next:
+
+- [ ] Cross-event trends, driver categories and entry metadata
+- [ ] More verified points presets
+- [ ] A documentation site
+- [ ] Live timing
 
 See **[ROADMAP.md](ROADMAP.md)** for the detailed plan and the plotting library
 evaluation.
@@ -138,7 +151,7 @@ evaluation.
 | `Lap.get_telemetry()` (`Telemetry`) | — | **no public endurance telemetry** |
 | `fastf1.Cache` | `ep.Cache` | on-disk cache (essential for 24h races) |
 | `fastf1.plotting` | `ep.plotting` | colours by class/team/manufacturer |
-| `fastf1.ergast` | `ep.standings` (later) | rebuilt from results |
+| `fastf1.ergast` | `ep.get_season` / `ep.compute_standings` | rebuilt from results |
 
 ## Contributing
 

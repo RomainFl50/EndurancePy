@@ -11,6 +11,41 @@ See ``docs/analyse_fastf1.md`` (§5, §7) and ``docs/plan_implementation.md`` (�
 
 from __future__ import annotations
 
+import pandas as pd
+
+#: Published statuses (case-insensitive) of cars that are not classified. They can
+#: still carry a numeric position in the source.
+UNCLASSIFIED_STATUSES = frozenset(
+    {
+        "retired",
+        "not classified",
+        "disqualified",
+        "excluded",
+        "did not start",
+        "not started",
+        "did not finish",
+        "dnf",
+        "dsq",
+        "nc",
+        "dns",
+        "dnc",
+        "dnr",
+        "dis",
+    }
+)
+
+
+def empty_column(dtype: str, index: pd.Index) -> pd.Series:
+    """A column of missing values with the given schema dtype."""
+    return pd.Series(None, index=index, dtype=dtype)
+
+
+def is_unclassified(status: pd.Series) -> pd.Series:
+    """Whether each published status means that the car is not classified."""
+    text = status.astype("string").str.strip().str.casefold()
+    return text.isin(UNCLASSIFIED_STATUSES)
+
+
 # --- Laps -------------------------------------------------------------------
 # Columns reused from FastF1 (same names/dtypes) plus endurance additions.
 LAPS_COLUMNS: dict[str, str] = {

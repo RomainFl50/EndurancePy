@@ -7,31 +7,108 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+0.4.0 was tagged but never reached PyPI, because its deployment was not approved in
+time. PyPI users go straight from 0.2.0 to the next release.
+
+### Behaviour changes: numbers and results that differ from 0.4.0
+
+- **Pit stops and stints are about halved.** The archives mark a visit on the
+  in-lap and give its duration on the next lap, and both were counted. WEC Monza
+  2026 now has 240 stops instead of 475, which is the number of crossings in the
+  pits. `PitTime` is on the in-lap, `PitOutTime` and the new `Stint` on the next.
+- **Ambiguous or unknown event and session names raise**
+  `SessionNotAvailableError` with the choices, instead of loading something else.
+  `FP2` used to load Free Practice 1, and `"COTA"` used to give Imola. At an event
+  with two races, ask for `"Race 1"` or `"Race 2"`.
+- **Best laps follow the official markers.** `IsPersonalBest` now includes the
+  session's best laps, and `pick_fastest`, `results` and `plot_fastest_laps` use
+  it. A faster lap that officials did not count is no longer returned. A car or a
+  selection without a marked lap has no best lap (`None` / `NaT`). The lowest time
+  is used with `pick_fastest(only_by_time=True)`, or when the source has no
+  markers.
+- **Parsed laps in the cache are rebuilt once**, on first use of each session.
+- Practice, qualifying and hyperpole estimated from laps rank by best lap, not by
+  distance. Estimated results leave `Status` missing instead of `Finished`.
+- Cars that retired, were excluded or did not start get no `PositionInClass`,
+  points or wins, even when the source gives them a position.
+- Event names that a season has twice (Spa and Le Mans in 2018-2019) follow the
+  requested year, or give the last one with a warning.
+- `pick_track_status(how="any" / "none")` compares whole flag codes: `"FCY"` no
+  longer matches `"GF"` through its `F`.
+- `driver_pace` includes races without recorded flags and merges the spellings of
+  a driver. `battles(within=)` and `time_lost(threshold=)` read plain numbers as
+  seconds.
+- Invalid arguments raise `ValueError` in the plotting helpers, in `driver_pace`
+  and in standings (fractional positions, missing entrant or class).
+
 ### Added
 
+- `get_season` and `Season` load the sessions of a season, combine their results
+  and compute standings with calendar round numbers. Use `laps=False` to load
+  classifications only.
+- `PointsScheme` and `POINTS_PRESETS` cover WEC 2024/2025, IMSA WeatherTech
+  2024 and ELMS 2026. `compute_standings` accepts round names, qualifying
+  data, bonuses, dropped scores and source points, breaks ties by countback, and
+  with `best_only=True` counts the best car of an entrant, as the WEC
+  manufacturers' title does. See the [regulations and
+  checks](docs/standings.md).
 - `driver_pace`: season-level driver pace ranking across several rounds, as a
-  percentage gap to each class's best representative pace (mean of a driver's
-  fastest clean laps), optionally grouped by FIA category (supplied by the
-  caller, since the timing CSVs do not carry it). Powers "best driver per grade"
-  views such as the WEC dashboard's season pages.
+  percentage gap to each class's best representative pace, optionally with FIA
+  categories supplied by the caller.
+- `stint_summary` and `driver_summary`: `green_only=True` keeps only laps that
+  started and ended under green, without the opening lap. The default is
+  unchanged.
+- `EventSchedule` has an `EventDate` column.
+- Python 3.13 and 3.14 are tested, and so are the lowest declared dependency
+  versions.
+
+### Changed
+
+- A second `Session.load()` returns the same laps, official classification and
+  weather as the first, without the network. Only laps were kept before, so
+  penalties, retirements and weather were lost.
+- A session that started less than 3 days ago is not kept parsed, so a race
+  loaded while it runs does not stay incomplete. See the
+  [usage guide](docs/usage.md#a-race-in-progress).
+- `Session.load(laps=False)` without a season finds the classification instead of
+  loading nothing.
+- Transient download failures are retried, up to 3 attempts in all.
+- Strategy tables are 8 to 120 times faster on a 24-hour race, except
+  `pit_stops` (twice) and `lead_changes`; most charts are 2 to 7 times faster.
+- Class, manufacturer and team colours have more contrast in light and dark
+  themes and are easier to tell apart with colour blindness.
+- `plot_stint_pace` draws one trace per car for a large field.
+- The charts live in one module per family. Imports are unchanged.
 
 ### Fixed
 
-- Restore Al Kamel discovery through public JSON settings and season manifests
-  instead of the retired HTML season menus. Preserve season ids and the public
-  API; store each manifest's absolute download URL on `ResultFile`.
-- Resolve race sessions above their nested `NN_Hour N` folders and choose the
-  latest numeric hour per CSV kind, including races with Analysis only at the
-  final hour. `Session.load()` now discovers the year automatically after a
-  parsed-cache miss when no explicit source/season is supplied.
-- Cache public settings POSTs alongside manifest/CSV GETs; identify requests
-  honestly and stop on restricted settings, HTTP errors, redirects or invalid
-  JSON. No account, cookies, authentication or Turnstile handling.
-
-WEC 2026 Monza validated against the public archives. ELMS's advertised
-2024/2025 season manifests currently return HTML; IMSA has no entry in the
-common settings endpoint. These errors are reported, without an access bypass.
-See [the verification notes](docs/alkamel-public-manifests.md).
+- **Discovery.** Public archives are found again, through JSON settings and season
+  manifests instead of the retired HTML menus, for WEC, ELMS, Asian Le Mans Series
+  and Le Mans Cup. IMSA has no public manifest and cannot be loaded automatically.
+  See [the verification notes](docs/alkamel-public-manifests.md).
+- The final file of a race is used: the latest hour, or the complete file beside
+  the hourly ones (Sebring 2022, ELMS 2013). An intermediate classification is
+  never presented as final. Weather of WEC 2015, Road to Le Mans, ELMS Algarve
+  2023 and WEC Le Mans 2016 can be loaded.
+- **Parsing.** Shifted rows, blank columns, decimal commas, other encodings and
+  delimiters, ties, partial rows, repeated records and files without a class
+  column. Durations are exact to the millisecond. Crews are read from practice
+  and qualifying classifications.
+- **Cache.** Damaged, locked or unwritable caches no longer prevent loading, and a
+  failed write does not repeat a request. Web pages, empty files and invalid JSON
+  are never kept as data. `clear_cache(deep=True)` works on Windows and only
+  deletes the cache's own database. Disabled and offline modes are fully obeyed.
+- **Sessions.** A numeric round is matched exactly (1 no longer finds 10), a failed
+  reload keeps the previous data, and pandas operations keep the session.
+  Name filters ignore case and accents.
+- **Standings.** Class poles, ELMS and IMSA tie order. Rounds that cannot be read
+  are skipped with a warning.
+- **Strategy tables** handle dead heats, unordered laps, and missing or empty
+  columns; a car can no longer battle itself.
+- **Charts.** Neutralisation and night bands follow the leader in multi-class
+  races and across midnight. Durations above one hour, negative gaps, missing
+  values and large fields display correctly. `setup_mpl("light")` undoes
+  `"dark"`, and `get_car_style` no longer changes from one run to another.
 
 ## [0.4.0] - 2026-07-04
 

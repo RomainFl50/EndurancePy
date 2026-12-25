@@ -166,8 +166,8 @@ def test_plot_fastest_laps_delta_to_best() -> None:
     assert [t.name for t in fig.data] == ["HYPERCAR", "LMGT3"]
     # cars ordered quickest-first; the overall best gets a zero-length bar
     assert fig.layout.yaxis.categoryarray == ("7", "8", "83")
-    assert fig.data[0].x[0] == 0.0  # car 7, fastest overall
-    assert fig.data[0].x[1] == 0.5  # car 8, +0.5s
+    assert fig.data[0].x[0] == 0.0  # car 7, fastest overall (1:34.500, PB)
+    assert fig.data[0].x[1] == 1.0  # car 8, 1:35.500 (PB; lap 3 1:35.000 is FCY)
 
 
 def test_plot_stint_pace_one_line_per_stint() -> None:
@@ -218,10 +218,10 @@ def test_add_day_night_shades_night_laps() -> None:
 def test_add_track_status_shades_field_neutralisations() -> None:
     pytest.importorskip("plotly.graph_objects")
     laps = read_analysis(FIXTURE)
-    # No field-wide neutralisation in the fixture -> no bands.
+    # Car 8 leads lap 3 and crosses the line under FCY.
     plain = plotting.add_track_status(plotting.plot_gap(laps), laps)
-    assert len(plain.layout.shapes) == 0
-    # Make lap 2 a full-field FCY -> one shaded band.
+    assert [(s.x0, s.x1) for s in plain.layout.shapes] == [(2.5, 3.5)]
+    # Make lap 2 a full-field FCY -> one longer band.
     laps.loc[laps["LapNumber"] == 2, "TrackStatus"] = "FCY"
     shaded = plotting.add_track_status(plotting.plot_gap(laps), laps)
-    assert len(shaded.layout.shapes) == 1
+    assert [(s.x0, s.x1) for s in shaded.layout.shapes] == [(1.5, 3.5)]

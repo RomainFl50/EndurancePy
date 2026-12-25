@@ -13,23 +13,26 @@ src/endurancepy/
   alkamel/           the portal-specific layer:
     client.py          anonymous cache-aware CSV/JSON download; legacy URL helper
     manifests.py       public settings -> season indexes -> document trees
-    discovery.py       season/event/session resolution (fuzzy-matched records)
+    discovery.py       season/event/session resolution, choice of the files
+    matching.py        event/session names as typed -> folder names; never guesses
     analysis.py        Analysis CSV -> Laps — the core parser (stints, pit
                        in/out, positions, gaps, Hour, PitTime)
-    classification.py  race Classification CSV -> SessionResults
+    classification.py  Classification CSV -> SessionResults
     weather.py         Weather CSV -> weather_data
     timeparse.py       tolerant duration parsing (SS.mmm … H:MM:SS.mmm, >24h)
     headers.py         tolerant Al Kamel CSV reading (BOM, stray spaces, …)
   strategy.py        race-craft tables: pit_stops, stint_summary,
                      driver_summary, lead_changes, battles, time_lost,
                      fuel_corrected
-  plotting/          package: colors.py (class/manufacturer/team palettes),
-                     style.py (matplotlib setup + lap-time axis), charts.py
-                     (interactive Plotly figures + add_track_status /
-                     add_day_night overlays)
+  pace.py            driver_pace: ranking of drivers over several races
+  plotting/          colors.py (palettes), style.py (matplotlib), and the Plotly
+                     charts by family: race.py, pace.py, strategy.py,
+                     overlays.py, _common.py; charts.py re-exports them
   events.py          EventSchedule / Event (get_sessions, get_dates, get_race)
   results.py         SessionResults derivation from the laps
-  standings.py       compute_standings (points across rounds)
+  season.py          get_season / Season: load rounds, combine results
+  standings.py       compute_standings, PointsScheme, POINTS_PRESETS
+  _types.py          column schemas, empty columns, unclassified statuses
   track_status.py    flag timeline from the laps
   cache.py           two-stage cache: raw HTTP (requests-cache/SQLite) +
                      parsed DataFrames (Parquet), namespaced by PARSER_VERSION
@@ -46,9 +49,9 @@ ROADMAP.md           milestone planning; CHANGELOG.md follows Keep a Changelog
 
 ```bash
 pip install -e ".[dev,interactive,plot]"   # dev install (plotly + matplotlib extras)
-python -m pytest -q                        # full suite; network tests self-skip offline
+python -m pytest -q -n auto                # full suite, offline
 python -m ruff format . && python -m ruff check .   # ruff also lints notebooks (.ipynb)
-python -m mypy                             # targets 3.12 (see pyproject comment)
+python -m mypy src                         # targets 3.12 (see pyproject comment)
 ```
 
 ## Conventions
@@ -64,12 +67,22 @@ python -m mypy                             # targets 3.12 (see pyproject comment
 - Analysis tables (`strategy.py`) accept a `Session`, a `Laps` or a plain
   `DataFrame`, and return typed-but-empty DataFrames instead of raising when
   the input has nothing to say.
-- Chart tests guard optional deps with `pytest.importorskip("plotly")` (CI
-  installs only `.[dev]`).
+- Chart tests guard optional deps with `pytest.importorskip("plotly")`. CI
+  installs the extras, so they run there; a separate job uses the wheel alone.
+- Offline tests fail when they reach the network (`tests/conftest.py`).
+- **Best laps are official.** `IsPersonalBest` holds the source's marker, and is
+  missing on every lap when the source has none. `core._best_lap_times` is the
+  only place that decides which laps count. A car without a marked lap has no
+  best lap.
+- **One pit visit = one in-lap** (`PitInTime`, `PitTime`); `PitOutTime` is on the
+  next lap and `Stint` starts there. `PIT_TIME` on lap 1 is only an outing.
+- **Names are never guessed.** Resolve events through `discovery.find_event` and
+  sessions through `resolve_session_files`; pass the year.
+- Bump `PARSER_VERSION` in `cache.py` when parsed values change after a release.
 - New user-facing work: update `CHANGELOG.md` (under `## [Unreleased]`) and
   `ROADMAP.md` in the same PR.
 
-## Source 2 — public Al Kamel archives (verified 2026-11-12)
+## Source 2 — public Al Kamel archives (verified 2026-12-24)
 
 - WEC/ELMS use `*.alkamelcloud.com`. POST public settings at
   `https://5ucg0oksmg.execute-api.us-west-2.amazonaws.com/dev/v2/settings`,
@@ -84,19 +97,22 @@ python -m mypy                             # targets 3.12 (see pyproject comment
 - Season manifests contain recursive `folders[].children[]`; document leaves
   have `url`. Find the timestamped session folder by `^\d{12}_`, then take its
   three parents as season/event/series. Race CSVs may be under `NN_Hour N`;
-  select the numerically latest hour per kind, not the last traversal item.
+  select the numerically latest hour per kind, not the last traversal item. A
+  file without an hour is the complete race (ELMS 2013). A classification that
+  stops before the laps is intermediate and ignored.
   `ResultFile.download_url` preserves the resolved absolute URL and `url(host)`
   uses it. Existing CSV parsers and the legacy URL helper remain unchanged.
-- `Session.load()` without a source/season uses parsed laps from cache, then
-  auto-resolves the year and discovers files when the cache is empty.
+- `Session.load()` without a source/season reuses the parsed laps, classification
+  and weather, stored as one snapshot, else resolves the year and discovers the
+  files. A session that started less than 3 days ago is never stored parsed.
   `requests-cache` caches settings POSTs as well as GETs. Stale-on-error is
   disabled; HTTP errors, redirects and invalid JSON stop with
   `SessionNotAvailableError`. No guessed endpoint fallback.
 - WEC 2026 / Monza Race verified: 5,660 laps, 35 cars, 314 weather rows, final
-  Hour 6. ELMS config/index are public, but advertised 2024/2025 season URLs
-  returned HTML rather than JSON. IMSA's current host serves a legacy HTML
-  portal and has no settings entry at the common endpoint (404). Do not claim
-  working discovery for those seasons/IMSA or work around these failures.
+  Hour 6. ELMS, Asian Le Mans Series and Le Mans Cup manifests work too,
+  including ELMS 2024 and 2025, which returned HTML in November. IMSA's current
+  host serves a legacy HTML portal and has no settings entry at the common
+  endpoint (404): do not claim that IMSA discovery works, or work around it.
 - Details, curl reproduction and validation limits:
   [`docs/alkamel-public-manifests.md`](docs/alkamel-public-manifests.md).
   Network tests are opt-in: `ENDURANCEPY_NETWORK=1 python -m pytest -m network`.
