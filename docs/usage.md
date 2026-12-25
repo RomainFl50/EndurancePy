@@ -113,6 +113,41 @@ You can also parse a file directly, without a `Session`:
 laps = ep.read_analysis("path/to/23_Analysis_Race.CSV")
 ```
 
+### Dates and duration
+
+`LapStartDate` is the date and local time, without a time zone, at which each lap
+started. The session itself has a start and a duration, taken from its laps:
+
+```python
+session = ep.get_session(2024, "WEC", "Spa", "Race")
+session.load()
+session.start  # 2024-05-11 13:01:04.011, scheduled at 13:00
+session.observed_duration  # 7:56:26.580, for a race of 6 hours
+session.laps["LapStartDate"]
+```
+
+`observed_duration` is the time on the wall clock from the start to the last
+crossing of the line. It differs from the scheduled `Duration` of
+`event.get_sessions()`: this race was stopped for almost two hours. The session
+clock (`laps["Time"]`) stood still meanwhile, and was even set back a little at the
+restart, so `session.start + laps["Time"]` is not always a real time. Use
+`LapStartDate`.
+
+A local file does not contain its date, so `LapStartDate` and `start` are `NaT`
+unless you give the day on which the session started:
+
+```python
+session.load(source="23_Analysis_Race.CSV", date="2024-05-11")
+laps = ep.read_analysis("23_Analysis_Race.CSV", date="2024-05-11")
+```
+
+A start time to within 12 hours works too, for a session around midnight. A
+`datetime` or `Timestamp` at 00:00 is refused, because it can mean the day or
+midnight: pass its `.date()` for the day, or `"2024-06-15 00:00"` for midnight.
+
+Files up to 2015 give the time of day to the minute, so their dates can be off by up
+to a minute. A lap without a lap time, session time or time of day has no date.
+
 ## Classification & track status
 
 `Session.results` is the official classification. When none is published it is
@@ -150,6 +185,33 @@ Pace figures use laps that started and ended under green, without the opening la
 Pass `green_only=False` to `stint_summary` or `driver_summary` to include laps under
 safety car or full-course yellow, which can dominate the figures.
 
+### On-track intervals
+
+```python
+traffic = ep.track_intervals(session, cars="7")  # keep all traffic ahead of #7
+same_class = ep.track_intervals(session, in_class=True)
+pair = ep.track_intervals(session, pair=("7", "8"))  # ignore intervening cars
+pair[(pair["Line"] == "Finish") & (pair["LapDifference"] == 0)]
+```
+
+At S1, S2 and Finish, `CarAhead` is the previous car recorded at that line.
+`Interval` measures the time between crossings. `LapDifference` is the lap
+of `CarAhead` minus the following car's lap. If a car on lap 98 crosses just
+before one on lap 100, the difference is −2. Missing crossings are skipped.
+`PitCrossing` and `AheadPitCrossing` flag finish-line crossings in the pits.
+The pair includes both directions, so filter for zero lap difference to
+compare finishers on the same lap even when other cars crossed between them.
+The intervals use recorded crossings and exclude any time adjustments in
+the official classification.
+
+`Time` keeps the original session timestamp for joining back to the laps.
+The row order and `Interval` use a corrected clock, so an interval spanning
+a stoppage includes the pause. For each car, when `LapTime` exceeds the
+elapsed time between consecutive finishes by more than one second, the
+table adds the difference to that lap's crossings and all later ones.
+Lap 1 uses session time zero as its start. A missing lap or lap time at the
+stoppage can hide the shift and leave later comparisons unreliable.
+
 ### Cost of a pit stop
 
 `PitTime` is the time spent in the pits, not the time lost. `pit_stop_cost`
@@ -177,6 +239,61 @@ green.groupby("Class")["Cost"].median()
   pass the whole field. It is missing, not false, when the source has no flags. Flags
   are only sampled at the finish line, so the start of a neutralisation can still read
   as green.
+
+### Undercuts and overcuts
+
+```python
+exchanges = ep.undercuts(session, max_laps=3, max_gap="30s")
+swaps = exchanges[exchanges["Adjacent"] & exchanges["OrderChanged"]]
+```
+
+By default, same-class rivals must be on the same lap, less than 30 seconds
+apart before the first stop, and pit one to three laps apart. A stop can appear
+against many rivals, once per rival. `Adjacent` selects pairs with no other
+car of their class between them at the opening line at equal lap count.
+
+Same-lap stops, incomplete windows and windows with another stop by either
+car are excluded. At both the opening and closing lines, a pair is excluded
+if one car has already completed the next lap when the other crosses.
+When the earlier finisher's next crossing is missing, lapping cannot be
+confirmed there and the exchange is kept.
+
+If a car's `LapTime` exceeds the elapsed time between consecutive crossings
+by more than one second, that difference is added back to its clock from
+then on. Missing laps or lap times can hide a reset. Pairs are excluded
+when the two crossings used for either gap straddle a shared clock reset.
+
+`GapBefore` and `GapAfter` subtract `SecondCar`'s elapsed time from `FirstCar`'s
+on laps `FirstLap - 1` and `SecondLap + 1`. A positive gap means the first
+stopper trails. A change from +4 s to −2 s gives that car 6 s in `TimeGained`
+and reverses the order. `GainedBy` is missing for an unchanged gap.
+
+Traffic, stop length and neutralisations also affect the gap. `Neutralised`
+marks a neutralisation recorded at the line by any car during the exchange.
+It is false when only green or chequered flags were observed. Without flags
+in the window, or with unknown codes and no confirmed neutralisation, it is
+missing. Use the full session to include all observations and rivals.
+
+### Driver day/night pace and stint extremes
+
+For long races, two driver-level tables build on the same clean/green lap
+selection:
+
+```python
+ep.day_night_pace(session)  # day vs night lap counts, medians and delta
+ep.day_night_pace(session, night_start=21.0, night_end=5.5)  # custom night window
+ep.best_worst_stints(session)  # best and worst eligible stints (default min_laps=5)
+```
+
+`day_night_pace` uses `Hour` — the clock time at the finish line, so each lap
+belongs to the period in which it ends — with the same half-open
+`[night_start % 24, night_end % 24)` convention as `plotting.add_day_night`
+(wrapping across midnight). It leaves a period missing (`<NA>` / `NaT`) when a
+driver has no counted laps in it. `best_worst_stints` drops stints with fewer
+than `min_laps` counted laps (default `5`) and leaves `Worst*` missing when a
+driver has only one eligible stint. Neither table corrects for weather or
+traffic, so check `BestLaps` / `WorstLaps` (and `DayLaps` / `NightLaps`) when
+interpreting the figures.
 
 ## Seasons, charts and data limits
 

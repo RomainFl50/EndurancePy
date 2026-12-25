@@ -45,7 +45,8 @@ CACHE_ENV_VAR = "ENDURANCEPY_CACHE"
 
 #: Bumped whenever the parsed data changes (schema, or which file a session name
 #: resolves to), to invalidate stage-2 files. 2: ``FP2`` could hold ``FP1``.
-PARSER_VERSION = 2
+#: 3: ``LapStartDate`` was empty, and ``Hour`` wrong up to 2015.
+PARSER_VERSION = 3
 
 _HTTP_CACHE_NAME = "endurancepy_http_cache"
 #: SQLite's own temporary files, next to the database.

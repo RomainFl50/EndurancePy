@@ -12,15 +12,14 @@ derived here:
   equal lap count, overall and within the class)
 * ``Hour`` (time of day, from the CSV ``HOUR`` column, in decimal hours)
 * ``IsPersonalBest``, ``IsAccurate`` and ``DriverChange``
-
-``LapStartDate`` needs the session's calendar date and is left empty here; it is
-filled in a later step.
+* ``LapStartDate``, when the date of the session is known (see ``clock.py``)
 
 See ``docs/analyse_fastf1.md`` §14.4 for the verified CSV format.
 """
 
 from __future__ import annotations
 
+import datetime as dt
 import os
 from typing import TYPE_CHECKING
 
@@ -28,6 +27,12 @@ import numpy as np
 import pandas as pd
 
 from endurancepy._types import LAPS_COLUMNS, LAPS_COMPAT_COLUMNS, empty_column
+from endurancepy.alkamel.clock import (
+    SessionClock,
+    approximate_start,
+    date_laps,
+    parse_clock,
+)
 from endurancepy.alkamel.headers import _numeric, read_alkamel_csv
 from endurancepy.alkamel.timeparse import _durations
 from endurancepy.core import Laps
@@ -40,13 +45,28 @@ _SECTOR_SUM_TOLERANCE = pd.Timedelta(seconds=0.5)
 
 
 def read_analysis(
-    source: bytes | str | os.PathLike[str], *, session: Session | None = None
+    source: bytes | str | os.PathLike[str],
+    *,
+    session: Session | None = None,
+    date: str | dt.date | None = None,
 ) -> Laps:
-    """Read and parse an Analysis CSV file (bytes or path) into ``Laps``."""
-    return to_laps(read_alkamel_csv(source), session=session)
+    """Read and parse an Analysis CSV file (bytes or path) into ``Laps``.
+
+    The file does not say on which day the session took place. Give ``date`` to
+    fill ``LapStartDate``, which is otherwise ``NaT``: the day the session started
+    (``"2024-06-15"``), or its start time to within 12 hours. Strings are in ISO
+    format, and times are local to the circuit, without a time zone. A ``datetime``
+    or ``Timestamp`` at 00:00 is refused, because it can mean the day or midnight.
+    """
+    return to_laps(read_alkamel_csv(source), session=session, date=date)
 
 
-def to_laps(raw: pd.DataFrame, *, session: Session | None = None) -> Laps:
+def to_laps(
+    raw: pd.DataFrame,
+    *,
+    session: Session | None = None,
+    date: str | dt.date | None = None,
+) -> Laps:
     """Convert normalised Analysis rows to laps, sorted by car and lap.
 
     Exact repeats of a completed car-lap are counted once. Conflicting
@@ -56,7 +76,20 @@ def to_laps(raw: pd.DataFrame, *, session: Session | None = None) -> Laps:
     IsPersonalBest marks LAP_IMPROVEMENT 1, 2 or 3 (including the session
     best). A faster unmarked time remains in LapTime. It is missing on every lap
     when the file has no such column or leaves it blank.
+
+    ``date`` fills LapStartDate, as in :func:`read_analysis`.
     """
+    return parse_laps(raw, session=session, date=date)[0]
+
+
+def parse_laps(
+    raw: pd.DataFrame,
+    *,
+    session: Session | None = None,
+    date: str | dt.date | None = None,
+) -> tuple[Laps, SessionClock]:
+    """:func:`to_laps`, with the start and the real duration of the session."""
+    near = approximate_start(date)
     n = len(raw)
     index = pd.RangeIndex(n)
 
@@ -102,7 +135,8 @@ def to_laps(raw: pd.DataFrame, *, session: Session | None = None) -> Laps:
     df["Sector3Time"] = sector(3)
     df["Time"] = duration("ELAPSED")
     # Time of day (the CSV HOUR column) as decimal hours -> enables day/night.
-    df["Hour"] = (duration("HOUR").dt.total_seconds() / 3600.0) % 24
+    df["_Clock"], precision = parse_clock(text("HOUR"))
+    df["Hour"] = df["_Clock"].dt.total_seconds() / 3600.0
     df["SpeedST"] = number("TOP_SPEED").astype("float64")
     df["LapAvgSpeed"] = number("KPH").astype("float64")
     df["TrackStatus"] = text("FLAG_AT_FL")
@@ -137,9 +171,10 @@ def to_laps(raw: pd.DataFrame, *, session: Session | None = None) -> Laps:
     _derive_positions(df)
     _derive_gaps(df)
     _derive_accuracy(df, out_lap)
+    df["LapStartDate"], clock = date_laps(df, df["_Clock"], precision, near)
 
-    df = df.drop(columns=["_Pitted"])
-    return _finalize(df, session=session)
+    df = df.drop(columns=["_Pitted", "_Clock"])
+    return _finalize(df, session=session), clock
 
 
 def _derive_stints_and_pits(df: pd.DataFrame, *, has_crossings: bool) -> pd.Series:
