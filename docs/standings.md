@@ -81,8 +81,10 @@ use the base table.
   ```
 
   With Toyota first and Ferrari second and third, the default gives Ferrari 33
-  points to Toyota's 25, and `best_only=True` gives Toyota 25 to 18. Cars that
-  are not entered for the title must still be filtered out first.
+  points to Toyota's 25, and `best_only=True` gives Toyota 25 to 18. Each bonus
+  still counts once, whichever car earned it: art. 15.3.2 gives the pole point
+  whatever the result of the race. Cars that are not entered for the title must
+  still be filtered out first.
 - For custom rules try `ep.PointsScheme([10, 6, 4], fastest_lap_bonus=1,
   round_multipliers={"Final": 2}, drop=1)`. The fastest timed rows share
   the distinction and each earns the bonus. Multipliers affect finish points
