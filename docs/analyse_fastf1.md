@@ -407,7 +407,8 @@ exploitables) avec les mêmes grandeurs.
 Codes : `1` AllClear (vert), `2` Yellow, `4` SafetyCar, `5` Red, `6` VSC
 deployed, `7` VSC ending (+ message). → **Reproductible et même enrichi** :
 l'endurance a Green Flag, Full Course Yellow (FCY), Safety Car, **Code 60**,
-*slow zones*, Red Flag, Checkered.
+Red Flag, Checkered. Aucun code distinct n'est confirmé pour les *slow zones*
+locales dans `FLAG_AT_FL`.
 
 ### `session_status` (`fastf1.api.session_status_data`)
 
@@ -538,7 +539,7 @@ portée à partir des archives Al Kamel.
 | Catégories | Mono-classe | **Multi-classes** (WEC : Hypercar/LMP2/LMGT3 ; IMSA : GTP/LMP2/GTD Pro/GTD ; ELMS : LMP2/LMP3/LMGT3) | Ajouter `Class`, `PositionInClass`, `GapInClass`. |
 | Pilotes/voiture | 1 | **Plusieurs** | `Driver` = pilote *du relais* ; clé de tour = **(n° voiture, n° tour)**. |
 | Durée | ~90 min | **6 h / 8 h / 10 h / 24 h** | Classement **par heure** ; volumes énormes (cache crucial) ; gérer le *rollover* `24:` de `ELAPSED`. |
-| Neutralisations | SC / VSC | **SC, FCY, Code 60, slow zones** | Étendre les statuts de piste (`FLAG_AT_FL`). |
+| Neutralisations | SC / VSC | **SC, FCY, Code 60** | Regrouper `SF` et `SC` sous `SafetyCar` dans les statuts de piste. |
 | Performance | — | **Balance of Performance (BoP)** | Source séparée (bulletins PDF), **absente** des CSV de timing. |
 | Constructeur | Écurie | **Manufacturer** distinct de l'équipe | Ajouter `Manufacturer`. |
 
@@ -669,8 +670,8 @@ Valeurs de `FLAG_AT_FL` :
 |---|---|---|
 | `GF` | Green Flag (course normale) | vérifié — filtre standard pour le rythme « propre » |
 | `FCY` | Full Course Yellow (~80 km/h) | vérifié |
-| `SC` | Safety Car | vérifié |
-| `SF` | Slow zone / Slow Flag (zone localisée) | inféré (présent en données) |
+| `SC` | Safety Car | alias accepté |
+| `SF` | Safety Car | observé en WEC et ELMS, notamment aux 24 Heures du Mans 2024 |
 | `FF` | Finish / drapeau à damier | inféré (fin de session) |
 | `Code60`/`C60` | Code 60 (60 km/h, séries ACO) | inféré (réglementaire) |
 
@@ -728,7 +729,7 @@ des poursuites. Conséquences pour EndurancePy :
 | `Lap`/`DriverNumber` → pilote | Time Cards (`23_`) pour relier pilote ↔ tours | Time Cards CSV |
 | `Lap.get_telemetry()` | — (indisponible) | ❌ pas de source publique |
 | `weather_data` | `weather_data` | Weather CSV (`26_`) |
-| `track_status` | `track_status` (+ FCY/SC/Code 60/SF) | `FLAG_AT_FL` |
+| `track_status` | `track_status` (+ FCY, Safety Car via `SF` ou `SC`, Code 60) | `FLAG_AT_FL` |
 | `Cache` | `Cache` | local |
 | `plotting` | `plotting` (couleurs par classe/écurie/constructeur) | table interne |
 | `ergast` | `standings` (recalcul) | recalcul à partir des résultats |

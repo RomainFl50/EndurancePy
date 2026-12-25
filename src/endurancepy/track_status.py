@@ -3,8 +3,8 @@
 The Analysis CSV records the flag in force as each car crossed the finish line
 (``FLAG_AT_FL``). Collapsing those crossings into a chronological sequence of
 flag *changes* yields a session-wide track-status timeline, similar to FastF1's
-``Session.track_status`` but with endurance-specific states (FCY, Code 60, slow
-zones) in addition to green/SC/red.
+``Session.track_status`` but with endurance-specific states (FCY and Code 60)
+in addition to green/SC/red.
 """
 
 from __future__ import annotations
@@ -19,7 +19,7 @@ FLAG_STATUS: dict[str, str] = {
     "GF": "GreenFlag",
     "FCY": "FullCourseYellow",
     "SC": "SafetyCar",
-    "SF": "SlowZone",
+    "SF": "SafetyCar",  # Al Kamel's safety-car flag in WEC and ELMS
     "FF": "Chequered",
     "CODE60": "Code60",
     "C60": "Code60",

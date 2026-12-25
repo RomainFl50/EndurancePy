@@ -696,8 +696,9 @@ class Session:
     def track_status(self) -> pd.DataFrame:
         """Track/flag status timeline (green / FCY / SC / code 60 / red).
 
-        Derived from the laps' finish-line flags when not provided directly.
-        Available once lap data is loaded.
+        Each row marks the first observed crossing under a new status.
+        Both ``SF`` and ``SC`` give ``SafetyCar`` in ``Status``. ``Message`` keeps
+        the finish-line flag from that crossing. Available once laps are loaded.
         """
         if self._track_status is None:
             if self._laps is None:

@@ -44,6 +44,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - On Linux, a script that ended just after loading a session from the cache could
   abort with `terminate called without an active exception` (exit code -6). It was
   seen with Python 3.10 and pandas 2.3. The loaded data was not affected.
+- **Breaking label change** — Al Kamel `SF` now yields `SafetyCar` instead of
+  `SlowZone` in `Session.track_status["Status"]` and `status_for_flag()`.
+  Update filters on the derived status to use `SafetyCar`. The raw lap flags
+  and timeline `Message` keep their original codes. Charts show consecutive
+  `SF` and `SC` laps as one orange safety-car band.
 
 ## [0.5.0] - 2026-12-25
 

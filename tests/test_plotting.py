@@ -8,6 +8,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+import pandas as pd
 import pytest
 
 from endurancepy import plotting
@@ -225,3 +226,10 @@ def test_add_track_status_shades_field_neutralisations() -> None:
     laps.loc[laps["LapNumber"] == 2, "TrackStatus"] = "FCY"
     shaded = plotting.add_track_status(plotting.plot_gap(laps), laps)
     assert [(s.x0, s.x1) for s in shaded.layout.shapes] == [(1.5, 3.5)]
+
+
+def test_safety_car_flags_count_together_without_times() -> None:
+    go = pytest.importorskip("plotly.graph_objects")
+    laps = pd.DataFrame({"LapNumber": [1, 1, 1], "TrackStatus": ["GF", "SF", "SC"]})
+    layout = plotting.add_track_status(go.Figure(), laps).layout
+    assert [a.text for a in layout.annotations] == ["Safety car"]

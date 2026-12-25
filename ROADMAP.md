@@ -32,6 +32,7 @@ What the source does not give shapes the plan below:
 |---|---|
 | Grid, points and penalty details in the classification CSV | Points are computed and `GridPosition` stays empty. Penalties already applied show in the final positions, without their reason |
 | Flags in older files (sampled races before 2021 for ELMS and Le Mans Cup, 2022 for WEC) | Neutralised laps and stops cannot be identified there, and the tables must say so |
+| Local slow zones | No separate finish-line flag has been confirmed for these. `SF` identifies a safety car in the WEC and ELMS races checked. |
 | Tyre changes and compounds | No tyre-life model, only the pace trend within a stint |
 | FIA driver categories in the lap files | Present in many practice and qualifying classifications, but not read yet. The caller supplies them until 0.7.0 |
 | A public IMSA manifest | No automatic discovery: IMSA files must be given explicitly |
