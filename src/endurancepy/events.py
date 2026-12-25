@@ -16,7 +16,6 @@ from enum import Enum
 from typing import Any
 
 import pandas as pd
-from rapidfuzz import fuzz
 
 from endurancepy.core import Session, _Metadata
 from endurancepy.exceptions import SeriesNotSupportedError, SessionNotAvailableError
@@ -84,18 +83,17 @@ _SERIES_KEYWORDS: dict[Series, str] = {
 }
 
 #: Column dtypes of an :class:`EventSchedule`.
-#
-#: The calendar is built from the season page's event *menu* (event names only);
-#: an event's date and session list live on the event's own page and would each
-#: require an extra fetch per event. They are therefore fetched lazily, on
-#: demand, via :meth:`Event.get_dates` / :meth:`Event.get_sessions` rather than
-#: eagerly here.
+#:
+#: ``EventDate`` is the start day of the event's last session (the race). It also
+#: tells apart two visits to a circuit in one season. The full span and the
+#: sessions come from :meth:`Event.get_dates` and :meth:`Event.get_sessions`.
 _SCHEDULE_DTYPES: dict[str, str] = {
     "RoundNumber": "Int64",
     "EventName": "string",
     "EventFolder": "string",
     "Series": "string",
     "Season": "string",
+    "EventDate": "datetime64[ns]",
 }
 
 #: Column dtypes of the per-event session table (:meth:`Event.get_sessions`).
@@ -104,19 +102,6 @@ _SESSION_DTYPES: dict[str, str] = {
     "StartTime": "datetime64[ns]",  # includes the time of day
     "Duration": "timedelta64[ns]",  # known for races; NaT otherwise
 }
-
-
-def _match_name(query: str, candidates: list[str]) -> str:
-    """Best name match: substring containment (shortest), else partial_ratio."""
-    if not str(query).strip():
-        raise SessionNotAvailableError("Event name must not be blank.")
-    if not candidates:
-        raise SessionNotAvailableError(f"No events to match {query!r} against.")
-    needle = str(query).strip().lower()
-    contains = [c for c in candidates if needle in c.lower()]
-    if contains:
-        return min(contains, key=len)
-    return max(candidates, key=lambda c: fuzz.partial_ratio(needle, c.lower()))
 
 
 class EventSchedule(_Metadata, pd.DataFrame):
@@ -153,9 +138,34 @@ class EventSchedule(_Metadata, pd.DataFrame):
         return match.iloc[0]
 
     def get_event_by_name(self, name: str) -> Event:
-        """Return the :class:`Event` whose name best matches ``name``."""
-        chosen = _match_name(name, [str(n) for n in self["EventName"]])
-        return self[self["EventName"] == chosen].iloc[0]
+        """Return the :class:`Event` that ``name`` designates.
+
+        Accepts the usual names of a circuit (``"COTA"``), its event folder or a
+        round number. Two visits to one circuit are told apart by the schedule's
+        ``year``. An unknown or ambiguous name raises
+        :class:`~endurancepy.exceptions.SessionNotAvailableError` with the choices.
+        """
+        from endurancepy.alkamel import discovery
+
+        dates = self.get("EventDate", pd.Series(pd.NaT, index=self.index))
+        events = [
+            discovery.EventInfo(
+                round=None if pd.isna(number) else int(number),
+                name=str(event),
+                date=None if pd.isna(date) else date,
+                sessions=(),
+                event_folder=str(folder),
+            )
+            for number, event, folder, date in zip(
+                self["RoundNumber"],
+                self["EventName"],
+                self["EventFolder"],
+                dates,
+                strict=True,
+            )
+        ]
+        chosen = discovery.find_event(events, name, year=self.year)
+        return self.iloc[events.index(chosen)]
 
 
 class Event(_Metadata, pd.Series):
@@ -249,7 +259,8 @@ def get_session(
     series:
         The championship, e.g. ``"WEC"`` or :attr:`Series.WEC`.
     event:
-        Event name (fuzzy-matched at load time) or round number.
+        Event name (resolved at load time, see
+        :meth:`EventSchedule.get_event_by_name`) or round number.
     session:
         Session name/abbreviation (e.g. ``"Race"``, ``"FP1"``, ``"Q"``).
 
@@ -292,6 +303,7 @@ def get_event_schedule(
             "EventFolder": event.event_folder,
             "Series": resolved.name,
             "Season": season,
+            "EventDate": event.date and event.date.date(),
         }
         for event in events
     ]
@@ -303,7 +315,7 @@ def get_event_schedule(
 def get_event(
     year: int, series: str | Series, event: str | int, *, season: str | None = None
 ) -> Event:
-    """Build the :class:`Event` best matching ``event`` in the season."""
+    """Build the :class:`Event` designated by ``event`` (name or round number)."""
     schedule = get_event_schedule(year, series, season=season)
     if isinstance(event, int):
         return schedule.get_event_by_round(event)
@@ -322,14 +334,19 @@ def list_seasons(series: str | Series) -> list[str]:
     return discovery.fetch_seasons(resolved.host)
 
 
+def _season_year(season_id: str) -> int | None:
+    """The year a season id starts in (2018 for ``08_2018-2019``)."""
+    match = _SEASON_YEAR_RE.match(season_id)
+    return int(match.group(1)) if match else None
+
+
 def _resolve_season(series: Series, year: int) -> str:
     """Resolve a season id from a year by matching the season's starting year."""
     from endurancepy.alkamel import discovery
 
     seasons = discovery.fetch_seasons(series.host)
     for season_id in seasons:
-        match = _SEASON_YEAR_RE.match(season_id)
-        if match and int(match.group(1)) == year:
+        if _season_year(season_id) == year:
             return season_id
     raise SessionNotAvailableError(
         f"No {series.name} season starts in {year}. Available: {seasons}"

@@ -1,0 +1,187 @@
+"""A repeated ``Session.load()`` must give the same session as the first one."""
+
+from __future__ import annotations
+
+import datetime as dt
+from pathlib import Path
+from typing import Any
+
+import pandas as pd
+import pytest
+
+import endurancepy as ep
+from endurancepy.core import Session
+from endurancepy.exceptions import DataNotLoadedError, SessionNotAvailableError
+
+_DATA = Path(__file__).parent / "fixtures"
+_FILES = {
+    "23_Analysis_Race.CSV": _DATA / "analysis_sample.csv",
+    "26_Weather_Race.CSV": _DATA / "weather_sample.csv",
+    "05_Classification_Race.CSV": _DATA / "classification_race_sample.csv",
+}
+_TABLES = ("laps", "results", "weather_data")
+
+
+class Portal:
+    """A synthetic archive that counts downloads and can go offline."""
+
+    def __init__(self, mock_manifests: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+        self._install = mock_manifests
+        self._monkeypatch = monkeypatch
+        self.calls: list[str] = []
+        monkeypatch.setattr("endurancepy.alkamel.client.download", self._download)
+
+    def _download(self, url: str) -> bytes:
+        self.calls.append(url)
+        return _FILES[url.rsplit("/", 1)[1]].read_bytes()
+
+    def publish(
+        self,
+        *files: str,
+        start: str = "202406151500",
+        seasons: tuple[str, ...] = ("13_2024",),
+    ) -> None:
+        folder = f"04_LE MANS/267_FIA WEC/{start}_Race"
+        self._install(
+            [f"Results/{s}/{folder}/{f}" for s in seasons for f in files or _FILES],
+            seasons=seasons,
+        )
+
+    def close(self) -> None:
+        def unavailable(*args: object, **kwargs: object) -> None:
+            raise SessionNotAvailableError("Public archive unavailable")
+
+        self._monkeypatch.setattr(
+            "endurancepy.alkamel.client.download_json", unavailable
+        )
+
+
+@pytest.fixture
+def portal(
+    mock_manifests: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> Portal:
+    ep.Cache.enable_cache(tmp_path)
+    archive = Portal(mock_manifests, monkeypatch)
+    archive.publish()
+    return archive
+
+
+def _session(year: int = 2024) -> Session:
+    return ep.get_session(year, "WEC", "Le Mans", "Race")
+
+
+def test_second_load_restores_every_table_without_network(portal: Portal) -> None:
+    first = _session()
+    first.load()
+    portal.close()
+    again = _session()
+    again.load()
+    assert len(portal.calls) == 3
+    for name in _TABLES:
+        table = getattr(again, name)
+        assert type(table) is type(getattr(first, name))
+        pd.testing.assert_frame_equal(
+            pd.DataFrame(table), pd.DataFrame(getattr(first, name))
+        )
+    assert again.results.session is again
+    assert again.results["Status"].notna().all()  # official, not estimated
+
+
+@pytest.mark.parametrize("same_object", [True, False])
+def test_weather_left_out_at_first_is_fetched_later(
+    portal: Portal, same_object: bool
+) -> None:
+    first = _session()
+    first.load(weather=False)
+    with pytest.raises(DataNotLoadedError):
+        _ = first.weather_data
+    second = first if same_object else _session()
+    second.load()
+    assert len(second.weather_data) == 3
+    portal.close()
+    third = _session()
+    third.load()
+    assert len(third.weather_data) == 3
+
+
+def test_missing_weather_file_is_not_searched_again(portal: Portal) -> None:
+    portal.publish("23_Analysis_Race.CSV")
+    _session().load()
+    portal.close()
+    again = _session()
+    again.load()
+    assert len(again.laps) == 11 and len(portal.calls) == 1
+    with pytest.raises(DataNotLoadedError):
+        _ = again.weather_data
+
+
+def test_cached_laps_survive_an_unavailable_archive(
+    portal: Portal, caplog: pytest.LogCaptureFixture
+) -> None:
+    _session().load(weather=False)
+    portal.close()
+    again = _session()
+    again.load()
+    assert len(again.laps) == 11
+    assert "weather" in caplog.text
+
+
+@pytest.mark.parametrize("weather", [True, False])
+def test_explicit_files_replace_the_whole_snapshot(
+    portal: Portal, weather: bool
+) -> None:
+    _session().load()
+    _session().load(source=_FILES["23_Analysis_Race.CSV"], weather=weather)
+    again = _session()
+    again.load()
+    assert again.results["Status"].isna().all()
+    with pytest.raises(DataNotLoadedError):
+        _ = again.weather_data
+
+
+def test_interrupted_snapshot_is_not_reused(
+    portal: Portal, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _session().load()
+    save = ep.Cache.save_dataframe
+    with monkeypatch.context() as patch:
+        patch.setattr(
+            ep.Cache,
+            "save_dataframe",
+            lambda key, df: save(key, df) if key.endswith("laps") else None,
+        )
+        _session().load(season="13_2024")
+    before = len(portal.calls)
+    _session().load()
+    assert len(portal.calls) == before + 3
+
+
+@pytest.mark.parametrize(("age", "stored"), [(1, False), (2, False), (4, True)])
+def test_recent_session_is_not_frozen(portal: Portal, age: int, stored: bool) -> None:
+    start = dt.datetime.now() - dt.timedelta(days=age)
+    portal.publish(start=f"{start:%Y%m%d%H%M}")
+    _session().load()
+    _session().load()
+    assert len(portal.calls) == (3 if stored else 6)
+
+
+def test_another_season_does_not_answer_for_the_year(portal: Portal) -> None:
+    # 2019 belongs to two seasons; a plain load() means the one starting in 2019.
+    portal.publish(start="201906151500", seasons=("08_2018-2019", "09_2019-2020"))
+    _session(2019).load(season="08_2018-2019")
+    _session(2019).load()
+    assert "08_2018-2019" in portal.calls[0]
+    assert "09_2019-2020" in portal.calls[-1]
+
+
+def test_classification_only_load_finds_the_archive(portal: Portal) -> None:
+    session = _session()
+    session.load(laps=False, weather=False)
+    assert len(portal.calls) == 1
+    assert session.results["Status"].notna().all()
+    with pytest.raises(DataNotLoadedError):
+        _ = session.laps
+    session.load(laps=False, weather=False)
+    assert len(portal.calls) == 1
+    session.load()
+    assert len(session.laps) == 11

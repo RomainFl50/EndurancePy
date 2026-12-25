@@ -6,6 +6,7 @@ official classification is supplied, results are estimated from lap crossings.
 
 from __future__ import annotations
 
+import datetime as dt
 import math
 import os
 import re
@@ -25,6 +26,11 @@ from endurancepy.logger import LOGGER
 if TYPE_CHECKING:
     from endurancepy.alkamel.discovery import ResultFile
     from endurancepy.events import Series
+
+#: A younger session may still be running or be corrected, so its parsed tables
+#: are not kept. Covers a 24-hour race, any time zone (the archive gives local
+#: times) and the 12 hours during which a downloaded file is reused.
+_SETTLED_AFTER = dt.timedelta(days=3)
 
 __all__ = ["CarResult", "Lap", "Laps", "Session", "SessionResults"]
 
@@ -302,6 +308,8 @@ class Session:
         self._results: SessionResults | None = None
         self._weather_data: pd.DataFrame | None = None
         self._track_status: pd.DataFrame | None = None
+        # Whether weather was looked for, as opposed to left out by weather=False.
+        self._weather_checked = False
 
     def __repr__(self) -> str:
         return f"<Session {self.year} {self.series} {self.event!r} - {self.name}>"
@@ -322,8 +330,14 @@ class Session:
         Explicit files take precedence over a default event season. An
         explicit season selects discovery and overrides file sources. Loading
         new laps replaces derived data and, if requested, weather. A failed
-        parse leaves the previous session intact. With no arguments a loaded
-        session can reuse its in-memory data. The disk cache stores laps only.
+        parse leaves the previous session intact.
+
+        With no arguments a loaded session reuses its in-memory data, and a new
+        one reuses the laps, classification and weather parsed earlier. Only a
+        session that started more than 3 days ago is kept that way: a race in
+        progress is read again from the archive, through downloads that are
+        reused for 12 hours. To get the very latest files, load inside
+        ``with endurancepy.Cache.disabled():``.
 
         Parameters
         ----------
@@ -336,8 +350,8 @@ class Session:
             Accepted for FastF1 API compatibility; not loaded yet.
         source:
             Analysis CSV to read laps from: raw ``bytes``, a filesystem path, or
-            an ``http(s)`` URL. When omitted, the parsed laps are loaded from the
-            cache if present, otherwise the season is resolved from ``year``
+            an ``http(s)`` URL. When omitted, the parsed tables are loaded from
+            the cache if present, otherwise the season is resolved from ``year``
             and the public manifests are used.
         weather_source:
             Optional Weather CSV (``bytes`` / path / URL) for ``weather_data``.
@@ -347,7 +361,7 @@ class Session:
         season:
             Al Kamel season id (e.g. ``"08_2018-2019"``). When given, the event's
             files are discovered from the portal and downloaded automatically
-            (the event/session are fuzzy-matched against this session's names).
+            (the event/session are matched against this session's names).
 
         Raises
         ------
@@ -362,30 +376,43 @@ class Session:
             self._load_via_discovery(season, laps=laps, weather=weather)
             return
 
-        loaded = self._laps
-        if laps and source is None and loaded is None:
-            cached = Cache.load_dataframe(self._cache_key())
-            if cached is None:
-                if explicit:
-                    raise SessionNotAvailableError(
-                        "No laps in cache. Pass source or set laps=False to "
-                        "load only weather or classification."
-                    )
-                from endurancepy.events import _resolve_season
+        if not explicit:
+            self._load_default(laps=laps, weather=weather)
+            return
 
-                self._load_via_discovery(
-                    _resolve_season(self.series, self.year), laps=True, weather=weather
-                )
-                return
-            loaded = Laps(cached.copy(), session=self)
+        if laps and source is None and self._laps is None and not self._restore():
+            raise SessionNotAvailableError(
+                "No laps in cache. Pass source or set laps=False to "
+                "load only weather or classification."
+            )
         self._load_sources(
             source=source if laps else None,
             results_source=results_source,
             weather_source=weather_source if weather else None,
-            loaded=loaded,
+            loaded=self._laps,
             replace_laps=laps and source is not None,
             replace_weather=weather and laps and source is not None,
+            # Given files stand for the whole session: there is nothing to search.
+            weather_checked=self._weather_checked or source is not None,
         )
+
+    def _load_default(self, *, laps: bool, weather: bool) -> None:
+        """Load from memory, else the parsed cache, else the public archive."""
+        if laps and self._laps is None:
+            self._restore()
+        loaded = self._laps is not None or (not laps and self._results is not None)
+        if loaded and (self._weather_checked or not weather):
+            return
+
+        from endurancepy.events import _resolve_season
+
+        try:
+            season = _resolve_season(self.series, self.year)
+            self._load_via_discovery(season, laps=laps, weather=weather)
+        except SessionNotAvailableError as exc:
+            if not loaded:
+                raise
+            LOGGER.warning("Using the loaded session without weather: %s", exc)
 
     def _load_via_discovery(self, season: str, *, laps: bool, weather: bool) -> None:
         from endurancepy.alkamel import discovery
@@ -408,7 +435,7 @@ class Session:
                 raise SessionNotAvailableError(f"No event with round {self.event}.")
             event = match
         else:
-            event = discovery.find_event(events, self.event)
+            event = discovery.find_event(events, self.event, year=self.year)
         LOGGER.info("Matched event '%s' -> %s", self.event, event.event_folder)
         records = discovery.fetch_index(host, season, event=event.event_folder)
         if self.name.strip().casefold() == "race":
@@ -446,6 +473,22 @@ class Session:
             loaded=None if laps else self._laps,
             replace_laps=laps,
             replace_weather=weather,
+            weather_checked=weather,
+            keep=all(self._is_settled(file) for file in files.values()),
+        )
+
+    def _is_settled(self, file: ResultFile) -> bool:
+        """Whether a file may answer for this session in later runs.
+
+        It must be old enough to be final, and come from the season that a plain
+        ``load()`` resolves: 2019 belongs to two WEC seasons.
+        """
+        from endurancepy.alkamel.discovery import session_datetime
+        from endurancepy.events import _season_year
+
+        start = session_datetime(file.session)
+        return _season_year(file.season) == self.year and (
+            start is None or dt.datetime.now() - start > _SETTLED_AFTER
         )
 
     def _load_sources(
@@ -457,6 +500,8 @@ class Session:
         loaded: Laps | None,
         replace_laps: bool,
         replace_weather: bool,
+        weather_checked: bool,
+        keep: bool = True,
     ) -> None:
         """Parse all requested files before publishing or caching a new snapshot."""
         from endurancepy.alkamel.analysis import read_analysis
@@ -475,21 +520,63 @@ class Session:
         if weather_source is not None:
             weather = read_weather(self._read_source(weather_source))
 
-        if source is not None:
-            Cache.save_dataframe(self._cache_key(), pd.DataFrame(loaded).copy())
         if loaded is not self._laps:
             self._track_status = None
         self._laps = loaded
         self._results = results
         self._weather_data = weather
+        self._weather_checked = weather is not None or weather_checked
+        if source is not None and keep:
+            self._store()
 
-    def _cache_key(self) -> str:
+    def _store(self) -> None:
+        """Cache the parsed tables as one snapshot.
+
+        The description is emptied first and written last, so tables of two
+        different loads, or of an interrupted one, are never combined.
+        """
+        info = self._cache_key("session")
+        Cache.save_metadata(info, {})
+        tables = {
+            "laps": self._laps,
+            "results": self._results,
+            "weather": self._weather_data,
+        }
+        present = [name for name, table in tables.items() if table is not None]
+        for name in present:
+            frame = pd.DataFrame(tables[name]).copy()
+            if Cache.save_dataframe(self._cache_key(name), frame) is None:
+                return
+        Cache.save_metadata(
+            info, {"tables": present, "weather_checked": self._weather_checked}
+        )
+
+    def _restore(self) -> bool:
+        """Read the snapshot written by :meth:`_store`, if it is complete."""
+        info = Cache.load_metadata(self._cache_key("session")) or {}
+        tables: dict[str, pd.DataFrame] = {}
+        for name in info.get("tables", ()):
+            table = Cache.load_dataframe(self._cache_key(name))
+            if table is None:
+                return False
+            tables[name] = table.copy()
+        if "laps" not in tables:
+            return False
+        self._laps = Laps(tables["laps"], session=self)
+        if "results" in tables:
+            self._results = SessionResults(tables["results"], session=self)
+        if "weather" in tables:
+            self._weather_data = tables["weather"]
+        self._weather_checked = bool(info.get("weather_checked"))
+        self._track_status = None
+        return True
+
+    def _cache_key(self, table: str = "laps") -> str:
         def safe(value: object) -> str:
             return quote(str(value).strip(), safe="").replace(".", "%2E")
 
-        return (
-            f"{self.series.name}/{self.year}/{safe(self.event)}/{safe(self.name)}/laps"
-        )
+        names = f"{safe(self.event)}/{safe(self.name)}/{table}"
+        return f"{self.series.name}/{self.year}/{names}"
 
     @staticmethod
     def _read_source(source: bytes | str | os.PathLike[str]) -> bytes:

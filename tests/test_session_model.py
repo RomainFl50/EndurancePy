@@ -65,10 +65,13 @@ def test_cached_frame_cannot_share_mutable_data(
     session: Session,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    cache = {}
-    monkeypatch.setattr(
-        ep.Cache, "save_dataframe", lambda key, df: cache.update({key: df})
-    )
+    cache: dict[str, pd.DataFrame] = {}
+
+    def save(key: str, df: pd.DataFrame) -> Path:
+        cache[key] = df
+        return Path(key)
+
+    monkeypatch.setattr(ep.Cache, "save_dataframe", save)
     monkeypatch.setattr(ep.Cache, "load_dataframe", cache.get)
     session.load(source=LAPS)
     session.laps.loc[0, "LapNumber"] = 777

@@ -58,11 +58,11 @@ def test_event_schedule_via_discovery() -> None:
     schedule = ep.get_event_schedule(2019, "WEC", season=_SEASON)
     # a full WEC superseason has many events, not just the last one
     assert len(schedule) > 5
-    assert schedule.get_event_by_name("Spa")["EventName"]
-    # This superseason has two Le Mans races. The name alone selects 2018.
-    le_mans = schedule.get_event_by_round(8)
+    # This superseason visits Spa and Le Mans twice. The year selects the race.
+    assert schedule.get_event_by_name("Spa")["RoundNumber"] == 7
+    le_mans = schedule.get_event_by_name("Le Mans")
     assert "LE MANS" in le_mans["EventName"].upper()
-    assert le_mans["EventName"]
+    assert le_mans["RoundNumber"] == 8
     # the event's sessions and dates are fetched on demand from its own page
     sessions = le_mans.get_sessions()
     assert len(sessions) > 1
@@ -72,6 +72,25 @@ def test_event_schedule_via_discovery() -> None:
     assert dates is not None
     start, end = dates  # the weekend's date span (dates only)
     assert start.year == 2019 and end >= start
+
+
+@pytest.mark.network
+@pytest.mark.parametrize("year", [2018, 2019])
+def test_repeated_le_mans_loads_the_requested_year(year: int) -> None:
+    event = ep.get_event(year, "WEC", "Le Mans", season=_SEASON)
+    by_event = event.get_race()
+    by_event.load(laps=False, weather=False)
+    by_name = ep.get_session(year, "WEC", "Le Mans", "Race")
+    by_name.load(laps=False, weather=False, season=_SEASON)
+    assert event["EventDate"].year == year
+    assert by_event.results.iloc[0]["CarNumber"] == "8"
+    assert by_name.results["Laps"].tolist() == by_event.results["Laps"].tolist()
+    assert by_name.results.iloc[0]["Laps"] == {2018: 388, 2019: 385}[year]
+
+
+@pytest.mark.network
+def test_usual_event_names() -> None:
+    assert "AMERICAS" in ep.get_event(2025, "WEC", "COTA")["EventName"]
 
 
 @pytest.mark.network
