@@ -181,6 +181,20 @@ def test_top_uses_the_final_standings(rounds: list[pd.DataFrame]) -> None:
     assert sorted(t.y[-1] for t in fig.data) == [1, 1, 2, 2]
 
 
+def test_legend_click_toggles_a_class_or_a_single_entrant(
+    rounds: list[pd.DataFrame],
+) -> None:
+    fig = plot_standings_evolution(rounds, per_class=True)
+    assert {t.legendgroup for t in fig.data} == {"HYPERCAR", "LMGT3"}
+    assert fig.layout.legend.title.text == "Class"
+
+    # Entrants are not grouped with one class: hiding it would empty the chart.
+    hypercar = [race[race["Class"] == "HYPERCAR"] for race in rounds]
+    fig = plot_standings_evolution(hypercar, per_class=True)
+    assert {t.legendgroup for t in fig.data} == {None}
+    assert fig.layout.legend.title.text == "HYPERCAR"
+
+
 def test_colours_and_class_legend(rounds: list[pd.DataFrame]) -> None:
     for per_class in (False, True):
         fig = plot_standings_evolution(rounds, per_class=per_class)

@@ -137,7 +137,8 @@ summary = ep.manufacturer_pace(season, classes="HYPERCAR", by_round=False)
 À lire avec prudence :
 
 - La colonne « Qualification » vient du notebook : c'est le meilleur temps de la marque,
-  face à celui de la pôle. « Course » est `MeanGapPct`, la médiane de toutes ses voitures.
+  face à celui de la pôle. « Course » est `MeanGapPct` : à chaque manche, l'écart de la
+  médiane de ses voitures à la meilleure marque, puis la moyenne de ces écarts.
 - Une voiture sans place ne compte pas. À Spa, la référence est donc la n° 5 (2:03.107), et
   non la n° 50 (2:02.600), dont le temps a été retiré.
 - La pôle se joue en Hyperpole : à Spa, la n° 51, éliminée en qualification, y avait fait
@@ -210,10 +211,8 @@ avant de compter :
   Cadillac sont dans des rouges voisins ; Alpine, BMW et Peugeot dans des bleus voisins.
   Tirets et symboles suffisent-ils ?
 - **Le survol** : points, points de la manche, rang et victoires.
-- **La légende** : elle agit sur la **classe entière**. Ici, un clic sur une marque cache les
-  neuf lignes, un second les remontre, et un double clic ne change rien puisqu'il n'y a
-  qu'une classe. On ne peut donc pas isoler une marque ainsi ; `top=` réduit le nombre de
-  lignes. Est-ce gênant ?
+- **La légende** : ici, avec une seule classe, un clic cache la marque choisie et un double
+  clic l'isole. Avec plusieurs classes, le clic agit sur la classe entière.
 - **Le récit** : la forme des n° 6 et 8 et les gains de la n° 7 collent-ils au souvenir de
   la saison ?
 - **Le rythme** : les écarts entre marques sont plausibles, sans y lire la Balance of
