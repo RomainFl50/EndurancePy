@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 import pandas as pd
 
+from endurancepy._clock import CLOCK_TOLERANCE, cumulative_offset
 from endurancepy.strategy import _empty, _is_clean, _laps_frame, _typed_laps
 from endurancepy.track_status import status_for_flag
 
@@ -39,10 +40,6 @@ _PIT_COST_DTYPES: dict[str, str] = {
 
 #: Fewest clean green laps whose median is called representative.
 _MIN_REFERENCE_LAPS = 3
-
-#: Largest gap between a lap time and the session clock over the same lap. Some
-#: files hold the clock during a stoppage while the lap time runs on.
-_CLOCK_TOLERANCE = pd.Timedelta(seconds=1)
 
 #: Statuses (see ``track_status``) by whether they slow the field down. Any other
 #: code is unknown, and is not taken for a green one.
@@ -210,13 +207,12 @@ def _corrected_clock(laps: pd.DataFrame) -> dict[str, pd.Series]:
     clock = clock.fillna((clock - driven).groupby(chain).ffill() + driven)
 
     gap = laps["LapTime"] - (clock - clock.groupby(car).shift()).where(follows)
-    lost = gap.where(gap > _CLOCK_TOLERANCE, zero).groupby(car).cumsum()
-    end = clock + lost.fillna(zero)
+    end = clock + cumulative_offset(car, gap).fillna(zero)
     start = end.groupby(car).shift().where(follows)
     return {
         "_Start": start.fillna(end - laps["LapTime"]),
         "_End": end,
-        "_Stopped": gap.abs() > _CLOCK_TOLERANCE,
+        "_Stopped": gap.abs() > CLOCK_TOLERANCE,
     }
 
 

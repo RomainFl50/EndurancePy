@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 
 import pandas as pd
 
+from endurancepy._clock import crossing_offsets
 from endurancepy.strategy import _car_key, _duration, _empty, _typed_laps
 from endurancepy.track_status import FLAG_STATUS
 
@@ -48,16 +49,6 @@ def _neutralised(flags: pd.Series) -> bool | None:
     if codes and codes <= _CLEAR:
         return False
     return None
-
-
-def _clock_offsets(laps: pd.DataFrame) -> pd.Series:
-    """Accumulate time omitted by the session clock on consecutive laps."""
-    car = laps["CarNumber"]
-    previous = laps.groupby(car)[["LapNumber", "Time"]].shift()
-    consecutive = (laps["LapNumber"] - previous["LapNumber"]).eq(1)
-    lost = laps["LapTime"] - (laps["Time"] - previous["Time"])
-    lost = lost.where(consecutive & (lost > pd.Timedelta("1s")), pd.Timedelta(0))
-    return lost.groupby(car).cumsum()
 
 
 def _gap_limit(value: str | float | pd.Timedelta) -> pd.Timedelta:
@@ -169,7 +160,7 @@ def undercuts(
     if not valid.any():
         return _empty(_DTYPES)
     # Even crossings without a usable lap number can record a flag.
-    laps["_Offset"] = _clock_offsets(laps[valid]).reindex(
+    laps["_Offset"] = crossing_offsets(laps[valid], include_opening=False).reindex(
         laps.index, fill_value=pd.Timedelta(0)
     )
     laps["Time"] += laps["_Offset"]
