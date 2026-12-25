@@ -31,6 +31,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   after every round, so dropped scores and ties are right at each point and the
   last one equals `compute_standings`.
 
+### Changed
+
+- **Parsed sessions in the cache are rebuilt once**, on first use of each session
+  (`PARSER_VERSION = 4`), so cached results gain `Vehicle`, `Tyres` and the driver
+  categories.
+
 ### Fixed
 
 - `compute_standings(best_only=True)` no longer loses the pole point, or another

@@ -18,6 +18,7 @@ no bundled data. Just run them.
 | [`plot_race_trace.py`](plot_race_trace.py) | Interactive race trace + track-status overlay (Plotly, HTML) |
 | [`test_plan_0_4_0.ipynb`](test_plan_0_4_0.ipynb) | Manual checks of the strategy tables (in French) |
 | [`test_plan_0_6_0.ipynb`](test_plan_0_6_0.ipynb) | Strategy of Le Mans and Spa 2024: dates, intervals, pit-stop cost, undercuts, drivers (in French) |
+| [`test_plan_0_7_0.ipynb`](test_plan_0_7_0.ipynb) | The 2024 WEC season: manufacturers' title round by round, qualifying against race, official standings (in French) |
 
 ## Running
 
