@@ -228,7 +228,7 @@ def compute_standings(
     the pole of a car that retired. The other cars keep their places, and so the
     points of the cars behind them do not change. The 2025 title counts every
     entered car: keep the default.
-    See docs/standings.md for bonus columns and eligibility assumptions.
+    The season standings guide lists the bonus columns and eligibility assumptions.
     """
     scheme = _resolve_points(points)
     configured = isinstance(points, PointsScheme) or (

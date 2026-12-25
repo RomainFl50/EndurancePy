@@ -33,6 +33,11 @@ required reviewers.
 5. The **release** workflow builds the sdist + wheel, runs `twine check`, and
    publishes to PyPI. (You can also dispatch it manually to build without
    publishing — the publish step only runs for `v*` tags.)
+6. The **docs** workflow publishes the documentation site for the same tag. Check that
+   <https://romainfl50.github.io/EndurancePy/> shows the new version, its release notes
+   and the data notice. For a trial before a release, dispatch the workflow from `main`.
+   The `github-pages` environment must accept `v*` tags as well as `main` (*Settings →
+   Environments → github-pages → Deployment branches and tags*).
 
 ## Versioning
 

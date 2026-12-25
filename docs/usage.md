@@ -7,8 +7,12 @@ There is **no car telemetry** for endurance racing (no public source).
 
 ## Install
 
-See the [README](../README.md#install). The charts need the `interactive` extra
-(Plotly), and the matplotlib styling needs the `plot` extra.
+```bash
+pip install "endurancepy[interactive,plot]"
+```
+
+The charts need the `interactive` extra (Plotly), and the matplotlib styling needs the
+`plot` extra. Both are optional. Python 3.10 to 3.14.
 
 ## Enable the cache
 
@@ -131,14 +135,14 @@ started. The session itself has a start and a duration, taken from its laps:
 ```python
 session = ep.get_session(2024, "WEC", "Spa", "Race")
 session.load()
-session.start  # 2024-05-11 13:01:04.011, scheduled at 13:00
-session.observed_duration  # 7:56:26.580, for a race of 6 hours
+session.start  # a few seconds or minutes after the scheduled time
+session.observed_duration  # longer than 6 hours: this race was stopped
 session.laps["LapStartDate"]
 ```
 
 `observed_duration` is the time on the wall clock from the start to the last
 crossing of the line. It differs from the scheduled `Duration` of
-`event.get_sessions()`: this race was stopped for almost two hours. The session
+`event.get_sessions()` when a race is stopped, as this one was. The session
 clock (`laps["Time"]`) stood still meanwhile, and was even set back a little at the
 restart, so `session.start + laps["Time"]` is not always a real time. Use
 `LapStartDate`.
@@ -506,9 +510,9 @@ minimum of the selected laps, which may include deleted times. Loading with
 
 `RaceToQualifyingDelta` is `RaceMedianLap - QualifyingBestLap`, using the
 time from [the qualifying order](qualifying.md). `RaceToQualifyingPct` divides
-that gap by the qualifying time and multiplies by 100. At Imola in 2024,
-car 7 qualified sixth in class and won (+5). Its median of 1:34.073 was
-3.663 seconds (+4.05%) slower than its qualifying time of 1:30.410.
+that gap by the qualifying time and multiplies by 100. For example, a car that
+qualifies sixth in class and wins gains 5 places. A race median of 1:44 is
+4 seconds (+4%) slower than a qualifying time of 1:40.
 Weather, traffic, safety cars and strategy can all affect this comparison.
 
 ### Offline and double-header comparisons

@@ -12,6 +12,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `race-analyst`, a Claude Code agent that answers questions about a race or a season
   with the package (`.claude/agents/race-analyst.md`). See the
   [README](README.md#ask-an-agent).
+- A [documentation site](https://romainfl50.github.io/EndurancePy/) with the guides, the
+  API reference and these release notes, published with each version.
 
 ## [0.7.0] - 2026-12-25
 
@@ -49,7 +51,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `compute_standings(best_only=True)` no longer loses the pole point, or another
   bonus, earned by a car other than the best placed one. In the 2024 WEC
-  manufacturers' title, Toyota, Porsche and Ferrari were one or two points short.
+  manufacturers' title, some totals were one or two points short.
 - The documentation presented `best_only=True` as the rule of the WEC manufacturers'
   title in every season. It is the 2024 rule: for 2025, keep the default.
 - `VSC` is now mapped to `VirtualSafetyCar` in `FLAG_STATUS` and handled
@@ -116,9 +118,9 @@ time. PyPI users go straight from 0.2.0 to this release.
 ### Behaviour changes: numbers and results that differ from 0.4.0
 
 - **Pit stops and stints are about halved.** The archives mark a visit on the
-  in-lap and give its duration on the next lap, and both were counted. WEC Monza
-  2026 now has 240 stops instead of 475, which is the number of crossings in the
-  pits. `PitTime` is on the in-lap, `PitOutTime` and the new `Stint` on the next.
+  in-lap and give its duration on the next lap, and both were counted. The number
+  of stops now equals the number of crossings in the pits. `PitTime` is on the
+  in-lap, `PitOutTime` and the new `Stint` on the next.
 - **Ambiguous or unknown event and session names raise**
   `SessionNotAvailableError` with the choices, instead of loading something else.
   `FP2` used to load Free Practice 1, and `"COTA"` used to give Imola. At an event
