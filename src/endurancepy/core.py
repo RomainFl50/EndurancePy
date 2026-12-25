@@ -262,11 +262,13 @@ class Lap(_Metadata, pd.Series):
 class SessionResults(_Metadata, pd.DataFrame):
     """Classification for a session (one row per car/crew), per overall and class."""
 
-    _metadata = ["session"]
+    _metadata = ["session", "_categories"]
 
     def __init__(self, *args: Any, session: Session | None = None, **kwargs: Any):
         super().__init__(*args, **kwargs)
         self.session = session
+        # Published licences by car and driver, independent of row/crew order.
+        self._categories: dict[str, dict[str, str]] = {}
 
     @property
     def _constructor(self) -> type[SessionResults]:
@@ -284,7 +286,7 @@ class SessionResults(_Metadata, pd.DataFrame):
 class CarResult(_Metadata, pd.Series):
     """The result of a single car/crew, as a pandas ``Series`` subclass."""
 
-    _metadata = ["name", "session"]
+    _metadata = ["name", *SessionResults._metadata]
 
     @property
     def _constructor(self) -> type[CarResult]:
@@ -581,6 +583,9 @@ class Session:
             info,
             {
                 "tables": present,
+                "categories": self._results._categories
+                if self._results is not None
+                else {},
                 "weather_checked": self._weather_checked,
                 "season": season,
                 "clock": [value.value for value in self._clock],  # nanoseconds
@@ -613,6 +618,7 @@ class Session:
         self._clock = SessionClock(pd.Timestamp(start), pd.Timedelta(duration))
         if "results" in tables:
             self._results = SessionResults(tables["results"], session=self)
+            self._results._categories = info.get("categories", {})
         if "weather" in tables:
             self._weather_data = tables["weather"]
         self._weather_checked = bool(info.get("weather_checked"))

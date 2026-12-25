@@ -27,6 +27,7 @@ from endurancepy.alkamel.weather import read_weather
 from endurancepy.cache import Cache
 from endurancepy.comparison import manufacturer_pace
 from endurancepy.drivers import best_worst_stints, day_night_pace
+from endurancepy.entries import entry_metadata
 from endurancepy.events import (
     Event,
     EventSchedule,
@@ -40,6 +41,11 @@ from endurancepy.intervals import track_intervals
 from endurancepy.logger import enable_console_logging, set_log_level
 from endurancepy.pace import driver_pace
 from endurancepy.pit_cost import pit_stop_cost
+from endurancepy.qualifying import (
+    QualifyingOrder,
+    QualifyingSession,
+    qualifying_order,
+)
 from endurancepy.season import Season, get_season
 from endurancepy.standings import (
     POINTS_PRESETS,
@@ -70,6 +76,8 @@ __all__ = [
     "Event",
     "EventSchedule",
     "PointsScheme",
+    "QualifyingOrder",
+    "QualifyingSession",
     "Season",
     "Series",
     "Standings",
@@ -81,6 +89,7 @@ __all__ = [
     "driver_pace",
     "driver_summary",
     "enable_console_logging",
+    "entry_metadata",
     "format_laptime",
     "format_timedelta",
     "fuel_corrected",
@@ -93,6 +102,7 @@ __all__ = [
     "manufacturer_pace",
     "pit_stop_cost",
     "pit_stops",
+    "qualifying_order",
     "read_analysis",
     "read_classification",
     "read_weather",

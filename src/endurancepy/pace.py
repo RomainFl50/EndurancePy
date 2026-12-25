@@ -25,9 +25,9 @@ on the races they ran, which is only fair if those are broadly the same ones —
 check ``Races`` before reading small differences.
 
 FIA categories (Platinum / Gold / Silver / Bronze) are not in the lap files. Many
-practice and qualifying classifications carry them, but they are not read yet, so
-the caller supplies them via ``categories`` (a mapping of driver name to
-category). The match tolerates case, accents and word
+practice and qualifying classifications carry them. Pass the categories from
+``entry_metadata(..., level="driver")`` or your own mapping of driver name to
+category via ``categories``. The match tolerates case, accents and word
 order. When no category is known the driver is still ranked; its ``Category`` is
 left blank, so a caller can fall back to a per-class view.
 """
@@ -46,6 +46,16 @@ __all__ = ["driver_pace", "CATEGORY_LABELS"]
 
 #: FIA category codes to human labels (French, matching the dashboard).
 CATEGORY_LABELS = {"P": "Platinum", "G": "Gold", "S": "Silver", "B": "Bronze"}
+
+
+def _category_code(value: str) -> str | None:
+    """Recognise only a complete FIA label or its one-letter code."""
+    text = value.strip().upper()
+    for code, label in CATEGORY_LABELS.items():
+        if text in (code, label.upper()):
+            return code
+    return None
+
 
 _PACE_DTYPES = {
     "Driver": "string",
@@ -91,6 +101,8 @@ def _name_key(name: Any) -> str:
 def _build_category_index(categories: Mapping[str, str] | None) -> dict[str, str]:
     index: dict[str, str] = {}
     for name, cat in (categories or {}).items():
+        if cat is pd.NA:
+            continue
         code = str(cat or "").upper()[:1]
         if code in CATEGORY_LABELS:
             for key in (_norm_name(name), _name_key(name)):
