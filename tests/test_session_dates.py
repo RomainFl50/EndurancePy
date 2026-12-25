@@ -140,6 +140,30 @@ def test_session_clock_stopped_by_a_red_flag() -> None:
     assert session.laps["Time"].max() < pd.Timedelta("1h")
 
 
+def test_session_clock_set_back_at_the_restart() -> None:
+    # Spa 2024 restarted 87 s behind. This race ends before the clock catches up,
+    # so the last crossing does not have the highest session time.
+    cars = {"7": [130.0] * 5 + [7300.0], "8": [131.0] * 5 + [7302.5]}
+    data, truth = _race("2024-05-11 13:01:04.011", cars, stop=(700, 7387))
+    session = _session()
+    session.load(source=data, date="2024-05-11")
+    laps = session.laps
+    assert laps["Time"].max() == pd.Timedelta(seconds=655)
+    assert _dates(laps) == truth
+    assert session.observed_duration == pd.Timedelta(seconds=655 + 7302.5)
+    last = (laps["LapStartDate"] + laps["LapTime"]).max()
+    assert session.start + session.observed_duration == last
+
+
+@pytest.mark.parametrize("wrong", [b"03:33:33.000", b""])
+def test_one_wrong_or_missing_clock_value_keeps_the_duration(wrong: bytes) -> None:
+    data, _ = _race("2024-06-15 16:00", {"7": [100.0] * 20})
+    for right in (b"16:16:40.000", b"16:33:20.000"):  # laps 10 and 20
+        session = _session()
+        session.load(source=data.replace(right, wrong))
+        assert session.observed_duration == pd.Timedelta(seconds=2000)
+
+
 def test_minute_clock_of_the_files_up_to_2015() -> None:
     cars = {"7": [97.313] * 60, "8": [101.77] * 57}
     data, truth = _race("2013-04-13 14:59:17", cars, clock="%H:%M")
@@ -147,10 +171,8 @@ def test_minute_clock_of_the_files_up_to_2015() -> None:
     session.load(source=data, date="2013-04-13")
     laps = session.laps
     assert laps["Hour"].between(15, 17).all()
-    late = laps["LapStartDate"] - [
-        truth[c, int(n)]
-        for c, n in zip(laps["CarNumber"], laps["LapNumber"], strict=True)
-    ]
+    dates = _dates(laps)
+    late = pd.Series([dates[key] - truth[key] for key in truth])
     assert late.abs().max() < pd.Timedelta("1min")
     # Laps still follow each other: the clock's rounding is not passed on.
     assert late.nunique() == 1

@@ -651,10 +651,11 @@ class Session:
     def observed_duration(self) -> pd.Timedelta:
         """Real time from the start to the last crossing of the line, by any car.
 
-        This is not the scheduled ``Duration`` of :meth:`Event.get_sessions`: a
-        race ends after its time limit, and a red flag can stop the session clock
-        (``laps["Time"]``) but not this duration. Without the time of day in the
-        file, such stoppages are unknown and left out. ``NaT`` without laps.
+        It is measured by the clock on the wall, not by the session clock
+        (``laps["Time"]``), which can stop during a red flag. Nor is it the
+        scheduled ``Duration`` of :meth:`Event.get_sessions`. Without the time of
+        day in the file, such stoppages are unknown and left out. ``NaT`` without
+        laps.
         """
         from endurancepy.alkamel.clock import observed_duration
 

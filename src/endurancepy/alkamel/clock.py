@@ -1,7 +1,8 @@
 """Calendar dates from the two clocks of an Analysis file.
 
 ``ELAPSED`` counts from the start of the session. It can stop during a red flag:
-at Spa in 2024 it stood still for almost two hours. ``HOUR`` is the time of day at
+at Spa in 2024 it lost almost two hours, and restarted 87 seconds behind the last
+crossing. ``HOUR`` is the time of day at
 the line. It never stops, but has no date. Together they place a crossing on the
 calendar: ``HOUR`` gives the instant and ``ELAPSED`` the day, whatever the length
 of the lap and the number of missing laps.
@@ -115,9 +116,15 @@ def session_start(laps: pd.DataFrame) -> pd.Timestamp:
 
 
 def observed_duration(laps: pd.DataFrame) -> pd.Timedelta:
-    """Real time from the start of the session clock to the last crossing."""
+    """Real time from the start of the session clock to the last crossing.
+
+    That crossing may not have the highest session time: the clock can be set back
+    after a red flag.
+    """
     stopped, time = _clocks(laps)
+    # Several crossings share a real stoppage. A lone one is a wrong time of day.
+    ordered = stopped.sort_values()
+    shared = (ordered.diff() <= _MINUTE) | (ordered.diff(-1) >= -_MINUTE)
     order = time.dropna().sort_values(kind="stable").index
-    if order.empty:
-        return pd.NaT
-    return time[order[-1]] + stopped[order].ffill().fillna(_ZERO).iloc[-1]
+    known = stopped.where(shared)[order].ffill().fillna(_ZERO)
+    return (time[order] + known).max()

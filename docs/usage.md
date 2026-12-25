@@ -126,10 +126,11 @@ session.observed_duration  # 7:56:26.580, for a race of 6 hours
 session.laps["LapStartDate"]
 ```
 
-`observed_duration` is the real time from the start to the last crossing of the
-line. It differs from the scheduled `Duration` of `event.get_sessions()`: this race
-was stopped for almost two hours. The session clock (`laps["Time"]`) stood still
-meanwhile, so `session.start + laps["Time"]` is not always a real time. Use
+`observed_duration` is the time on the wall clock from the start to the last
+crossing of the line. It differs from the scheduled `Duration` of
+`event.get_sessions()`: this race was stopped for almost two hours. The session
+clock (`laps["Time"]`) stood still meanwhile, and was even set back a little at the
+restart, so `session.start + laps["Time"]` is not always a real time. Use
 `LapStartDate`.
 
 A local file does not contain its date, so `LapStartDate` and `start` are `NaT`
