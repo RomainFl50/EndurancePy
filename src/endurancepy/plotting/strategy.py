@@ -74,6 +74,14 @@ def plot_strategy(
 ) -> go.Figure:
     """Stint / strategy chart: one bar per stint, per car, coloured by class.
 
+    Each car gets a horizontal bar per stint along the lap axis; the gaps/borders
+    between a car's bars mark its pit stops. Bars are coloured by class (one
+    legend entry per class, click to toggle) and the hover shows the stint's
+    driver(s), lap range and the stop that ended it (``N/A`` when its duration is
+    unknown). Returns a :class:`plotly.graph_objects.Figure`.
+
+    Raises ``ValueError`` if ``show_stop_durations`` is not a boolean.
+
     Parameters
     ----------
     source:
@@ -87,14 +95,6 @@ def plot_strategy(
     show_stop_durations:
         Write the time in the pits (``PitTime``) at the end of the stint that the
         stop closes. Labels too wide for their bar are hidden until you zoom in.
-
-    Each car gets a horizontal bar per stint along the lap axis; the gaps/borders
-    between a car's bars mark its pit stops. Bars are coloured by class (one
-    legend entry per class, click to toggle) and the hover shows the stint's
-    driver(s), lap range and the stop that ended it (``N/A`` when its duration is
-    unknown). Returns a :class:`plotly.graph_objects.Figure`.
-
-    Raises ``ValueError`` if ``show_stop_durations`` is not a boolean.
     """
     go = _import_go()
     if not _is_flag(show_stop_durations):

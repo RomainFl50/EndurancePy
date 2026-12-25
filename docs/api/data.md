@@ -1,0 +1,64 @@
+# Loading and data objects
+
+## Sessions and events
+
+```{eval-rst}
+.. autofunction:: endurancepy.get_session
+.. autofunction:: endurancepy.get_event
+.. autofunction:: endurancepy.get_event_schedule
+.. autofunction:: endurancepy.list_seasons
+.. autofunction:: endurancepy.get_season
+.. autoclass:: endurancepy.Season
+.. autoclass:: endurancepy.EventSchedule
+.. autoclass:: endurancepy.Event
+.. autoclass:: endurancepy.Series
+   :undoc-members:
+```
+
+## Session data
+
+```{eval-rst}
+.. autoclass:: endurancepy.core.Session
+.. autoclass:: endurancepy.core.Laps
+.. autoclass:: endurancepy.core.Lap
+.. autoclass:: endurancepy.core.SessionResults
+.. autoclass:: endurancepy.core.CarResult
+.. autofunction:: endurancepy.entry_metadata
+```
+
+## Local files
+
+```{eval-rst}
+.. autofunction:: endurancepy.read_analysis
+.. autofunction:: endurancepy.read_classification
+.. autofunction:: endurancepy.read_weather
+```
+
+## Cache
+
+```{eval-rst}
+.. autoclass:: endurancepy.Cache
+```
+
+## Logs, formatting and version
+
+```{eval-rst}
+.. autofunction:: endurancepy.set_log_level
+.. autofunction:: endurancepy.enable_console_logging
+.. autofunction:: endurancepy.format_laptime
+.. autofunction:: endurancepy.format_timedelta
+.. py:data:: endurancepy.__version__
+   :type: str
+
+   The installed version of the package.
+```
+
+## Exceptions
+
+```{eval-rst}
+.. autoexception:: endurancepy.exceptions.EndurancePyError
+.. autoexception:: endurancepy.exceptions.DataNotLoadedError
+.. autoexception:: endurancepy.exceptions.SessionNotAvailableError
+.. autoexception:: endurancepy.exceptions.SeriesNotSupportedError
+.. autoexception:: endurancepy.exceptions.ParsingError
+```
