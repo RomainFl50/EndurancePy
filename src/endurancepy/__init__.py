@@ -26,6 +26,7 @@ from endurancepy.alkamel.classification import read_classification
 from endurancepy.alkamel.weather import read_weather
 from endurancepy.cache import Cache
 from endurancepy.drivers import best_worst_stints, day_night_pace
+from endurancepy.entries import entry_metadata
 from endurancepy.events import (
     Event,
     EventSchedule,
@@ -80,6 +81,7 @@ __all__ = [
     "driver_pace",
     "driver_summary",
     "enable_console_logging",
+    "entry_metadata",
     "format_laptime",
     "format_timedelta",
     "fuel_corrected",

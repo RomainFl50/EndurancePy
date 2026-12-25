@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `Session.results` includes the vehicle model and tyre supplier code.
+  `entry_metadata()` combines classifications into a car or driver table,
+  including published FIA categories. Caller overrides take precedence.
+
 ### Fixed
 
 - `VSC` is now mapped to `VirtualSafetyCar` in `FLAG_STATUS` and handled

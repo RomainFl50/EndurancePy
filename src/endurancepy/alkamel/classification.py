@@ -25,6 +25,7 @@ from endurancepy._types import RESULTS_COLUMNS, empty_column, is_unclassified
 from endurancepy.alkamel.headers import _numeric, read_alkamel_csv
 from endurancepy.alkamel.timeparse import _durations
 from endurancepy.core import SessionResults
+from endurancepy.pace import _category_code, _name_key
 
 if TYPE_CHECKING:
     from endurancepy.core import Session
@@ -77,6 +78,8 @@ def to_results(raw: pd.DataFrame, *, session: Session | None = None) -> SessionR
 
     position = counter(get("POSITION", "POS"), 1)
 
+    categories: dict[str, dict[str, str]] = {}
+    numbers = text(get("NUMBER"))
     driver_cols = [c for c in _DRIVER_COLUMNS if c in cols]
     if driver_cols:
         crew = (
@@ -95,7 +98,16 @@ def to_results(raw: pd.DataFrame, *, session: Session | None = None) -> SessionR
         for slot in range(1, 7):
             first = text(get(f"DRIVER{slot}_FIRSTNAME")).fillna("")
             last = text(get(f"DRIVER{slot}_SECONDNAME")).fillna("")
-            names.append((first + " " + last).str.strip())
+            driver = (first + " " + last).str.strip()
+            names.append(driver)
+            # Some race classifications also use this layout. A missing
+            # licence must not shift later slots onto the wrong driver.
+            licences = get(f"DRIVER{slot}_LICENSE")
+            if licences is not None:
+                for car, name, value in zip(numbers, driver, licences, strict=True):
+                    if pd.notna(car) and name and isinstance(value, str):
+                        if code := _category_code(value):
+                            categories.setdefault(car, {})[_name_key(name)] = code
         crew = pd.Series(
             ["; ".join(filter(None, row)) for row in zip(*names, strict=True)],
             index=index,
@@ -110,9 +122,11 @@ def to_results(raw: pd.DataFrame, *, session: Session | None = None) -> SessionR
 
     summary = pd.DataFrame(
         {
-            "CarNumber": text(get("NUMBER")),
+            "CarNumber": numbers,
             "Class": text(get("CLASS")),
             "Manufacturer": text(manufacturer),
+            "Vehicle": text(vehicle),
+            "Tyres": text(get("TYRES", "TIRES")),
             "TeamName": text(get("TEAM")),
             "Crew": crew.astype("string"),
             "Position": position,
@@ -139,4 +153,6 @@ def to_results(raw: pd.DataFrame, *, session: Session | None = None) -> SessionR
             columns[name] = summary[name].reset_index(drop=True).astype(dtype)
         else:
             columns[name] = empty_column(dtype, pd.RangeIndex(len(summary)))
-    return SessionResults(columns, session=session)
+    results = SessionResults(columns, session=session)
+    results._categories = categories
+    return results
