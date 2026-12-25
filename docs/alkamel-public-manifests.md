@@ -1,7 +1,21 @@
-# Public Al Kamel manifests — verification, 2026-11-12
+# Public Al Kamel manifests
 
-Machine: `PC-FIXE-ROMAIN` (Windows). Repository: `~/Github/EndurancePy`.
-Starting commit: `3af41ec3b6a472f53e015c696ed58e7007a5c752`.
+## Update, 2026-12-24
+
+| Series | Seasons in the index | State |
+| --- | --- | --- |
+| WEC | `01_2011` to `15_2026` | works; the championship starts in 2012 (Spa 2011 is filed under the ILMC) |
+| ELMS | `00_2005` to `21_2026` | works, **including 2024 and 2025**, which returned a web page in November |
+| Asian Le Mans Series, Le Mans Cup | all listed | works |
+| IMSA | none | settings request still answers 404: **no automatic loading** |
+
+All season manifests of the four working series were read, and sessions of each
+were loaded. A web page served instead of data is now refused, reported, and not
+kept in the cache. The rest of this page is the original verification.
+
+## Original verification, 2026-11-12
+
+Windows. Starting commit: `3af41ec3b6a472f53e015c696ed58e7007a5c752`.
 Branch: `fix/public-alkamel-manifests`. Reference implementation:
 `../wec-dashboard/lib/archives.js`, including the timestamp-folder fix `ca38c07`.
 
@@ -116,7 +130,7 @@ handles `24_Hour 24`; that case is covered by synthetic regression tests.
 - `fetch_seasons`, `fetch_index`, `fetch_events`, event dates/sessions and session
   loading use this path. Legacy pure HTML/URL helpers remain for compatibility,
   but are not a network fallback.
-- `Session.load()` first uses a parsed cache when no source/season was supplied;
+- `Session.load()` first uses the parsed cache when no source/season was supplied;
   on a miss it resolves the year and uses discovery. Explicit source loading and
   `load(season=...)` remain supported. CSV parsers are unchanged.
 - `requests-cache` retains the existing 12-hour HTTP expiry and now includes

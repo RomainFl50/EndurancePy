@@ -59,8 +59,8 @@ use the base table.
   and legacy scales ignore missing or non-positive positions and common
   non-classified statuses for finish points, wins and countback. Pole points remain independent. Adjust eligibility, penalties and
   shortened races yourself. A round multiplier of 0.5 halves finish points.
-  WEC and ELMS compare finishes, then the earliest best finish. Other
-  presets use wins, then entrant identifier.
+  All presets compare finishes (wins, then second places, and so on), then the
+  earliest best finish. Generic scales use wins, then entrant identifier.
 - `by` groups exact identifiers. A car retains its score across driver
   changes. A number change creates a new entry unless you supply a stable
   identifier column. `Crew` groups the entire string, including order.
@@ -69,6 +69,18 @@ use the base table.
   all their scores before discards. Filter to one if the rules require it.
   `Events` counts result rows. Missing grouping columns, missing classes
   in class mode and fractional positions raise `ValueError`.
+- **Manufacturers.** Every row of an entrant scores, so `by="Manufacturer"` adds
+  up all its cars, with every preset. That is not the FIA WEC manufacturers'
+  title: art. 15.2.2 (2024) counts "the best placed car of that Manufacturer" in
+  each round, among the cars entered for it. Pass `best_only=True` for that rule:
+
+  ```python
+  season.standings(points="wec_2024", by="Manufacturer", per_class=True, best_only=True)
+  ```
+
+  With Toyota first and Ferrari second and third, the default gives Ferrari 33
+  points to Toyota's 25, and `best_only=True` gives Toyota 25 to 18. Cars that
+  are not entered for the title must still be filtered out first.
 - For custom rules try `ep.PointsScheme([10, 6, 4], fastest_lap_bonus=1,
   round_multipliers={"Final": 2}, drop=1)`. The fastest timed rows share
   the distinction and each earns the bonus. Multipliers affect finish points
@@ -110,5 +122,9 @@ The example reproduced **all 18 totals and ranks**.
 - These checks cover the published results. They do not establish the
   last tie-break for identical finishes, shortened-race rules or every
   eligibility condition. The regulation links above are references.
-  Their full text and the IMSA scale were not independently verified
-  in this archive check.
+  The WEC 2024 text was read in full, the WEC 2025 one was not available.
+- IMSA 2024: the race scale from 350 down to 90 points and the qualifying scale
+  match the [official points after Indianapolis](https://imsa.results.alkamelcloud.com/Results/24_2024/17_Tire%20Rack.com%20Battle%20On%20The%20Bricks/01_IMSA%20WeatherTech%20SportsCar%20Championship/00_Championship%20Points%20-%20Official.pdf).
+  There Matt Campbell and Colton Herta share 706 points, one win and one third
+  place, and the first to win ranks ahead, as with this preset. The regulation
+  text itself was not read at source.

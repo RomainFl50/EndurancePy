@@ -11,10 +11,12 @@ no bundled data. Just run them.
 | [`schedule_example.py`](schedule_example.py) | Browse a season calendar (`get_event_schedule`) and load an event |
 | [`lap_analysis.py`](lap_analysis.py) | Every `pick_*` filter, stints, track status, classification |
 | [`standings_example.py`](standings_example.py) | `compute_standings` across rounds (overall, per class, custom points) |
+| [`season_example.py`](season_example.py) | Rebuild the 2024 LMGT3 teams trophy from race and Hyperpole results |
 | [`plot_pace_by_class.py`](plot_pace_by_class.py) | Box plot of green-flag pace per class |
 | [`plot_lap_evolution.py`](plot_lap_evolution.py) | Lap-time evolution scatter, coloured by class |
 | [`plot_strategy.py`](plot_strategy.py) | Interactive stint/strategy chart (Plotly, HTML output) |
 | [`plot_race_trace.py`](plot_race_trace.py) | Interactive race trace + track-status overlay (Plotly, HTML) |
+| [`test_plan_0_4_0.ipynb`](test_plan_0_4_0.ipynb) | Manual checks of the strategy tables (in French) |
 
 ## Running
 
@@ -26,6 +28,7 @@ python examples/quickstart.py
 python examples/schedule_example.py
 python examples/lap_analysis.py
 python examples/standings_example.py
+python examples/season_example.py
 python examples/plot_pace_by_class.py
 python examples/plot_lap_evolution.py
 python examples/plot_strategy.py

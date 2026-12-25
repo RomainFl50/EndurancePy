@@ -22,8 +22,8 @@ import endurancepy as ep
 from endurancepy import plotting
 
 ep.Cache.enable_cache("./cache")
-session = ep.get_session(2019, "WEC", "Spa", "Race")
-session.load(season="08_2018-2019")
+session = ep.get_session(2025, "WEC", "Spa", "Race")
+session.load()
 ```
 
 ## Interactive charts (Plotly)
@@ -38,10 +38,10 @@ session.load(season="08_2018-2019")
 | `plot_position_evolution(session, in_class=False)` | Position lap-by-lap (P1 on top). |
 | `plot_gap(session, in_class=False)` | Gap to the (class) leader over the laps (leader on top). |
 | `plot_race_trace(session)` | Cumulative delta to a constant reference pace. |
-| `plot_fastest_laps(session)` | Each car's best lap as a bar (delta to overall best). |
+| `plot_fastest_laps(session)` | Each car's official best lap as a bar (delta to overall best); a car without one is left out. |
 | `plot_driver_comparison(session, car, kind="box"\|"violin")` | Pace distribution per driver in a crew. |
 | `plot_top_speeds(session)` | Top-speed (km/h) distribution per class. |
-| `add_track_status(fig, session)` | Shade FCY / safety-car / code-60 / slow-zone / red-flag lap windows aligned to the leader's race timeline. |
+| `add_track_status(fig, session)` | Shade FCY / safety-car / code-60 / slow-zone / red-flag lap windows, from the flag the leader crossed the line under. |
 | `add_day_night(fig, session)` | Shade the night-time lap windows (uses `Hour`, aligned to the leader's timeline) — for 24h races. |
 
 ```python

@@ -18,25 +18,27 @@ Guiding principles:
 
 ---
 
-## [Unreleased] — repair public archive discovery
+## [Unreleased] — repaired archives, reliability, seasons
 
-- Completed: JSON settings, season/series indexes, recursive document manifests,
-  absolute CSV URLs, numeric race-hour selection, automatic year resolution on
-  an uncached `Session.load()`. Existing CSV parsers and public API preserved.
-- Validated: WEC 2026 schedule and Monza Race (5,660 laps, final Hour 6).
-- Upstream follow-up: ELMS 2024/2025 manifests advertised by the public index
-  return HTML; IMSA's legacy portal has no common settings entry. Recheck only
+- Public archives: discovery through the JSON manifests works for WEC, ELMS, Asian
+  Le Mans Series and Le Mans Cup. IMSA has no public manifest. Recheck only
   publicly advertised endpoints; do not automate login or bypass protection.
-- Release pending: review/CI, then the existing merge → version → tag procedure.
-  No version bump, tag or PyPI publication is part of this repair.
+- Reliability pass on every module, checked against official results: pit stops,
+  best laps, names, cache, standings, charts. See [`CHANGELOG.md`](CHANGELOG.md).
+- Season loader and points presets (planned for 0.5.0) are in.
+- Open decisions for the owner:
+  - make `green_only=True` the default of `stint_summary` and `driver_summary`:
+    neutralised laps change the sign of the degradation in 110 of 360 stints at
+    Bahrain 2022;
+  - leave the opening lap and the first lap after a neutralisation out of
+    `time_lost`, which about halves its median.
+- Release pending: the existing merge → version → tag procedure.
 
 ---
 
-## 0.3.0 — Plotting (the focus)
+## 0.3.0 — Plotting (shipped)
 
-Today `endurancepy.plotting` ships only colour helpers (`get_class_color`,
-`get_manufacturer_color`) + `setup_mpl`, and every chart in `examples/` is
-hand-built. 0.3.0 turns plotting into a first-class, endurance-aware feature.
+0.3.0 turned plotting into a first-class, endurance-aware feature.
 
 ### Signature chart helpers
 
@@ -58,7 +60,7 @@ never showing/blocking internally. (✅ = shipped.)
 - ✅ **`plot_stint_pace`** — lap time vs lap-in-stint (tyre/fuel degradation).
 - ✅ **`plot_top_speeds`** — top-speed distribution per class.
 - ✅ **Driver changes** are marked on `plot_strategy` (a caret at each new-driver
-  stint). Pit-stop *durations* still need the raw `PIT_TIME` (not kept — backlog).
+  stint). Pit-stop durations are on `plot_pit_stops`.
 
 ### Colour & style system
 
@@ -87,7 +89,7 @@ never showing/blocking internally. (✅ = shipped.)
 - ✅ **Per-lap `GapToLeader` / `GapToLeaderInClass`** computed in the Analysis
   parser (`Position` / `PositionInClass` were already derived). These underpin the
   gap, position and trace charts.
-- **`Hour`** (and the session `Duration`/end time we deferred) for time axes.
+- ✅ **`Hour`** (and, still to come, the session `Duration`/end time we deferred) for time axes.
 
 ---
 
@@ -185,8 +187,8 @@ Follow it as it happens.
 
 ### Data & ecosystem (continuous)
 
-- Verified **Classification-CSV parser** — grid, points and penalties straight
-  from source (results are reconstructed from the laps today).
+- ✅ **Classification-CSV parser**, tried on 114 public files. It does not read a
+  grid, points or penalties.
 - Wider **series / season coverage** & fixtures across WEC / ELMS / Asian Le Mans
   / Le Mans Cup / IMSA, including historical archives (Le Mans deep dives).
 - **Race-report generator + CLI** — `endurancepy report 2024 WEC "Le Mans"` → one
