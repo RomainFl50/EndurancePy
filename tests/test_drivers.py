@@ -869,24 +869,6 @@ def test_best_worst_stints_agrees_completely_with_stint_summary() -> None:
             ]
         ]
 
-        expected_pace_keys = set(
-            zip(
-                ss_with_pace["CarNumber"],
-                ss_with_pace["Driver"],
-                ss_with_pace["Stint"].astype(int),
-                strict=True,
-            )
-        )
-        actual_pace_keys = set(
-            zip(
-                stats_single["CarNumber"],
-                stats_single["Driver"],
-                stats_single["Stint"].astype(int),
-                strict=True,
-            )
-        )
-        assert actual_pace_keys == expected_pace_keys
-
         without_pace_keys = set(
             zip(
                 ss_without_pace["CarNumber"],
@@ -895,28 +877,29 @@ def test_best_worst_stints_agrees_completely_with_stint_summary() -> None:
                 strict=True,
             )
         )
-        assert actual_pace_keys.isdisjoint(without_pace_keys)
-
-        merged = ss_with_pace.merge(
-            stats_single,
-            on=["CarNumber", "Driver", "Stint"],
-            how="outer",
-            validate="one_to_one",
+        expected_indexed = (
+            ss_with_pace.assign(Stint=ss_with_pace["Stint"].astype(int))
+            .set_index(["CarNumber", "Driver", "Stint"])[
+                ["MedianLap", "StartLap", "EndLap"]
+            ]
+            .sort_index()
         )
-        assert len(merged) == len(ss_with_pace)
-        pd.testing.assert_series_equal(
-            merged["MedianLap_x"], merged["MedianLap_y"], check_names=False
+        actual_indexed = (
+            stats_single.assign(
+                CarNumber=stats_single["CarNumber"].astype("string"),
+                Driver=stats_single["Driver"].astype("string"),
+                Stint=stats_single["Stint"].astype(int),
+                StartLap=stats_single["StartLap"].astype("Int64"),
+                EndLap=stats_single["EndLap"].astype("Int64"),
+            )
+            .set_index(["CarNumber", "Driver", "Stint"])[
+                ["MedianLap", "StartLap", "EndLap"]
+            ]
+            .sort_index()
         )
-        pd.testing.assert_series_equal(
-            merged["StartLap_x"],
-            merged["StartLap_y"].astype("Int64"),
-            check_names=False,
-        )
-        pd.testing.assert_series_equal(
-            merged["EndLap_x"],
-            merged["EndLap_y"].astype("Int64"),
-            check_names=False,
-        )
+        assert set(actual_indexed.index) == set(expected_indexed.index)
+        assert set(actual_indexed.index).isdisjoint(without_pace_keys)
+        pd.testing.assert_frame_equal(actual_indexed, expected_indexed)
 
         eligible = stint_stats[stint_stats["CountedLaps"] >= 5]
         expected_rows: list[dict[str, Any]] = []
