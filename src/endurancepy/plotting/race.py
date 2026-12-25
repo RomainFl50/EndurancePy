@@ -223,9 +223,22 @@ _UNDERCUT_MARKS = {
 }
 
 
+def _is_bare_number(value: object) -> bool:
+    """Whether ``value`` is a unitless number or numeric string."""
+    if isinstance(value, Real) and not isinstance(value, np.timedelta64):
+        return True
+    if isinstance(value, str):
+        try:
+            float(value)
+        except ValueError:
+            return False
+        return True
+    return False
+
+
 def _durations(values: pd.Series) -> pd.Series:
     """Durations or their text; a bare number has no unit, so it is refused."""
-    if any(isinstance(v, Real) and not isinstance(v, np.timedelta64) for v in values):
+    if any(_is_bare_number(v) for v in values):
         raise TypeError("numbers are not durations")
     return _to_timedelta_series(values)
 
@@ -246,23 +259,30 @@ def _checked_undercuts(table: Any) -> pd.DataFrame:
         values = table[name].astype("object").reset_index(drop=True)
         values = values.where(values.notna(), None)
         try:
-            typed = (
-                _durations(values)
-                if dtype.startswith("timedelta64")
-                else values.astype(dtype)
-            )
-        except (TypeError, ValueError) as exc:
+            if dtype.startswith("timedelta64"):
+                typed = _durations(values)
+            else:
+                if dtype == "Int64" and any(_is_flag(v) for v in values):
+                    raise TypeError("booleans are not lap numbers")
+                typed = values.astype(dtype)
+        except (TypeError, ValueError, OverflowError) as exc:
             raise ValueError(f"undercuts has invalid values in {name}") from exc
+        if dtype == "string":
+            typed = typed.str.strip()
         # No car gains when the gap is unchanged, and flags can be unknown.
-        if name not in ("GainedBy", "Neutralised") and typed.isna().any():
+        if name not in ("GainedBy", "Neutralised") and (
+            typed.isna().any() or (dtype == "string" and typed.eq("").any())
+        ):
             raise ValueError(f"undercuts has missing or invalid values in {name}")
-        columns[name] = typed.str.strip() if dtype == "string" else typed
+        columns[name] = typed
 
     checked = pd.DataFrame(columns)
     gained = checked["GainedBy"]
     known = gained.eq(checked["FirstCar"]) | gained.eq(checked["SecondCar"])
     if not (known | gained.isna()).all():
         raise ValueError("undercuts has a GainedBy that is not one of its two cars")
+    if (gained.isna() & checked["TimeGained"].ne(pd.Timedelta(0))).any():
+        raise ValueError("undercuts has a missing GainedBy with non-zero TimeGained")
     return checked
 
 

@@ -378,9 +378,14 @@ def test_undercut_table_must_have_its_columns() -> None:
         ("SecondLap", 5.5, "SecondLap"),
         ("SecondLap", "soon", "SecondLap"),
         ("FirstCar", None, "FirstCar"),
+        ("FirstCar", "   ", "FirstCar"),
+        ("SecondCar", "", "SecondCar"),
+        ("SecondLap", True, "SecondLap"),
+        ("SecondLap", np.inf, "SecondLap"),
         ("GapBefore", pd.NaT, "GapBefore"),
         ("GapAfter", "far", "GapAfter"),
         ("TimeGained", 6.0, "TimeGained"),  # seconds would be read as nanoseconds
+        ("TimeGained", "6", "TimeGained"),  # unitless string also becomes nanoseconds
         ("OrderChanged", pd.NA, "OrderChanged"),
         ("Neutralised", "maybe", "Neutralised"),
     ],
@@ -403,6 +408,14 @@ def test_only_one_of_the_two_cars_can_gain() -> None:
         plotting.plot_race_trace(laps, undercuts=table.assign(GainedBy="9"))
 
 
+def test_missing_gained_by_requires_zero_gain() -> None:
+    laps = _race()
+    table = ep.undercuts(laps).query("FirstCar == '7' and SecondCar == '8'").copy()
+    table["GainedBy"] = pd.Series([pd.NA], index=table.index, dtype="string")
+    with pytest.raises(ValueError, match="missing GainedBy with non-zero TimeGained"):
+        plotting.plot_race_trace(laps, undercuts=table)
+
+
 def test_undercut_table_may_come_from_text() -> None:
     laps = _race()
     table = ep.undercuts(laps)
@@ -422,8 +435,13 @@ def test_undercut_table_may_come_from_text() -> None:
 def test_options_accept_numpy_booleans_and_do_not_mutate() -> None:
     laps, table = _race(), ep.undercuts(_race())
     before, table_before = laps.copy(deep=True), table.copy(deep=True)
-    assert _marks(plotting.plot_race_trace(laps, undercuts=np.True_))
+    assert _marks(
+        plotting.plot_race_trace(laps, undercuts=np.True_)  # type: ignore[arg-type]
+    )
     plotting.plot_race_trace(laps, undercuts=table)
-    plotting.plot_strategy(laps, show_stop_durations=np.True_)
+    plotting.plot_strategy(
+        laps,
+        show_stop_durations=np.True_,  # type: ignore[arg-type]
+    )
     pd.testing.assert_frame_equal(laps, before)
     pd.testing.assert_frame_equal(table, table_before)
