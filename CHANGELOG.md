@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+0.4.0 was tagged but never reached PyPI, because its deployment was not approved in
+time. PyPI users go straight from 0.2.0 to the next release.
+
 ### Behaviour changes: numbers and results that differ from 0.4.0
 
 - **Pit stops and stints are about halved.** The archives mark a visit on the
