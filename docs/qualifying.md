@@ -32,20 +32,24 @@ order.sessions  # the sessions looked at, and whether each one was used
    without a position, and so does a car whose status is unclassified.
 4. Numbered qualifying sessions of a single race count together, best time first
    (Le Mans until 2019).
-5. A session in which no car of a class set a time decides nothing for that class.
+5. A session that is empty, unusable or without any time for a class does not say who
+   took part. Unless an order was published, only the cars of the later stages then
+   have a position in that class.
 6. When the timekeeper publishes the combined order, it has the last word, because
-   it includes the late corrections. A change among the timed cars is reported.
+   it includes the late corrections. A change among the timed cars is reported, and
+   so are the cars it does not list. They come last, without a position.
 
 `QualifyingPosition` stays empty for sessions split by class without a published
-order: the series do not rank their classes against each other in the same way.
+order: the series do not rank their classes against each other in the same way. It is
+not made from class positions or lap times either.
 
 ## Missing results
 
 Each problem is logged as a warning and listed in `order.issues`.
 
-- A session without a classification, damaged or empty. If it is a Hyperpole and no
-  published order replaces it, the positions of its classes are left empty: the
-  qualifying order alone would name a wrong pole.
+- A session without a classification, damaged, empty or without any time. If no
+  published order replaces it, rule 5 applies: with a lost Hyperpole, the qualifying
+  order alone would name a wrong pole.
 - A class without the stage that another class had, or with a Hyperpole only.
 - A session that is absent from the archive for every class cannot be noticed.
 

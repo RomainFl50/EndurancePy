@@ -106,11 +106,15 @@ class QualifyingOrder(_Metadata, pd.DataFrame):
 
 @dataclass(frozen=True, eq=False)
 class _Entry:
-    """A session with its normalized results; ``frame`` is None when unusable."""
+    """A session with its normalized results; ``frame`` is None when unusable.
+
+    ``overall`` tells whether the source ranks all its cars together.
+    """
 
     label: QualifyingLabel
     frame: pd.DataFrame | None
     note: str = ""
+    overall: bool = False
 
     def of_class(self, name: str) -> pd.DataFrame:
         if self.frame is None:
@@ -120,10 +124,14 @@ class _Entry:
 
 @dataclass(frozen=True)
 class _ClassOrder:
-    """The rows of one class, best first, and what to report about it."""
+    """The rows of one class, best first, and what to report about it.
+
+    ``hidden_by`` names the sessions without which some places are not known.
+    """
 
     rows: pd.DataFrame
     issues: tuple[str, ...] = ()
+    hidden_by: tuple[str, ...] = ()
     notes: Mapping[str, str] = field(default_factory=dict)
 
 
@@ -180,14 +188,15 @@ def _normalize_results(result: pd.DataFrame, name: str) -> pd.DataFrame:
 def _entry(label: QualifyingLabel, result: pd.DataFrame) -> _Entry:
     frame = _normalize_results(result, label.name)
     if frame.empty:
-        return _Entry(label, frame, "the session is empty")
+        return _Entry(label, None, "the session is empty")
     unknown = frame["Class"].isna()
     if unknown.all():
         return _Entry(label, None, "the file does not give the classes")
     if unknown.any():
         cars = ", ".join(frame.loc[unknown, "CarNumber"])
         return _Entry(label, frame[~unknown], f"cars without a class: {cars}")
-    return _Entry(label, frame)
+    overall = "Position" in result and bool(result["Position"].notna().any())
+    return _Entry(label, frame, overall=overall)
 
 
 # --- Combining the stages of one class --------------------------------------
@@ -196,13 +205,19 @@ def _entry(label: QualifyingLabel, result: pd.DataFrame) -> _Entry:
 def _sorted_rows(frame: pd.DataFrame) -> pd.DataFrame:
     """Ranked cars, then those without a time, then those left out."""
     keys = frame.assign(_untimed=~frame["_timed"].astype(bool))
-    return frame.loc[
-        keys.sort_values(["_out", "_untimed", "_rank"], kind="stable").index
-    ]
+    return _sort(keys, ["_out", "_untimed", "_rank"]).drop(columns="_untimed")
 
 
-def _number(rows: pd.DataFrame, known: bool) -> pd.DataFrame:
-    """Number sorted rows from 1, except the cars left out, or all if not known."""
+def _sort(frame: pd.DataFrame, by: str | list[str]) -> pd.DataFrame:
+    """Stable sort with a new index.
+
+    pandas 2.0 forgets ``ignore_index`` when the rows are already sorted.
+    """
+    return frame.sort_values(by, kind="stable").reset_index(drop=True)
+
+
+def _number(rows: pd.DataFrame, known: pd.Series | bool) -> pd.DataFrame:
+    """Number sorted rows from 1, except the cars left out or not ``known``."""
     position = pd.Series(range(1, len(rows) + 1), index=rows.index, dtype="Int64")
     shown = ~rows["_out"].astype(bool) & known
     return rows.assign(QualifyingPositionInClass=position.where(shown))
@@ -247,8 +262,14 @@ def _stage_issues(name: str, stages: Iterable[int], last: int) -> list[str]:
     return issues
 
 
-def _combine_class(name: str, entries: Sequence[_Entry], last: int) -> _ClassOrder:
-    """Order one class: the latest stage first, then those eliminated before."""
+def _combine_class(
+    name: str, entries: Sequence[_Entry], lost: Sequence[_Entry], last: int
+) -> _ClassOrder:
+    """Order one class: the latest stage first, then those eliminated before.
+
+    A stage without results, or without any time, hides who was in it. The places
+    are then known only for the cars of the later stages.
+    """
     by_stage: dict[int, list[_Entry]] = {}
     for entry in entries:
         if not entry.of_class(name).empty:
@@ -256,30 +277,33 @@ def _combine_class(name: str, entries: Sequence[_Entry], last: int) -> _ClassOrd
     issues = _stage_issues(name, by_stage, last)
     notes: dict[str, str] = {}
     decided, undecided = [], []
+    unknown = max((entry.label.stage for entry in lost), default=-1)
     for stage in sorted(by_stage, reverse=True):
         rows, note = _merge_stage(name, stage, by_stage[stage])
+        rows = rows.assign(_stage=stage)
         if note:
             notes.update({entry.label.name: note for entry in by_stage[stage]})
         if rows["_timed"].any():
             decided.append(rows)
             continue
         undecided.append(rows)
+        lost = [*lost, *by_stage[stage]]
+        unknown = max(unknown, stage)
         sessions = discovery._listing(entry.label.name for entry in by_stage[stage])
         issues.append(f"{name}: no car set a time in {sessions}.")
     parts = [*decided, *undecided]
     if not parts:
         return _ClassOrder(_number(_no_rows(), False), tuple(issues))
     rows = pd.concat(parts, ignore_index=True).drop_duplicates("CarNumber")
-    rows = rows.sort_values("_out", kind="stable", ignore_index=True)
-    return _ClassOrder(_number(rows, bool(decided)), tuple(issues), notes)
+    rows = _sort(rows, "_out")
+    known = rows["_stage"].gt(unknown)
+    hidden_by = () if known.all() else tuple(entry.label.name for entry in lost)
+    return _ClassOrder(_number(rows, known), tuple(issues), hidden_by, notes)
 
 
-def _published_rows(name: str, published: _Entry | None) -> pd.DataFrame:
+def _published_rows(name: str, published: _Entry) -> pd.DataFrame:
     """The rows of a class in the published order, which is already final."""
-    if published is None:
-        return _no_rows().assign(QualifyingPositionInClass=pd.Series(dtype="Int64"))
-    rows = published.of_class(name)
-    rows = rows.sort_values(["_out", "_rank"], kind="stable", ignore_index=True)
+    rows = _sort(published.of_class(name), ["_out", "_rank"])
     return _number(rows, bool(rows["_timed"].any()))
 
 
@@ -288,28 +312,54 @@ def _timed_positions(rows: pd.DataFrame) -> list[tuple[str, int]]:
     return list(zip(rows["CarNumber"], rows["QualifyingPositionInClass"], strict=True))
 
 
-def _check_published(
-    combined: _ClassOrder, official: pd.DataFrame, name: str, source: str
+def _with_stages(official: pd.DataFrame, combined: pd.DataFrame) -> pd.DataFrame:
+    """The published order, with the last stage of each car and its time there.
+
+    A car found only in the published order keeps what that order says. Values are
+    looked up by car number, never aligned by row.
+    """
+    extra = official[~official["CarNumber"].isin(combined["CarNumber"])]
+    rows = pd.concat([combined, extra], ignore_index=True) if len(extra) else combined
+    row = {car: i for i, car in enumerate(official["CarNumber"])}
+    rows = _sort(rows.assign(_row=[row[car] for car in rows["CarNumber"]]), "_row")
+    # Only the published order says that a car was disqualified.
+    out = official["_out"].astype(bool).to_numpy()
+    status = rows["Status"].where(~out, official["Status"].reset_index(drop=True))
+    places = official["QualifyingPositionInClass"].reset_index(drop=True)
+    return rows.assign(QualifyingPositionInClass=places, Status=status)
+
+
+def _apply_published(
+    combined: _ClassOrder, name: str, published: _Entry, incomplete: bool
 ) -> _ClassOrder:
     """Prefer the published order: it includes the late corrections.
 
     The archive keeps the sessions as first published. A different order of the
     cars without a time is not a contradiction.
     """
-    if _timed_positions(combined.rows) != _timed_positions(official):
-        text = f"{name}: {source!r} corrects the order of the sessions, and is used."
-        return _ClassOrder(official, (text,), {source: "corrects the sessions"})
-    cars = combined.rows["CarNumber"]
-    final = official.set_index("CarNumber").reindex(cars).reset_index(drop=True)
-    # Only the published order says that a car was disqualified.
-    status = combined.rows["Status"].mask(final["_out"].eq(True), final["Status"])
-    rows = combined.rows.assign(
-        QualifyingPositionInClass=final["QualifyingPositionInClass"], Status=status
+    source = published.label.name
+    official = _published_rows(name, published)
+    listed = combined.rows["CarNumber"].isin(official["CarNumber"])
+    issues, notes = combined.issues, dict(combined.notes)
+    if incomplete or combined.issues:
+        notes = {source: "replaces missing sessions"}
+        rows = official
+    elif _timed_positions(combined.rows) != _timed_positions(official):
+        issues = (
+            f"{name}: {source!r} corrects the order of the sessions, and is used.",
+        )
+        notes = {source: "corrects the sessions"}
+        rows = official
+    else:
+        rows = _with_stages(official, combined.rows[listed])
+    absent = combined.rows[~listed]
+    if absent.empty:
+        return _ClassOrder(rows, issues, notes=notes)
+    text = (
+        f"{name}: {source!r} does not list the cars {', '.join(absent['CarNumber'])}."
     )
-    rows = rows.sort_values(
-        "QualifyingPositionInClass", kind="stable", ignore_index=True
-    )
-    return replace(combined, rows=rows)
+    rows = pd.concat([rows, _number(absent, False)], ignore_index=True)
+    return _ClassOrder(rows, (*issues, text), notes=notes)
 
 
 def _decide_class(
@@ -323,22 +373,18 @@ def _decide_class(
     ]
     # A stage counts as missing for this class only if another class had it.
     last = max((e.label.stage for e in stages if e not in lost), default=0)
-    combined = _combine_class(name, stages, last)
-    official = _published_rows(name, published)
-    if published is not None and official["_timed"].any():
-        source = published.label.name
-        if lost or combined.issues or combined.rows.empty:
-            note = {source: "replaces missing sessions"} if stages else {}
-            return _ClassOrder(official, combined.issues, note)
-        return _check_published(combined, official, name, source)
-    if any(entry.label.stage for entry in lost) and not combined.rows.empty:
-        sessions = discovery._listing(entry.label.name for entry in lost)
-        text = f"{name}: positions unknown without the results of {sessions}."
-        rows = combined.rows.assign(
-            QualifyingPositionInClass=empty_column("Int64", combined.rows.index)
-        )
-        return _ClassOrder(rows, (*combined.issues, text), combined.notes)
-    return combined
+    if published is not None and published.of_class(name)["_timed"].any():
+        combined = _combine_class(name, stages, (), last)
+        if combined.rows.empty and not stages:
+            return _ClassOrder(_published_rows(name, published))
+        incomplete = bool(lost) or combined.rows.empty
+        return _apply_published(combined, name, published, incomplete)
+    combined = _combine_class(name, stages, lost, last)
+    if not combined.hidden_by:
+        return combined
+    sessions = discovery._listing(combined.hidden_by)
+    text = f"{name}: positions unknown without the results of {sessions}."
+    return replace(combined, issues=(*combined.issues, text))
 
 
 # --- Assembling the round ---------------------------------------------------
@@ -352,16 +398,17 @@ def _overall(
     Series do not rank the classes against each other in the same way, so it is
     left empty rather than computed from sessions split by class.
     """
-    if rows["Class"].nunique() == 1:
+    split = any(entry.label.classes for entry in stages)
+    if rows["Class"].nunique() == 1 and not split:
         return rows["QualifyingPositionInClass"]
     source = published
-    if source is None and len(stages) == 1:
+    if source is None and len(stages) == 1 and not split:
         source = stages[0]
-    if source is None or source.frame is None:
+    if source is None or source.frame is None or not source.overall:
         return empty_column("Int64", rows.index)
     ordered = _sorted_rows(source.frame)
     if published is not None:  # already in its final order
-        ordered = source.frame.sort_values(["_out", "_rank"], kind="stable")
+        ordered = _sort(source.frame, ["_out", "_rank"])
     ranked = ordered.loc[~ordered["_out"].astype(bool), "CarNumber"]
     places = pd.Series(range(1, len(ranked) + 1), index=ranked, dtype="Int64")
     overall = rows["CarNumber"].map(places).astype("Int64")
@@ -396,11 +443,9 @@ def _assemble(entries: Sequence[_Entry]) -> QualifyingOrder:
     stages = [entry for entry in entries if not entry.label.published]
     # The latest one, should there be several.
     orders = [e for e in reversed(entries) if e.label.published]
-    published = next(
-        (e for e in orders if e.frame is not None and not e.frame.empty), None
-    )
+    published = next((e for e in orders if e.frame is not None), None)
     issues = [f"{e.label.name}: {e.note}." for e in entries if e.note]
-    frames = [e.frame for e in entries if e.frame is not None and len(e.frame)]
+    frames = [e.frame for e in entries if e.frame is not None]
     if not frames:
         issues.append("No qualifying results.")
         return _finish(_no_rows(), entries, issues, {})
@@ -517,16 +562,19 @@ def _name_of(item: Any) -> str | None:
 
 
 def _unnamed_entries(results: Sequence[pd.DataFrame]) -> list[_Entry]:
-    """Number the stages by the given order, separately for each set of classes."""
+    """Number the stages by the given order, separately for each set of classes.
+
+    An unusable result could be of any class, so it counts as a stage of them all.
+    """
     entries: list[_Entry] = []
-    classes: list[set[str]] = []
+    classes: list[set[str] | None] = []
     for i, result in enumerate(results, 1):
         entry = _entry(QualifyingLabel(f"Result {i}"), result)
-        own = set() if entry.frame is None else set(entry.frame["Class"])
+        own = None if entry.frame is None else set(entry.frame["Class"])
         before = [
             earlier.label.stage
             for earlier, other in zip(entries, classes, strict=True)
-            if own & other
+            if own is None or other is None or own & other
         ]
         label = replace(entry.label, stage=max(before, default=-1) + 1)
         entries.append(replace(entry, label=label))
@@ -601,7 +649,8 @@ def qualifying_order(
         ``QualifyingPosition`` that :func:`~endurancepy.compute_standings` reads.
         ``Session`` and ``BestLapTime`` are those of the car's last stage.
         ``QualifyingPosition`` ranks all the classes together, and is missing
-        unless a source gives that order. Read ``.issues`` for what was missing
+        unless a source gives that order. The places that depend on a session
+        without usable results are missing too. Read ``.issues`` for what was missing
         and ``.sessions`` for what was combined. Issues are logged as warnings.
 
     Raises
@@ -610,12 +659,15 @@ def qualifying_order(
         If the round has no usable qualifying session, or has several races and
         ``race`` does not choose one. The message lists the choices.
     ValueError
-        If two sessions claim the same stage of a class, or the results are not
-        qualifying ones.
+        If two sessions claim the same stage of a class, or the results or their
+        names are not qualifying ones.
     """
     if isinstance(source, Event):
         return _from_event(source, race, laps)
     if isinstance(source, Mapping):
+        wrong = [key for key in source if not isinstance(key, str) or not key.strip()]
+        if wrong:
+            raise ValueError(f"The mapping keys must be session names, got {wrong}.")
         return _from_results(list(source.items()), race)
     if isinstance(source, (Session, pd.DataFrame)):
         source = [source]

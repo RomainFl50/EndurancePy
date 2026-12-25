@@ -123,6 +123,50 @@ def test_published_order_names_the_exclusion(archive: Archive) -> None:
     assert not order.issues
 
 
+HC_SESSION = {"202404201525_Qualifying HC": csv("1 HC 1:30.0", "2 HC 1:31.0", "3 HC -")}
+
+
+def test_cars_without_a_time_only_in_the_published_order(archive: Archive) -> None:
+    final = (
+        "POSITION;NUMBER;STATUS;TIME;CLASS\n1;1;Classified;1:30.0;HC\n"
+        "2;2;Classified;1:31.0;HC\n3;4;Classified;;HC\n4;3;Classified;;HC\n"
+        "5;5;Disqualified;;HC\n"
+    )
+    order = ep.qualifying_order(
+        archive({**HC_SESSION, "202404201600_Qualifying": final})
+    )
+    assert cars(order, "HC") == ["1", "2", "4", "3"]
+    assert order.CarNumber.tolist() == ["1", "2", "4", "3", "5"]
+    assert order.set_index("CarNumber").Session["4"] == "Qualifying"
+    assert not order.issues
+
+
+@pytest.mark.parametrize("corrected", [False, True])
+def test_cars_absent_from_the_published_order(
+    archive: Archive, corrected: bool
+) -> None:
+    first, second = ("2", "1") if corrected else ("1", "2")
+    final = (
+        f"POSITION;NUMBER;STATUS;TIME;CLASS\n1;{first};Classified;1:30.0;HC\n"
+        f"2;{second};Classified;1:31.0;HC\n"
+    )
+    order = ep.qualifying_order(
+        archive({**HC_SESSION, "202404201600_Qualifying": final})
+    )
+    assert cars(order, "HC") == [first, second]
+    assert order.CarNumber.tolist() == [first, second, "3"]
+    assert order.issues[-1] == "HC: 'Qualifying' does not list the cars 3."
+
+
+def test_header_only_hyperpole(archive: Archive) -> None:
+    empty = {**SPLIT, "202404201505_Hyperpole GT": csv()}
+    order = ep.qualifying_order(archive(empty))
+    assert cars(order, "GT") == [] and cars(order, "HC") == ["2", "1", "3"]
+    assert "Hyperpole GT: the session is empty." in order.issues
+    replaced = ep.qualifying_order(archive({**empty, **PUBLISHED}))
+    assert cars(replaced, "GT") == ["9", "8", "7"]
+
+
 def test_published_order_replaces_a_missing_session(archive: Archive) -> None:
     sessions = {**SPLIT, **PUBLISHED, "202404201505_Hyperpole GT": None}
     order = ep.qualifying_order(archive(sessions))

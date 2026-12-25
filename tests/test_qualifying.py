@@ -235,21 +235,60 @@ def test_hyperpole_without_qualifying_is_reported() -> None:
     assert "no results for Hyperpole 1" in order.issues[1]
 
 
-def test_empty_session_is_reported_and_skipped() -> None:
+@pytest.mark.parametrize("named", [True, False])
+def test_empty_hyperpole_does_not_give_the_pole_to_qualifying(named: bool) -> None:
+    empty = HYPERPOLE.iloc[:0]
     order = ep.qualifying_order(
-        {"Qualifying": QUALIFYING, "Hyperpole": HYPERPOLE.iloc[:0]}
+        {"Qualifying": QUALIFYING, "Hyperpole": empty} if named else [QUALIFYING, empty]
     )
-    assert places(order) == {"1": 1, "2": 2, "3": 3, "4": 4}
-    assert "Hyperpole: the session is empty." in order.issues
+    assert places(order) == {"1": None, "2": None, "3": None, "4": None}
+    assert order.QualifyingPosition.isna().all()
+    name = "Hyperpole" if named else "Result 2"
+    assert order.issues == (
+        f"{name}: the session is empty.",
+        f"HC: positions unknown without the results of {name!r}.",
+    )
+    standings = ep.compute_standings([order], points="wec_2024", per_class=True)
+    assert standings.Points.eq(0).all()
+    if not named:
+        return
     skipped = order.sessions[1]
     assert (skipped.name, skipped.used, skipped.cars) == ("Hyperpole", False, 0)
+
+
+def test_empty_first_hyperpole_keeps_the_places_of_the_second() -> None:
+    sessions = {
+        "Qualifying": QUALIFYING,
+        "Hyperpole 1": HYPERPOLE.iloc[:0],
+        "Hyperpole 2": HYPERPOLE,
+    }
+    order = ep.qualifying_order(sessions)
+    assert places(order) == {"2": 1, "1": 2, "3": None, "4": None}
+    assert "HC: positions unknown without the results of 'Hyperpole 1'." in (
+        order.issues
+    )
+
+
+def test_empty_hyperpole_concerns_only_its_class() -> None:
+    order = ep.qualifying_order(
+        {
+            "Qualifying": pd.concat([QUALIFYING, table(("8", "GT", 101))]),
+            "Hyperpole HC": HYPERPOLE.iloc[:0],
+            "Hyperpole GT": table(("8", "GT", 100)),
+        }
+    )
+    assert places(order, "GT") == {"8": 1}
+    assert set(places(order, "HC").values()) == {None}
 
 
 def test_session_without_any_time_does_not_decide() -> None:
     idle = table(("4", "HC", None), ("3", "HC", None))
     order = ep.qualifying_order({"Qualifying": QUALIFYING, "Hyperpole": idle})
-    assert places(order) == {"1": 1, "2": 2, "3": 3, "4": 4}
-    assert order.issues == ("HC: no car set a time in 'Hyperpole'.",)
+    assert set(places(order).values()) == {None}
+    assert order.issues == (
+        "HC: no car set a time in 'Hyperpole'.",
+        "HC: positions unknown without the results of 'Hyperpole'.",
+    )
     alone = ep.qualifying_order(idle)
     assert places(alone) == {"4": None, "3": None}
     assert alone.QualifyingPosition.isna().all()
@@ -326,6 +365,25 @@ def test_positions_can_come_from_the_class_or_the_times() -> None:
     assert places(ep.qualifying_order(times)) == places(QUALIFYING_ORDER)
     bare = QUALIFYING.drop(columns="BestLapTime")
     assert places(ep.qualifying_order(bare)) == places(QUALIFYING_ORDER)
+
+
+def test_overall_positions_are_not_made_from_class_positions() -> None:
+    result = table(("1", "HC", 90), ("2", "HC", 91), ("8", "GT", 100), ("9", "GT", 101))
+    by_class = result.drop(columns="Position").assign(PositionInClass=[1, 2, 1, 2])
+    for source in (by_class, result.drop(columns="Position")):
+        order = ep.qualifying_order(source)
+        assert places(order) == {"1": 1, "2": 2, "8": 1, "9": 2}
+        assert order.QualifyingPosition.isna().all()
+    assert ep.qualifying_order(result).QualifyingPosition.tolist() == [1, 2, 3, 4]
+    # The name says that other classes qualified elsewhere.
+    alone = ep.qualifying_order({"Qualifying HC": QUALIFYING})
+    assert alone.QualifyingPosition.isna().all()
+
+
+@pytest.mark.parametrize("name", [1, None, " "])
+def test_mapping_keys_must_be_session_names(name: Any) -> None:
+    with pytest.raises(ValueError, match="keys must be session names"):
+        ep.qualifying_order({name: QUALIFYING})
 
 
 def test_loaded_results_of_two_races() -> None:
