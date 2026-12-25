@@ -344,6 +344,7 @@ class Session:
         weather_source: bytes | str | os.PathLike[str] | None = None,
         results_source: bytes | str | os.PathLike[str] | None = None,
         season: str | None = None,
+        date: str | dt.date | None = None,
     ) -> None:
         """Load the session's data.
 
@@ -382,13 +383,22 @@ class Session:
             Al Kamel season id (e.g. ``"08_2018-2019"``). When given, the event's
             files are discovered from the portal and downloaded automatically
             (the event/session are matched against this session's names).
+        date:
+            Only with ``source``: the day the session started (``"2024-06-15"``),
+            or its local start time to within 12 hours. A file does not contain
+            it, and ``LapStartDate`` and ``start`` are ``NaT`` without it.
+            Sessions found in the archive are dated automatically.
 
         Raises
         ------
+        ValueError
+            If ``date`` is invalid, has a time zone, or comes without ``source``.
         SessionNotAvailableError
             If no public archive is available, access is restricted, or the
             upstream request/manifest is invalid.
         """
+        if date is not None and source is None:
+            raise ValueError("date only applies to the laps of a given source.")
         explicit = any(x is not None for x in (source, weather_source, results_source))
         if season is not None:
             self._load_via_discovery(season, laps=laps, weather=weather)
@@ -412,6 +422,7 @@ class Session:
             replace_weather=weather and laps and source is not None,
             # Given files stand for the whole session: there is nothing to search.
             weather_checked=self._weather_checked or source is not None,
+            date=date,
         )
 
     def _load_default(self, *, laps: bool, weather: bool) -> None:
@@ -475,6 +486,7 @@ class Session:
         self, files: dict[str, ResultFile], *, laps: bool, weather: bool
     ) -> None:
         """Load resolved files, shared by single-session and season discovery."""
+        from endurancepy.alkamel.discovery import session_datetime
 
         LOGGER.info(
             "Resolved files: %s",
@@ -494,6 +506,11 @@ class Session:
             weather_checked=weather,
             season=next((file.season for file in files.values()), None),
             keep=all(_is_settled(file) for file in files.values()),
+            date=(
+                session_datetime(files["analysis"].session)
+                if "analysis" in files
+                else None
+            ),
         )
 
     def _load_sources(
@@ -508,6 +525,7 @@ class Session:
         weather_checked: bool,
         season: str | None = None,
         keep: bool = True,
+        date: str | dt.date | None = None,
     ) -> None:
         """Parse all requested files before publishing or caching a new snapshot."""
         from endurancepy.alkamel.analysis import read_analysis
@@ -517,7 +535,7 @@ class Session:
         results = None if replace_laps else self._results
         weather = None if replace_weather else self._weather_data
         if source is not None:
-            loaded = read_analysis(self._read_source(source), session=self)
+            loaded = read_analysis(self._read_source(source), session=self, date=date)
             LOGGER.info("Parsed %d laps", len(loaded))
         if results_source is not None:
             results = read_classification(
@@ -616,6 +634,31 @@ class Session:
         if self._laps is None:
             raise DataNotLoadedError("Laps are not loaded; call Session.load() first.")
         return self._laps
+
+    @property
+    def start(self) -> pd.Timestamp:
+        """Local date and time at which the session clock started, from the laps.
+
+        It has no time zone. A race can start some seconds or minutes away from
+        the scheduled ``StartTime`` of :meth:`Event.get_sessions`. ``NaT`` for a
+        local file loaded without a ``date``, or without the time of day.
+        """
+        from endurancepy.alkamel.clock import session_start
+
+        return session_start(self.laps)
+
+    @property
+    def observed_duration(self) -> pd.Timedelta:
+        """Real time from the start to the last crossing of the line, by any car.
+
+        This is not the scheduled ``Duration`` of :meth:`Event.get_sessions`: a
+        race ends after its time limit, and a red flag can stop the session clock
+        (``laps["Time"]``) but not this duration. Without the time of day in the
+        file, such stoppages are unknown and left out. ``NaT`` without laps.
+        """
+        from endurancepy.alkamel.clock import observed_duration
+
+        return observed_duration(self.laps)
 
     @property
     def results(self) -> SessionResults:

@@ -17,6 +17,7 @@ src/endurancepy/
     matching.py        event/session names as typed -> folder names; never guesses
     analysis.py        Analysis CSV -> Laps — the core parser (stints, pit
                        in/out, positions, gaps, Hour, PitTime)
+    clock.py           time of day + session clock -> LapStartDate, start, duration
     classification.py  Classification CSV -> SessionResults
     weather.py         Weather CSV -> weather_data
     timeparse.py       tolerant duration parsing (SS.mmm … H:MM:SS.mmm, >24h)

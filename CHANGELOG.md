@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Session dates.** `LapStartDate` is filled for sessions found in the archive,
+  also over midnight and through a red flag that stops the session clock. For a
+  local file, give the day: `load(source=..., date="2024-06-15")` or
+  `read_analysis(..., date=...)`. `Session.start` and `Session.observed_duration`
+  give the real start and length of a loaded session, as opposed to the scheduled
+  ones of `Event.get_sessions()`. `Hour` is now right in files up to 2015, which
+  give the time of day to the minute: `15:01` was read as 15 minutes. Parsed
+  sessions in the cache are rebuilt once.
+
 ## [0.5.0] - 2026-12-25
 
 0.4.0 was tagged but never reached PyPI, because its deployment was not approved in

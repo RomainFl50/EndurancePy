@@ -113,6 +113,36 @@ You can also parse a file directly, without a `Session`:
 laps = ep.read_analysis("path/to/23_Analysis_Race.CSV")
 ```
 
+### Dates and duration
+
+`LapStartDate` is the date and local time, without a time zone, at which each lap
+started. The session itself has a start and a duration, taken from its laps:
+
+```python
+session = ep.get_session(2024, "WEC", "Spa", "Race")
+session.load()
+session.start  # 2024-05-11 13:01:04.011, scheduled at 13:00
+session.observed_duration  # 7:56:26.580, for a race of 6 hours
+session.laps["LapStartDate"]
+```
+
+`observed_duration` is the real time from the start to the last crossing of the
+line. It differs from the scheduled `Duration` of `event.get_sessions()`: this race
+was stopped for almost two hours. The session clock (`laps["Time"]`) stood still
+meanwhile, so `session.start + laps["Time"]` is not always a real time. Use
+`LapStartDate`.
+
+A local file does not contain its date, so `LapStartDate` and `start` are `NaT`
+unless you give the day on which the session started:
+
+```python
+session.load(source="23_Analysis_Race.CSV", date="2024-05-11")
+laps = ep.read_analysis("23_Analysis_Race.CSV", date="2024-05-11")
+```
+
+Files up to 2015 give the time of day to the minute, so their dates can be off by up
+to a minute. A lap without a lap time, session time or time of day has no date.
+
 ## Classification & track status
 
 `Session.results` is the official classification. When none is published it is
