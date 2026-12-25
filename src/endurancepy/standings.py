@@ -141,9 +141,13 @@ def _positions(frame: pd.DataFrame, column: str) -> pd.Series:
     return values.where(values.gt(0))
 
 
-def _bonuses(frame: pd.DataFrame, scheme: PointsScheme, per_class: bool) -> pd.Series:
-    """Calculate bonuses on the whole field, before aggregating by entrant."""
-    bonus = pd.Series(0.0, index=frame.index)
+def _bonuses(
+    frame: pd.DataFrame, scheme: PointsScheme, per_class: bool
+) -> pd.DataFrame:
+    """Calculate each bonus on the whole field, before aggregating by entrant."""
+    bonus = pd.DataFrame(
+        0.0, index=frame.index, columns=["Qualifying", "Pole", "FastestLap"]
+    )
     suffix = "InClass" if per_class else ""
     key = "QualifyingPosition" + suffix
     qualifying = (
@@ -152,7 +156,7 @@ def _bonuses(frame: pd.DataFrame, scheme: PointsScheme, per_class: bool) -> pd.S
         else None
     )
     if scheme.qualifying_fraction and qualifying is not None:
-        bonus += (
+        bonus["Qualifying"] = (
             qualifying.map(lambda p: _points_for(p, scheme.points, scheme.tail_points))
             * scheme.qualifying_fraction
         )
@@ -168,7 +172,7 @@ def _bonuses(frame: pd.DataFrame, scheme: PointsScheme, per_class: bool) -> pd.S
                 .rank(method="min")
             )
         if grid is not None:
-            bonus.loc[grid.eq(1).fillna(False)] += scheme.pole_bonus
+            bonus.loc[grid.eq(1).fillna(False), "Pole"] = scheme.pole_bonus
     if scheme.fastest_lap_bonus and "BestLapTime" in frame:
         best = frame["BestLapTime"]
         target = (
@@ -176,7 +180,8 @@ def _bonuses(frame: pd.DataFrame, scheme: PointsScheme, per_class: bool) -> pd.S
             if per_class
             else best.min()
         )
-        bonus.loc[best.eq(target).fillna(False)] += scheme.fastest_lap_bonus
+        fastest = best.eq(target).fillna(False)
+        bonus.loc[fastest, "FastestLap"] = scheme.fastest_lap_bonus
     return bonus
 
 
@@ -219,8 +224,9 @@ def compute_standings(
     Every row of an entrant scores, so by="Manufacturer" adds up all its cars.
     The WEC manufacturers' title counts only the best placed one: pass
     best_only=True to keep the best row per entrant and round, whichever preset
-    is used. The other cars keep their places, and so the points of the cars
-    behind them do not change.
+    is used. Each bonus still counts once if any of its cars earned it, such as
+    the pole of a car that retired. The other cars keep their places, and so the
+    points of the cars behind them do not change.
     See docs/standings.md for bonus columns and eligibility assumptions.
     """
     scheme = _resolve_points(points)
@@ -259,7 +265,12 @@ def compute_standings(
             if not np.isfinite(scores).all():
                 raise ValueError("Source scoring requires complete finite Points")
         else:
-            scores = _bonuses(result, scheme, per_class)
+            bonuses = _bonuses(result, scheme, per_class)
+            if best_only:
+                # A bonus belongs to the entrant, whichever of its cars earned it.
+                keys = [result[by], *([result["Class"]] if per_class else [])]
+                bonuses = bonuses.groupby(keys).transform("max")
+            scores = bonuses.sum(axis=1)
 
         # The CSV can assign an ordinal even to a retired or excluded car.
         positions = (
