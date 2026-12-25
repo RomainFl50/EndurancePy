@@ -21,6 +21,15 @@ import endurancepy as ep
 ep.Cache.enable_cache("./endurancepy-cache")  # directory must exist
 ```
 
+## See the warnings
+
+Missing or contradictory data is logged, and the log is silent by default. Turn it on
+to see why a table is empty or incomplete:
+
+```python
+ep.set_log_level("WARNING")
+```
+
 ## Load a session
 
 ```python
@@ -386,6 +395,8 @@ surrounding spaces. Both views use the latest spelling in input order, so
 `ENSO` and `Enso` share one column in the pivot. Laps missing a class,
 manufacturer, car number, lap number or positive lap time are skipped.
 Unloaded races and rounds with no eligible laps are skipped with a warning.
+The WEC lap files of 2012 to 2014 give no class or manufacturer, so those seasons
+return an empty table. `season_form` works there, because it uses the results.
 
 Each car contributes its median lap time. `MedianLap` is the median of those
 car medians, so a car that ran longer gets the same weight as a car that retired

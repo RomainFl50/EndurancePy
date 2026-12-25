@@ -222,11 +222,12 @@ def compute_standings(
     base table. Source mode requires complete Points and bypasses scoring.
 
     Every row of an entrant scores, so by="Manufacturer" adds up all its cars.
-    The WEC manufacturers' title counts only the best placed one: pass
+    The 2024 WEC manufacturers' title counts only the best placed one: pass
     best_only=True to keep the best row per entrant and round, whichever preset
     is used. Each bonus still counts once if any of its cars earned it, such as
     the pole of a car that retired. The other cars keep their places, and so the
-    points of the cars behind them do not change.
+    points of the cars behind them do not change. The 2025 title counts every
+    entered car: keep the default.
     See docs/standings.md for bonus columns and eligibility assumptions.
     """
     scheme = _resolve_points(points)
