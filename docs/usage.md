@@ -245,6 +245,27 @@ It is false when only green or chequered flags were observed. Without flags
 in the window, or with unknown codes and no confirmed neutralisation, it is
 missing. Use the full session to include all observations and rivals.
 
+### Driver day/night pace and stint extremes
+
+For long races, two driver-level tables build on the same clean/green lap
+selection:
+
+```python
+ep.day_night_pace(session)  # day vs night lap counts, medians and delta
+ep.day_night_pace(session, night_start=21.0, night_end=5.5)  # custom night window
+ep.best_worst_stints(session)  # best and worst eligible stints (default min_laps=5)
+```
+
+`day_night_pace` uses `Hour` — the clock time at the finish line, so each lap
+belongs to the period in which it ends — with the same half-open
+`[night_start % 24, night_end % 24)` convention as `plotting.add_day_night`
+(wrapping across midnight). It leaves a period missing (`<NA>` / `NaT`) when a
+driver has no counted laps in it. `best_worst_stints` drops stints with fewer
+than `min_laps` counted laps (default `5`) and leaves `Worst*` missing when a
+driver has only one eligible stint. Neither table corrects for weather or
+traffic, so check `BestLaps` / `WorstLaps` (and `DayLaps` / `NightLaps`) when
+interpreting the figures.
+
 ## Seasons, charts and data limits
 
 - [Season loading and championship standings](standings.md)

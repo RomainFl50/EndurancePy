@@ -30,6 +30,8 @@ TABLES: dict[str, Callable[[Any], pd.DataFrame]] = {
     "track_intervals": ep.track_intervals,
     "time_lost": ep.time_lost,
     "driver_pace": lambda laps: ep.driver_pace([laps]),
+    "day_night_pace": ep.day_night_pace,
+    "best_worst_stints": ep.best_worst_stints,
 }
 
 RACE = reference.synthetic_race(1, cars=6, laps=30)

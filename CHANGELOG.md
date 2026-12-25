@@ -21,6 +21,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `undercuts()` compares same-class rivals across staggered pit stops, showing
   who was adjacent, the gaps, who gained time, order changes and recorded
   neutralisations.
+- `day_night_pace` and `best_worst_stints` (`endurancepy.drivers`): per-driver
+  day vs night median pace and lap counts (using `Hour` with configurable night
+  hours, matching `plotting.add_day_night`) and each driver's fastest and
+  slowest eligible stints by median pace.
 
 ### Fixed
 
