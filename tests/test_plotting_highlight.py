@@ -572,3 +572,70 @@ def test_highlight_colours_are_readable(template: str) -> None:
     for line in fig.data[:6]:
         pair = sorted((luminance(line.line.color), luminance(background)))
         assert (pair[1] + 0.05) / (pair[0] + 0.05) >= 3
+
+
+def _two_classes(results: pd.DataFrame) -> Session:
+    """Cars 7 and 8 in Hypercar and car 83 in LMGT3, with these results."""
+    field = [
+        _laps("HYPERCAR", {"8": 100, "7": 101}),
+        _laps("LMGT3", {"83": 120}),
+    ]
+    return _session(results, Laps(pd.concat(field, ignore_index=True)))
+
+
+def test_a_classification_with_some_classes_missing() -> None:
+    session = _two_classes(
+        pd.DataFrame(
+            {
+                "CarNumber": ["8", "7", "83"],
+                "Class": [pd.NA, pd.NA, "LMGT3"],
+                "Position": [1, 2, 3],
+                "Status": ["Retired", "Classified", "Classified"],
+            }
+        )
+    )
+    hypercars = session.laps.pick_classes("HYPERCAR")
+    for chart in LINES:
+        assert _shown(chart(hypercars, highlight=1)) == ["7"]
+        assert [t.name for t in chart(session, highlight=1).data] == ["7", "83", "8"]
+
+
+def test_a_number_alone_only_counts_when_it_is_unambiguous() -> None:
+    # Two rows of car 7 without a class, then one that belongs to another class.
+    for classes in ([pd.NA, pd.NA, "HYPERCAR"], ["LMP2", "LMP3", "HYPERCAR"]):
+        results = pd.DataFrame(
+            {"CarNumber": ["7", "7", "8"], "Class": classes, "Position": [1, 2, 3]}
+        )
+        laps = _two_classes(results).laps.pick_classes("HYPERCAR")
+        assert _shown(plot_gap(laps, highlight=1)) == ["8"]
+    # The exact class comes first.
+    results["Class"] = ["HYPERCAR", pd.NA, "HYPERCAR"]
+    laps = _two_classes(results).laps.pick_classes("HYPERCAR")
+    assert _shown(plot_gap(laps, highlight=1)) == ["7"]
+
+
+@pytest.mark.parametrize("chart", CHARTS)
+def test_laps_that_a_chart_cannot_draw(chart: Any) -> None:
+    bare = pd.DataFrame({"CarNumber": ["7"], "LapNumber": [1]})
+    blank = bare.assign(Time=pd.NaT, LapTime=pd.NaT, GapToLeader=pd.NaT, Stint=np.nan)
+    for source in (bare, blank):
+        for highlight in (["7"], True):
+            fig = chart(source, highlight=highlight)
+            assert not fig.data
+            (note,) = fig.layout.annotations
+            assert note.text == "No data here for car 7"
+        with pytest.raises(ValueError, match="no laps of car 404"):
+            chart(source, highlight=["404"])
+        assert not chart(source).layout.annotations
+    # Without laps, there is no car to look for.
+    for source in (pd.DataFrame(), bare.iloc[:0], bare.drop(columns="LapNumber")):
+        fig = chart(source, highlight=["404"])
+        assert not fig.data and not fig.layout.annotations
+
+
+def test_reference_between_laps_that_no_car_links() -> None:
+    # The laps that are known take 100 and 101 s, so lap 3 takes 100.5 s.
+    field = {"7": {1: 100, 2: 200}, "8": {3: 303, 4: 404}}
+    assert _deltas(_drive(field)) == {"8": [0, 0], "7": [2.5, 2.5]}
+    # No lap is known here: the times since the start give 100 s a lap.
+    assert _deltas(_drive({"7": {1: 100}, "8": {3: 300}})) == {"8": [0], "7": [0]}

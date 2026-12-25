@@ -67,18 +67,26 @@ bring out a few cars with `highlight`:
 ```python
 hypercars = session.laps.pick_classes("HYPERCAR")
 
-plotting.plot_race_trace(hypercars, highlight=True).show()  # the first five
+fig = plotting.plot_race_trace(hypercars, highlight=True)  # the first five
+plotting.add_track_status(fig, hypercars)  # the laps of the class, not the session
+fig.show()
+
 plotting.plot_gap(hypercars, in_class=True, highlight=3).show()  # the first three
 plotting.plot_strategy(hypercars, highlight=["7", "007"]).show()  # these two cars
 ```
 
 Each highlighted car has its own colour, the same on the three charts for the same
 laps and the same `highlight`. There are six colours: from the seventh car on, they
-come back with another dash, or a pattern on the bars. On the trace and the gaps, the
+come back with another dash, or a pattern on the bars. After 24 cars, the whole style
+repeats. On the trace and the gaps, the
 other cars are grey and hidden: click one in the legend to show it, and the axis
 adapts. A double-click shows one car alone, and a second one shows every car. On the
 strategy chart, the other cars stay in grey and the rows are in finishing order. A
 highlighted car that a chart cannot draw is named above it.
+
+For the chart of one class, pass the laps of that class to `add_track_status` and
+`add_day_night` too, not the session: the bands are counted in the laps of the leader,
+so on a slower class those of the session are drawn several laps too late.
 
 - **Finishing order.** It comes from the published classification, when the session
   holds one. Cars that are not classified, such as a leader that retired, come last.
@@ -95,7 +103,8 @@ highlighted car that a chart cannot draw is named above it.
   lap axis explains their symbols.
 - **Several classes** count as one field, in overall order. If the laps hold a car
   number twice, in two classes, `highlight` raises `ValueError`: pass one class. It also
-  does so when you name a car without laps, unless there are no laps at all.
+  does so when you name a car without laps. If there are no laps at all, the figure is
+  empty.
 
 ### Stop durations on the strategy chart
 

@@ -22,6 +22,7 @@ from endurancepy.plotting._common import (
     _to_timedelta_series,
 )
 from endurancepy.plotting._highlight import (
+    _blank,
     _checked_highlight,
     _choose,
 )
@@ -101,8 +102,10 @@ def plot_strategy(
     highlight:
         Give a few cars their own colour, the same as in :func:`plot_race_trace`,
         where the argument is described. From the seventh car on, the colours come
-        back with a pattern. The others stay visible, in grey, and the rows are in
-        finishing order.
+        back with a pattern; from the 25th, both do. The others stay visible, in
+        grey, and the rows are in finishing order. A highlighted car that has laps
+        but no stint is named on the chart. A ``source`` without any lap gives an
+        empty figure.
 
     Each car gets a horizontal bar per stint along the lap axis; the gaps/borders
     between a car's bars mark its pit stops. Bars are coloured by class (one
@@ -119,15 +122,15 @@ def plot_strategy(
             f"show_stop_durations must be True or False, not {show_stop_durations!r}"
         )
     wanted = _checked_highlight(highlight)
+    chosen = _choose(wanted, source, _prep(source)) if wanted else None
     frame = _laps_frame(source)
     if frame.empty or not _has_columns(frame, "CarNumber", "LapNumber", "Stint"):
-        return go.Figure(layout={"title": title})
+        return _blank(go.Figure(layout={"title": title}), chosen)
 
     frame = frame.dropna(subset=["CarNumber", "LapNumber", "Stint"])
     if frame.empty:
-        return go.Figure(layout={"title": title})
+        return _blank(go.Figure(layout={"title": title}), chosen)
 
-    chosen = _choose(wanted, source, _prep(source)) if wanted else None
     frame = frame.copy()
     frame["_car"] = _clean_car_series(frame["CarNumber"])
     frame["_klass"] = _clean_class_series(frame)

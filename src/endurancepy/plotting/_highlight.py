@@ -61,6 +61,13 @@ class _Highlight:
             )
 
 
+def _blank(fig: Any, highlight: _Highlight | None) -> Any:
+    """A chart with nothing to draw: it names the highlighted cars, if any."""
+    if highlight is not None:
+        highlight.note_missing(fig, ())
+    return fig
+
+
 def _is_whole(value: Any) -> bool:
     """Whether ``value`` is an integer (numpy counts durations as integers)."""
     return (
@@ -123,6 +130,9 @@ def _finishing_order(source: Any, frame: pd.DataFrame) -> list[str]:
     The published classification decides, and cars that it does not classify come
     last. Cars without a position there, or all of them without a classification,
     are in the order of these laps: distance, then elapsed time.
+
+    A car is found by class and number. When its class is unknown, in the laps or in
+    the classification, the number alone is enough if a single row can be meant.
     """
     class_of = _class_by_car(frame)
     elapsed = _to_timedelta_series(frame["Time"]) if "Time" in frame.columns else pd.NaT
@@ -138,33 +148,43 @@ def _finishing_order(source: Any, frame: pd.DataFrame) -> list[str]:
     results = _published(source)
     if results is None or results.empty:
         return on_the_road
-    classes = _clean_class_series(results)
-    if classes.eq(_UNKNOWN_CLASS).all():
-        class_of = {}
     position = pd.to_numeric(results["Position"], errors="coerce").astype("float64")
-    ranks: dict[tuple[str | None, str], tuple[int, float]] = {}
+    unknown = _name_key(_UNKNOWN_CLASS)
+    rows: dict[str, list[tuple[str, tuple[int, float]]]] = {}
     for car, klass, place, out in zip(
         _clean_car_series(results["CarNumber"]),
-        classes.map(_name_key),
+        _clean_class_series(results).map(_name_key),
         position.fillna(np.inf),
         is_unclassified(results["Status"]),
         strict=True,
     ):
         rank = (2 if out else 0 if np.isfinite(place) else 1, place)
-        ranks.setdefault((klass, car), rank)
-        ranks.setdefault((None, car), rank)  # for a car whose class is unknown
+        rows.setdefault(car, []).append((klass, rank))
+
+    def rank_of(car: str) -> tuple[int, float]:
+        own = class_of.get(car, unknown)
+        found = rows.get(car, [])
+        exact = [rank for klass, rank in found if klass == own != unknown]
+        loose = [rank for klass, rank in found if unknown in (klass, own)]
+        if exact:
+            return exact[0]
+        return loose[0] if len(loose) == 1 else (1, np.inf)
+
     # The sort is stable, so ties keep the order of the laps.
-    return sorted(
-        on_the_road, key=lambda car: ranks.get((class_of.get(car), car), (1, np.inf))
-    )
+    return sorted(on_the_road, key=rank_of)
 
 
-def _choose(wanted: int | list[str], source: Any, frame: pd.DataFrame) -> _Highlight:
-    """Apply a :func:`_checked_highlight` value to a frame that has laps.
+def _choose(
+    wanted: int | list[str], source: Any, frame: pd.DataFrame
+) -> _Highlight | None:
+    """Apply a :func:`_checked_highlight` value; ``None`` without it or without laps.
 
-    ``frame`` holds every car of the source, before a chart drops the laps that it
-    cannot draw: a car then has the same colour on all the charts.
+    ``frame`` comes from :func:`_prep`. It holds every car of the source, before a
+    chart drops the laps that it cannot draw: a car then has the same colour on all
+    the charts.
     """
+    if not wanted or frame.empty:
+        return None
     order = _finishing_order(source, frame)
     if isinstance(wanted, int):
         cars = order[:wanted]

@@ -21,6 +21,7 @@ from endurancepy.plotting._common import (
     _to_timedelta_series,
 )
 from endurancepy.plotting._highlight import (
+    _blank,
     _checked_highlight,
     _choose,
     _Highlight,
@@ -224,8 +225,10 @@ def plot_gap(
 ) -> go.Figure:
     """Gap to the (class) leader in seconds vs lap number, one line per car.
 
-    ``highlight`` brings out a few cars, as in :func:`plot_race_trace`. Use it on
-    the laps of one class, with ``in_class=True``.
+    ``highlight`` brings out a few cars and raises ``ValueError`` as in
+    :func:`plot_race_trace`. Use it on the laps of one class, with ``in_class=True``.
+    A highlighted car that has laps but no gap is named on the chart. A ``source``
+    without any lap gives an empty figure.
     """
     go = _import_go()
     wanted = _checked_highlight(highlight)
@@ -233,9 +236,9 @@ def plot_gap(
     title = title or ("Gap to class leader" if in_class else "Gap to leader")
     fig = go.Figure(layout={"title": title})
     frame = _prep(source)
+    chosen = _choose(wanted, source, frame)
     if frame.empty or column not in frame.columns:
-        return fig
-    chosen = _choose(wanted, source, frame) if wanted else None
+        return _blank(fig, chosen)
     raw_gap = frame[column]
     if pd.api.types.is_numeric_dtype(raw_gap):
         secs = pd.to_numeric(raw_gap, errors="coerce")
@@ -244,7 +247,7 @@ def plot_gap(
     frame["_gap"] = secs
     frame = frame.dropna(subset=["_gap"]).copy()
     if frame.empty:
-        return fig
+        return _blank(fig, chosen)
 
     _car_lines(
         fig,
@@ -452,7 +455,8 @@ def _field_trace(frame: pd.DataFrame, leader: str) -> pd.Series:
 
     The times are differences of ``Time``, the clock that is plotted, and not
     ``LapTime``, which also counts a stoppage of that clock. A car that misses a lap
-    is taken at an even pace between its crossings on both sides.
+    is taken at an even pace between its crossings on both sides. Where no car links
+    two laps, the reference takes the median lap of the field.
     """
     elapsed = frame["_Time"].dt.total_seconds()
     crossings = (
@@ -462,11 +466,16 @@ def _field_trace(frame: pd.DataFrame, leader: str) -> pd.Series:
         .sort_index()
         .interpolate(method="index", limit_area="inside")
     )
-    reference = crossings.diff().median(axis=1).fillna(0.0).cumsum()
+    laps = crossings.index.to_series()
+    steps = crossings.diff().median(axis=1)
+    lap = (steps / laps.diff()).median()
+    if pd.isna(lap):  # one crossing per car: count from the start of the session
+        lap = (elapsed / frame["LapNumber"]).median()
+    reference = steps.fillna(lap * laps.diff()).fillna(0.0).cumsum()
     late = (crossings[leader] - reference).dropna()
     first, last = late.index[0], late.index[-1]
     slope = (late[last] - late[first]) / (last - first) if last > first else 0.0
-    reference += late[first] + slope * (reference.index.to_numpy() - first)
+    reference += late[first] + slope * (laps - first)
     return frame["LapNumber"].map(reference) - elapsed
 
 
@@ -494,10 +503,10 @@ def plot_race_trace(
 
     ``highlight`` makes one class of a large field readable: pass the laps of that
     class. ``True`` brings out its first five cars, a number that many, and a list
-    of car numbers those cars. Each has its own colour; from the seventh car on, the
-    colours come back with another dash. The other cars are grey and hidden: click
-    one in the legend to show it, with its undercuts. A highlighted car that cannot
-    be drawn is named on the chart. Several classes, or none, count as one field.
+    of car numbers those cars. Each has its own colour. From the seventh car on, the
+    colours come back with another dash; from the 25th, both do. The other cars are
+    grey and hidden: click one in the legend to show it, with its undercuts. Several
+    classes, or none, count as one field.
 
     - The order is the finishing order: the published classification when the session
       holds one, with the cars that are not classified last, or else distance then
@@ -508,27 +517,30 @@ def plot_race_trace(
     - The distance between two lines on a lap is the difference between the recorded
       elapsed times. It is not the gap on track when the clock of a car stopped: see
       :func:`endurancepy.track_intervals`.
+    - A highlighted car that has laps but no elapsed time is named on the chart, even
+      when there is nothing else to draw. A ``source`` without any lap gives an empty
+      figure, whatever cars ``highlight`` names.
 
     Raises ``ValueError`` if ``undercuts`` is neither a boolean nor such a table, or
     if the table has missing or invalid values. Also raises it if ``highlight`` is
-    something else or, when ``source`` has laps, if it names a car that has none or
-    if two classes share a car number.
+    something else or, as soon as ``source`` has a lap, if it names a car that has
+    none or if two classes share a car number.
     """
     go = _import_go()
     exchanges = None if _is_flag(undercuts) else _checked_undercuts(undercuts)
     wanted = _checked_highlight(highlight)
     fig = go.Figure(layout={"title": title})
     frame = _prep(source)
+    chosen = _choose(wanted, source, frame)
     # The reference of ``highlight`` does not need the lap times.
-    needed = ("Time",) if wanted else ("Time", "LapTime")
+    needed = ("Time",) if chosen else ("Time", "LapTime")
     if frame.empty or not _has_columns(frame, *needed):
-        return fig
-    chosen = _choose(wanted, source, frame) if wanted else None
+        return _blank(fig, chosen)
     for column in needed:
         frame[f"_{column}"] = _to_timedelta_series(frame[column])
     frame = frame.dropna(subset=[f"_{column}" for column in needed]).copy()
     if frame.empty:
-        return fig
+        return _blank(fig, chosen)
     hover = "Car %{fullData.name}<br>Lap %{x} · Δ%{y:+.1f}s"
     if chosen:
         drawn = set(frame["_car"])

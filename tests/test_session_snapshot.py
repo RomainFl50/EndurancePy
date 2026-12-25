@@ -240,3 +240,10 @@ def test_restored_results_are_published(portal: Portal) -> None:
     alone = _session()
     alone.load(laps=False, results_source=_FILES["05_Classification_Race.CSV"])
     assert alone._results_published
+
+
+def test_a_session_saved_by_an_older_version_has_no_published_results() -> None:
+    state = {k: v for k, v in vars(_session()).items() if k != "_results_published"}
+    old = Session.__new__(Session)
+    old.__dict__.update(state)
+    assert old._results_published is False

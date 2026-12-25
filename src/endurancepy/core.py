@@ -311,6 +311,10 @@ class Session:
     Edits do not invalidate previously derived results or track status.
     """
 
+    #: Whether ``_results`` is the classification of the source, not an estimate.
+    #: Set here so that a session pickled by an older version has it too.
+    _results_published: bool = False
+
     def __init__(
         self,
         year: int,
@@ -326,8 +330,6 @@ class Session:
         self.default_season = default_season
         self._laps: Laps | None = None
         self._results: SessionResults | None = None
-        # Whether _results is the classification of the source, not an estimate.
-        self._results_published = False
         self._weather_data: pd.DataFrame | None = None
         self._track_status: pd.DataFrame | None = None
         self._clock = SessionClock()
