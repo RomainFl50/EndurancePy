@@ -9,6 +9,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.6.0] - 2026-12-25
 
+### Behaviour changes: what differs from 0.5.0
+
+- **Breaking label change for `SF`.** Al Kamel `SF` now yields `SafetyCar`
+  instead of `SlowZone` in `Session.track_status["Status"]` and
+  `status_for_flag()`. Update filters on the derived status to use `SafetyCar`.
+  Raw lap flags (`laps["TrackStatus"]`) and timeline `Message` keep their
+  original codes. Charts show consecutive `SF` and `SC` laps as one orange
+  safety-car band.
+- **Parsed sessions in the cache are rebuilt once**, on first use of each
+  session (`PARSER_VERSION = 3`), so cached sessions gain `LapStartDate` and
+  the pre-2016 `Hour` fix.
+
 ### Added
 
 - **Session dates.** `LapStartDate` is filled for sessions found in the archive,
@@ -16,7 +28,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   local file, give the day: `load(source=..., date="2024-06-15")` or
   `read_analysis(..., date=...)`. `Session.start` and `Session.observed_duration`
   give the real start and length of a loaded session, as opposed to the scheduled
-  ones of `Event.get_sessions()`. Parsed sessions in the cache are rebuilt once.
+  ones of `Event.get_sessions()`.
 - `track_intervals()` reports the time and signed lap difference to the car
   ahead at each sector end and the finish, with filters for cars, pairs and
   same-class traffic.
@@ -46,11 +58,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - On Linux, a script that ended just after loading a session from the cache could
   abort with `terminate called without an active exception` (exit code -6). It was
   seen with Python 3.10 and pandas 2.3. The loaded data was not affected.
-- **Breaking label change** — Al Kamel `SF` now yields `SafetyCar` instead of
-  `SlowZone` in `Session.track_status["Status"]` and `status_for_flag()`.
-  Update filters on the derived status to use `SafetyCar`. The raw lap flags
-  and timeline `Message` keep their original codes. Charts show consecutive
-  `SF` and `SC` laps as one orange safety-car band.
 
 ## [0.5.0] - 2026-12-25
 

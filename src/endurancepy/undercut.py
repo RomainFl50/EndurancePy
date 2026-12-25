@@ -135,8 +135,8 @@ def undercuts(
     strictly between them at the opening lap count.
 
     This reports what happened, not why. Traffic, stop length and neutralisations
-    also move the gap. ``Neutralised`` marks a known yellow, slow zone, Code 60,
-    FCY, safety car (including VSC) or red flag recorded by any car from the
+    also move the gap. ``Neutralised`` marks a known yellow, Code 60, FCY,
+    safety car (including VSC) or red flag recorded by any car from the
     earlier opening crossing through the later closing crossing. It is false
     for GF/FF alone and missing for no observations or unresolved codes.
     A neutralisation between observations can go undetected.
