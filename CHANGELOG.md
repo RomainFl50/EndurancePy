@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `day_night_pace` and `best_worst_stints` (`endurancepy.drivers`): per-driver
+  day vs night median pace and lap counts (using `Hour` with configurable night
+  hours, matching `plotting.add_day_night`) and each driver's fastest and
+  slowest eligible stints by median pace.
+
 ## [0.5.0] - 2026-12-25
 
 0.4.0 was tagged but never reached PyPI, because its deployment was not approved in

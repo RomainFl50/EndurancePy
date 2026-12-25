@@ -149,6 +149,23 @@ Pace figures use laps that started and ended under green, without the opening la
 Pass `green_only=False` to `stint_summary` or `driver_summary` to include laps under
 safety car or full-course yellow, which can dominate the figures.
 
+### Driver day/night pace and stint extremes
+
+For long races, two driver-level tables build on the same clean/green lap
+selection:
+
+```python
+ep.day_night_pace(session)  # day vs night lap counts, medians and delta
+ep.day_night_pace(session, night_start=21.0, night_end=5.5)  # custom night window
+ep.best_worst_stints(session, min_laps=3)  # best and worst eligible stints per driver
+```
+
+`day_night_pace` uses `Hour` with the same half-open `[night_start, night_end)`
+convention as `plotting.add_day_night` (wrapping across midnight) and leaves a
+period missing (`<NA>` / `NaT`) when a driver has no counted laps in it.
+`best_worst_stints` drops stints with fewer than `min_laps` counted laps and
+leaves `Worst*` missing when a driver has only one eligible stint.
+
 ## Seasons, charts and data limits
 
 - [Season loading and championship standings](standings.md)

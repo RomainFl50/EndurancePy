@@ -25,6 +25,7 @@ from endurancepy.alkamel.analysis import read_analysis
 from endurancepy.alkamel.classification import read_classification
 from endurancepy.alkamel.weather import read_weather
 from endurancepy.cache import Cache
+from endurancepy.drivers import best_worst_stints, day_night_pace
 from endurancepy.events import (
     Event,
     EventSchedule,
@@ -70,7 +71,9 @@ __all__ = [
     "Standings",
     "__version__",
     "battles",
+    "best_worst_stints",
     "compute_standings",
+    "day_night_pace",
     "driver_pace",
     "driver_summary",
     "enable_console_logging",
