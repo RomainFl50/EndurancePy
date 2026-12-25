@@ -18,10 +18,13 @@ you can keep customising it (e.g. `fig.update_layout(template="plotly_dark")`)
 and then `fig.show()` / `fig.write_html("out.html")`.
 
 ```python
+from pathlib import Path
+
 import endurancepy as ep
 from endurancepy import plotting
 
-ep.Cache.enable_cache("./cache")
+Path("endurancepy-cache").mkdir(exist_ok=True)
+ep.Cache.enable_cache("endurancepy-cache")
 session = ep.get_session(2025, "WEC", "Spa", "Race")
 session.load()
 ```

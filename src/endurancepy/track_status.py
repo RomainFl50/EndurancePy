@@ -20,6 +20,7 @@ FLAG_STATUS: dict[str, str] = {
     "FCY": "FullCourseYellow",
     "SC": "SafetyCar",
     "SF": "SafetyCar",  # Al Kamel's safety-car flag in WEC and ELMS
+    "VSC": "VirtualSafetyCar",
     "FF": "Chequered",
     "CODE60": "Code60",
     "C60": "Code60",

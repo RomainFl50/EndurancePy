@@ -24,6 +24,7 @@ def test_status_for_flag_mapping() -> None:
     assert status_for_flag("GF") == "GreenFlag"
     assert status_for_flag("fcy") == "FullCourseYellow"
     assert status_for_flag(" sf ") == status_for_flag("SC") == "SafetyCar"
+    assert status_for_flag("vsc") == "VirtualSafetyCar"
     assert status_for_flag("C60") == "Code60"
     assert status_for_flag("ZZ") == "ZZ"  # unknown passes through (upper-cased)
 

@@ -233,3 +233,11 @@ def test_safety_car_flags_count_together_without_times() -> None:
     laps = pd.DataFrame({"LapNumber": [1, 1, 1], "TrackStatus": ["GF", "SF", "SC"]})
     layout = plotting.add_track_status(go.Figure(), laps).layout
     assert [a.text for a in layout.annotations] == ["Safety car"]
+
+
+def test_vsc_is_shaded_in_add_track_status() -> None:
+    go = pytest.importorskip("plotly.graph_objects")
+    laps = pd.DataFrame({"LapNumber": [1, 2, 3], "TrackStatus": ["GF", "VSC", "GF"]})
+    layout = plotting.add_track_status(go.Figure(), laps).layout
+    assert [(s.x0, s.x1) for s in layout.shapes] == [(1.5, 2.5)]
+    assert [a.text for a in layout.annotations] == ["VSC"]

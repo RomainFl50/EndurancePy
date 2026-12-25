@@ -22,6 +22,7 @@ if TYPE_CHECKING:
 _NEUTRAL_STATUS: dict[str, tuple[str, str]] = {
     "FullCourseYellow": ("#F1C40F", "FCY"),
     "SafetyCar": ("#E67E22", "Safety car"),
+    "VirtualSafetyCar": ("#E67E22", "VSC"),
     "Code60": ("#F39C12", "Code 60"),
     "Yellow": ("#F1C40F", "Yellow"),
     "RedFlag": ("#E74C3C", "Red flag"),
