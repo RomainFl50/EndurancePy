@@ -29,6 +29,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   day vs night median pace and lap counts (using `Hour` with configurable night
   hours, matching `plotting.add_day_night`) and each driver's fastest and
   slowest eligible stints by median pace.
+- `plot_strategy` gives the duration of the stop that ended each stint in its
+  hover, and writes it on the bars with `show_stop_durations=True`.
+- `plot_race_trace(undercuts=True)` marks the pit exchanges where two adjacent
+  cars of a class swapped places. A filtered `undercuts()` table can be passed
+  instead.
 
 ### Fixed
 
