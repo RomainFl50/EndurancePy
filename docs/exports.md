@@ -29,7 +29,7 @@ includes `NOTICE.txt`, which gives the data notice, EndurancePy version and file
 from the **latest** export. Writing a second format with overwrite leaves the
 first format's tables in place. Use a fresh directory for each session. If a
 write fails, EndurancePy rolls back the changes. If recovery fails too, the
-error names the affected files and the directory holding backups.
+error names the backup of each file to restore and each new file to remove.
 
 ## What survives
 
@@ -77,7 +77,9 @@ the guarantee applies only to the original export.
 Durations use hours, minutes and seconds, for example `0:01:58.056` or
 `-26:00:00.000000001`. Sort after conversion to durations, since hours can exceed
 24 and fractional seconds have three to nine digits. Missing cells are blank.
-An empty string is `\E`. The writer prefixes possible formula text
+An empty string is `\E`. `read_export` returns ready-made durations: prefer it to
+`pd.to_timedelta`, which pandas 3.0 can misread when a column mixes milliseconds and
+nanoseconds. The writer prefixes possible formula text
 (`=`, `+`, `-`, `@` or leading tabs or line breaks) and literal leading
 backslashes with a backslash. The reader removes this escape.
 

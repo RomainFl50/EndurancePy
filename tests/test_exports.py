@@ -488,7 +488,7 @@ def test_session_rollback(tmp_path, monkeypatch, restore_fails):
         return replace(source, target, *args, **kwargs)
 
     monkeypatch.setattr(Path, "replace", fail)
-    with pytest.raises(OSError, match="laps.csv" if restore_fails else "Excel"):
+    with pytest.raises(OSError, match="laps.csv.bak" if restore_fails else "Excel"):
         ep.export(session, tmp_path, overwrite=True)
     assert not (tmp_path / "results.csv").exists()
     assert locked.read_bytes() == b"locked"
@@ -497,3 +497,65 @@ def test_session_rollback(tmp_path, monkeypatch, restore_fails):
     else:
         assert original.read_bytes() == b"old"
         assert set(tmp_path.iterdir()) == {original, locked}
+
+
+@pytest.mark.parametrize(
+    "date", ["05/06/2024 14:00", "now", "12:30", "2024-06-15 14:00:00+02:00"]
+)
+def test_damaged_date_is_refused(tmp_path, date):
+    path = ep.export(_sample("laps").head(1), tmp_path / "laps.csv")
+    header, row = path.read_text(encoding="utf-8-sig").splitlines()
+    cells = row.split(",")
+    cells[header.split(",").index("LapStartDate")] = date
+    path.write_text(f"{header}\n{','.join(cells)}\n", encoding="utf-8")
+    with pytest.raises(ValueError, match=r"laps\.csv, line 2, column LapStartDate"):
+        ep.read_export(path)
+
+
+@pytest.mark.parametrize(
+    "content",
+    [b"", b'"Time"x,AirTemp\n', "Dur\u00e9e,\n".encode("cp1252"), b'Time,"Status\n'],
+)
+def test_unreadable_csv_names_the_file(tmp_path, content):
+    path = tmp_path / "damaged.csv"
+    path.write_bytes(content)
+    with pytest.raises(ValueError, match=r"damaged\.csv"):
+        ep.read_export(path)
+
+
+def test_unterminated_quote_is_refused(tmp_path):
+    path = tmp_path / "status.csv"
+    path.write_text('Time,Status,Message\n0:01:35.000,"GreenFlag,GF\n', "utf-8")
+    with pytest.raises(ValueError, match=r"status\.csv, line 2"):
+        ep.read_export(path)
+
+
+def test_cleanup_failure_keeps_a_finished_export(tmp_path, monkeypatch, caplog):
+    def locked(*args, **kwargs):
+        raise PermissionError("locked")
+
+    monkeypatch.setattr(exports.shutil, "rmtree", locked)
+    path = ep.export(_sample("track_status"), tmp_path / "status.csv")
+    assert not ep.read_export(path).empty
+    assert "temporary directory" in caplog.text
+
+
+def test_new_file_that_cannot_be_removed_is_named(tmp_path, monkeypatch):
+    session = ep.get_session(2024, "WEC", "Test", "Race")
+    session.load(source=FIXTURES / "analysis_sample.csv")
+    replace, unlink = Path.replace, Path.unlink
+
+    def fail(source, target):
+        if Path(target).name == "track_status.csv":
+            raise PermissionError("open in Excel")
+        return replace(source, target)
+
+    def locked(path, *args, **kwargs):
+        if path == tmp_path / "results.csv":
+            raise PermissionError("locked")
+        return unlink(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "replace", fail)
+    monkeypatch.setattr(Path, "unlink", locked)
+    with pytest.raises(OSError, match=r"remove the new file .*results\.csv"):
+        ep.export(session, tmp_path, overwrite=True)

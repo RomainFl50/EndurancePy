@@ -35,6 +35,7 @@ from endurancepy._types import (
 )
 from endurancepy.core import Session, SessionResults
 from endurancepy.exceptions import DataNotLoadedError
+from endurancepy.logger import LOGGER
 from endurancepy.qualifying import QUALIFYING_COLUMNS
 
 __all__ = ["export", "read_export"]
@@ -69,6 +70,7 @@ _SCHEMAS = {
 }
 _CATEGORIES = "DriverCategories"
 _EMPTY = r"\E"
+_DATE = re.compile(r"\d{4}-\d\d-\d\d \d\d:\d\d:\d\d(\.\d{1,9})?", re.ASCII)
 _DURATION = re.compile(r"(-?)([0-9]+):([0-5][0-9]):([0-5][0-9])\.([0-9]{3,9})")
 _NOTICE = """EndurancePy {version}
 Data from Al Kamel Systems for personal and research use only.
@@ -201,6 +203,8 @@ def _decode(text: str, dtype: str) -> Any:
             raise ValueError("Duration out of range")
         return pd.Timedelta(-ns if sign else ns, unit="ns")
     if dtype == "datetime64[ns]":
+        if not _DATE.fullmatch(text):  # Timestamp also accepts "now" or "12:30".
+            raise ValueError("Expected YYYY-MM-DD HH:MM:SS")
         return pd.Timestamp(text)
     if dtype == "boolean":
         if text not in ("True", "False"):
@@ -247,10 +251,12 @@ def _lines(stream: TextIO) -> Iterator[str]:
 def _read_csv(path: Path, kind: str | None) -> pd.DataFrame:
     with path.open(encoding="utf-8-sig", newline="") as stream:
         reader = csv.reader(_lines(stream), strict=True)
-        columns = next(reader, [])
-        schema = _file_schema(columns, kind)
-        values: dict[str, list[Any]] = {name: [] for name in columns}
         try:
+            columns = next(reader, [])
+            if not columns:
+                raise ValueError(f"{path}: empty file or first line")
+            schema = _file_schema(columns, kind)
+            values: dict[str, list[Any]] = {name: [] for name in columns}
             for row in reader:
                 if len(row) != len(columns):
                     column = (
@@ -271,6 +277,8 @@ def _read_csv(path: Path, kind: str | None) -> pd.DataFrame:
                         ) from exc
         except csv.Error as exc:
             raise ValueError(f"{path}, line {reader.line_num}: {exc}") from exc
+        except UnicodeDecodeError as exc:
+            raise ValueError(f"{path}: not a UTF-8 file ({exc.reason})") from exc
     return pd.DataFrame(
         {name: pd.Series(items, dtype=schema[name]) for name, items in values.items()}
     )
@@ -376,11 +384,13 @@ def _publish(staging: Path, names: list[str], overwrite: bool) -> None:
                 else:
                     target.unlink()
             except OSError:
-                failures.append(target.name)
+                failures.append(
+                    f"restore {target.name} from {backups[target]}"
+                    if target in backups
+                    else f"remove the new file {target}"
+                )
         if failures:
-            raise _RestoreError(
-                f"Could not restore {', '.join(failures)}. Recovery files in {staging}"
-            ) from exc
+            raise _RestoreError(f"Could not {', or '.join(failures)}") from exc
         raise
 
 
@@ -452,5 +462,8 @@ def export(
         raise
     finally:
         if cleanup:
-            shutil.rmtree(staging)
+            try:
+                shutil.rmtree(staging)
+            except OSError as exc:  # The export itself is done, or already failed.
+                LOGGER.warning("Could not remove temporary directory: %s", exc)
     return target
