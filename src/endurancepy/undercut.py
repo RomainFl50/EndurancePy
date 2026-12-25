@@ -35,7 +35,7 @@ _DTYPES = {
 
 
 _CLEAR = {"GF", "FF"}
-_NEUTRAL = (FLAG_STATUS.keys() - _CLEAR) | {"VSC"}
+_NEUTRAL = FLAG_STATUS.keys() - _CLEAR
 
 
 def _neutralised(flags: pd.Series) -> bool | None:

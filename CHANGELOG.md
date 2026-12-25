@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- `VSC` is now mapped to `VirtualSafetyCar` in `FLAG_STATUS` and handled
+  consistently across `Session.track_status`, `pit_stop_cost()`, `undercuts()`
+  and `plotting.add_track_status()`.
+
 ## [0.6.0] - 2026-12-25
 
 ### Behaviour changes: what differs from 0.5.0

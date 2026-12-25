@@ -18,7 +18,6 @@ import pytest
 import endurancepy as ep
 import reference
 from endurancepy.alkamel.analysis import read_analysis
-from endurancepy.track_status import FLAG_STATUS
 from test_strategy_robustness import HOSTILE, RACE
 
 FIXTURE = Path(__file__).parent / "fixtures" / "analysis_sample.csv"
@@ -295,12 +294,9 @@ def test_blank_flags_are_no_flags() -> None:
     )
 
 
-@pytest.mark.parametrize("label", ["SlowZone", "SafetyCar"])
-def test_sf_is_a_neutralisation_under_either_label(
-    label: str, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setitem(FLAG_STATUS, "SF", label)
-    stop = _one(_car(NORMAL, stops=[7], flags={7: "SF"}))
+@pytest.mark.parametrize("flag", ["SF", "SC", "VSC"])
+def test_safety_car_and_vsc_flags_are_neutralisations(flag: str) -> None:
+    stop = _one(_car(NORMAL, stops=[7], flags={7: flag}))
     assert stop["Neutralised"] == True  # noqa: E712
     assert _seconds(stop["Cost"]) == 58
 

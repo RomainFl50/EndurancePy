@@ -48,7 +48,7 @@ _NEUTRALISED = {
     "Chequered": False,
     "FullCourseYellow": True,
     "SafetyCar": True,
-    "SlowZone": True,
+    "VirtualSafetyCar": True,
     "Code60": True,
     "Yellow": True,
     "RedFlag": True,

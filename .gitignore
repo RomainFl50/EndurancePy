@@ -60,6 +60,7 @@ Thumbs.db
 
 # EndurancePy data cache (downloaded Al Kamel / timing archives)
 cache/
+endurancepy-cache/
 *.cache
 .endurancepy_cache/
 
