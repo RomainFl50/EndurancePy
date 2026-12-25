@@ -430,6 +430,21 @@ def test_best_only_counts_each_bonus_of_an_entrant_once() -> None:
     assert points(scheme) == {("P", "A"): 110, ("P", "B"): 84, ("GT", "B"): 108}
 
 
+@pytest.mark.parametrize("per_class", [False, True])
+def test_best_only_skips_a_round_without_any_entrant(per_class: bool) -> None:
+    race = pd.DataFrame(
+        {"Manufacturer": ["A"], "Class": ["P"], "Position": [1], "PositionInClass": [1]}
+    )
+    table = ep.compute_standings(
+        [race.assign(Manufacturer=None), race],
+        points="wec_2024",
+        by="Manufacturer",
+        per_class=per_class,
+        best_only=True,
+    )
+    assert table["Points"].tolist() == [25] and table["Events"].tolist() == [1]
+
+
 _ELMS = "Results/08_2013/02_IMOLA/18_European Le Mans Series/201305181600_Race"
 
 
