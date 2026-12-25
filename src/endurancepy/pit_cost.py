@@ -95,6 +95,10 @@ def pit_stop_cost(
       stoppage and keeps its estimate;
     * the car has fewer than 3 clean laps.
 
+    The laps need ``Time`` and ``TrackStatus`` to recognise a stopped race (older
+    seasons have no flags). Without them, a visit during a stoppage can keep a cost
+    that contains all of it, and a valid visit after it can lose its own.
+
     ``Neutralised`` is true when any car of ``source`` recorded a neutralisation
     (safety car, full-course yellow, Code 60, red flag...) from the start of the
     in-lap to the end of the out-lap, or in the known part of that time, so pass

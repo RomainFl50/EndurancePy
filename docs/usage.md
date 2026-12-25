@@ -170,6 +170,9 @@ green.groupby("Class")["Cost"].median()
   in-lap on lap 1, or two in-laps in a row. It is also missing when the race was
   stopped during the two laps (red flag, or a lap time that disagrees with the session
   clock). A long repair keeps its cost.
+- The laps need `Time` and `TrackStatus` to recognise a stopped race (older seasons have
+  no flags). Without them, a visit during a stoppage can keep a cost that contains all of
+  it, and a valid visit after it can lose its own.
 - `Neutralised` tells whether any car recorded a neutralisation during the two laps, so
   pass the whole field. It is missing, not false, when the source has no flags. Flags
   are only sampled at the finish line, so the start of a neutralisation can still read
