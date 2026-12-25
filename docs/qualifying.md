@@ -19,7 +19,7 @@ order.sessions  # the sessions looked at, and whether each one was used
 | `CarNumber`, `Class`, `TeamName`, `Manufacturer`, `Crew` | As in `SessionResults` |
 | `QualifyingPositionInClass` | Place in the class |
 | `QualifyingPosition` | Place among all the classes, only where a source gives it |
-| `Session`, `BestLapTime` | The last stage the car took part in, and its time there |
+| `Session`, `BestLapTime` | The last stage the car took part in, and its time there. When the published order corrects or replaces the sessions, its own name and times |
 | `Status` | Published status. `Not classified` for a withdrawn result without one |
 
 ## Rules
@@ -37,7 +37,8 @@ order.sessions  # the sessions looked at, and whether each one was used
    have a position in that class.
 6. When the timekeeper publishes the combined order, it has the last word, because
    it includes the late corrections. A change among the timed cars is reported, and
-   so are the cars it does not list. They come last, without a position.
+   so are the cars it does not list. They come last, without a position. If it leaves
+   out a whole class, the sessions of that class decide, and this is reported.
 
 `QualifyingPosition` stays empty for sessions split by class without a published
 order: the series do not rank their classes against each other in the same way. It is
