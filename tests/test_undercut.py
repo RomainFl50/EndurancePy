@@ -216,6 +216,15 @@ def test_clock_reset_splits_closing_crossings_despite_overlapping_laps():
     assert ep.undercuts(laps.drop(columns="LapTime")).OrderChanged.iloc[0]
 
 
+def test_car_stops_running_before_rival_crosses_after_reset():
+    laps = _race()
+    laps["LapTime"] = laps.groupby("CarNumber").Time.diff()
+    # Car 7 never completes lap 7. Only car 8 records the reset on lap 6.
+    restart = (laps.CarNumber == "8") & (laps.LapNumber == 6)
+    laps.loc[restart, "LapTime"] += pd.Timedelta("1h")
+    assert ep.undercuts(laps).empty
+
+
 def test_clock_correction_accumulates_and_moves_flags_and_rivals():
     # Both cars have already seen two clock resets on their opening lap.
     laps = _race()
@@ -233,7 +242,7 @@ def test_clock_correction_accumulates_and_moves_flags_and_rivals():
 
 
 def test_corrected_flag_time_and_one_second_tolerance():
-    other = _car("9", [], [10, 190]).assign(TrackStatus="SC")
+    other = _car("9", [], [10, 199.5]).assign(TrackStatus="SC")
     for lost, expected in [(1, False), (10, True)]:
         other["LapTime"] = other.Time.diff() + pd.Timedelta(seconds=lost)
         assert ep.undercuts(pd.concat([_race(), other])).Neutralised.iloc[0] == expected

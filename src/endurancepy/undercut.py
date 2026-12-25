@@ -74,6 +74,20 @@ def _gap_limit(value: str | float | pd.Timedelta) -> pd.Timedelta:
 _Crossing = tuple[str, int]
 
 
+def _straddles_reset(
+    offsets: dict[_Crossing, pd.Timedelta], a: str, b: str, lap: int
+) -> bool:
+    """Did one car cross before a clock reset and the other after it?"""
+    if offsets[a, lap] == offsets[b, lap]:
+        return False
+    if offsets[a, lap] > offsets[b, lap]:
+        a, b = b, a
+    if (a, lap + 1) in offsets:
+        return offsets[a, lap + 1] == offsets[b, lap]
+    # Without a next crossing for a, check whether b just left a's clock offset.
+    return offsets[a, lap] == offsets.get((b, lap - 1))
+
+
 def _candidates(
     stops: set[_Crossing],
     times: dict[_Crossing, pd.Timedelta],
@@ -180,13 +194,7 @@ def undercuts(
             if (a, first, b) in used:
                 continue
             start, end = first - 1, second + 1
-            # A stopped clock can separate two crossings by hours even though
-            # the earlier car only sees the same reset on its following lap.
-            if any(
-                offsets[x, lap] != offsets[y, lap] == offsets.get((x, lap + 1))
-                for lap in (start, end)
-                for x, y in ((a, b), (b, a))
-            ):
+            if any(_straddles_reset(offsets, a, b, lap) for lap in (start, end)):
                 continue
             opening = times[a, start], times[b, start]
             before = opening[0] - opening[1]
