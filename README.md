@@ -131,10 +131,10 @@ Available today:
 
 Next:
 
-- [ ] Cross-event trends, driver categories and entry metadata
-- [ ] More verified points presets
-- [ ] A documentation site
-- [ ] Live timing
+- [ ] 0.6.0: pit-stop cost, undercuts, on-track intervals, day and night pace
+- [ ] 0.7.0: season trends, race report and CLI, exports, documentation site
+- [ ] 0.8.0: coverage checks and API freeze, then 1.0.0
+- [ ] Live timing, if a public stream can be used
 
 See **[ROADMAP.md](ROADMAP.md)** for the detailed plan and the plotting library
 evaluation.

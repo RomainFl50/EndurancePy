@@ -117,6 +117,32 @@ python -m mypy src                         # targets 3.12 (see pyproject comment
   [`docs/alkamel-public-manifests.md`](docs/alkamel-public-manifests.md).
   Network tests are opt-in: `ENDURANCEPY_NETWORK=1 python -m pytest -m network`.
 
+## Development workflow (branch → PR → main)
+
+Every change, however small, goes through the same pipeline — never commit to
+`main` directly.
+
+1. **Branch from up-to-date `main`.** `git checkout main && git pull`, then
+   create the branch: `X.Y.Z-<slug>` for a milestone (e.g. `0.4.0-strategy`),
+   `<type>/<slug>` (`feat/…`, `fix/…`, `docs/…`, `chore/…`) for anything
+   smaller. One branch = one purpose; don't mix a milestone with drive-by fixes.
+2. **Test-first.** Extend the offline suite (synthetic fixtures) with the
+   failing test, then implement. The suite stays green throughout.
+3. **Local gate before every push** (mirrors CI):
+   `python -m ruff format . && python -m ruff check . && python -m mypy src &&
+   python -m pytest -q -n auto`.
+4. **Docs ride in the same branch**: `CHANGELOG.md` (`## [Unreleased]`),
+   `ROADMAP.md`, and — for a feature milestone — the manual test plan
+   (`docs/test_plan_<version>.md`) plus its notebook in `examples/`.
+5. **PR to `main`**, conventional title. Wait for CI green; **squash-merge** so
+   `main` reads one commit per PR (`<summary> (#NN)`), then **delete the branch**
+   (local and remote) — stale branches linger otherwise.
+6. `main` is therefore always releasable; tags only ever point at `main`
+   (release procedure below).
+
+Keep at most one long-lived milestone branch open at a time; rebase it on
+`main` before opening the PR if `main` moved.
+
 ## Release methodology (merge → tag → publish)
 
 Generic procedure for every release; `RELEASING.md` is the reference.
