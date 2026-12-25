@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 
 import pandas as pd
 
+from endurancepy._clock import crossing_offsets
 from endurancepy.core import _to_list
 from endurancepy.strategy import _car_key, _empty, _typed_laps
 
@@ -17,7 +18,6 @@ if TYPE_CHECKING:
 __all__ = ["track_intervals"]
 
 _LINES = {"Sector1SessionTime": "S1", "Sector2SessionTime": "S2", "Time": "Finish"}
-_CLOCK_TOLERANCE = pd.Timedelta(seconds=1)
 _INTERVAL_DTYPES = {
     "CarNumber": "string",
     "Class": "string",
@@ -33,22 +33,9 @@ _INTERVAL_DTYPES = {
 }
 
 
-def _clock_offset(laps: pd.DataFrame) -> pd.Series:
-    """Accumulate each car's time lost to pauses or resets of the session clock."""
-    previous = laps.groupby("CarNumber", sort=False)[["LapNumber", "Time"]].shift()
-    adjacent = laps["LapNumber"].eq(previous["LapNumber"] + 1)
-    elapsed = (laps["Time"] - previous["Time"]).where(adjacent)
-    # Only lap 1 has a known starting point without a previous finish.
-    opening = laps["LapNumber"].eq(1) & previous["LapNumber"].isna()
-    elapsed = elapsed.mask(opening, laps["Time"])
-    lost = laps["LapTime"] - elapsed
-    lost = lost.where(lost > _CLOCK_TOLERANCE, pd.Timedelta(0))
-    return lost.groupby(laps["CarNumber"], sort=False).cumsum()
-
-
 def _crossings(laps: pd.DataFrame) -> pd.DataFrame:
     """Keep the original timestamp alongside the clock used to order crossings."""
-    offset = _clock_offset(laps)
+    offset = crossing_offsets(laps, include_opening=True)
     crossings = []
     for column, line in _LINES.items():
         timed = laps.dropna(subset=[column])
