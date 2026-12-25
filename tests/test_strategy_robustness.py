@@ -18,6 +18,7 @@ from endurancepy.alkamel.analysis import read_analysis
 
 TABLES: dict[str, Callable[[Any], pd.DataFrame]] = {
     "pit_stops": ep.pit_stops,
+    "undercuts": ep.undercuts,
     "stint_summary": ep.stint_summary,
     "stint_summary_all": lambda laps: ep.stint_summary(laps, green_only=False),
     "driver_summary": ep.driver_summary,
