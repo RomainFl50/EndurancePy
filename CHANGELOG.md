@@ -15,6 +15,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `read_analysis(..., date=...)`. `Session.start` and `Session.observed_duration`
   give the real start and length of a loaded session, as opposed to the scheduled
   ones of `Event.get_sessions()`. Parsed sessions in the cache are rebuilt once.
+- `track_intervals()` reports the time and signed lap difference to the car
+  ahead at each sector end and the finish, with filters for cars, pairs and
+  same-class traffic.
+- `undercuts()` compares same-class rivals across staggered pit stops, showing
+  who was adjacent, the gaps, who gained time, order changes and recorded
+  neutralisations.
 
 ### Fixed
 
