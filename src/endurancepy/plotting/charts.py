@@ -30,6 +30,7 @@ from endurancepy.plotting.race import (
     plot_position_evolution,
     plot_race_trace,
 )
+from endurancepy.plotting.standings import plot_standings_evolution
 from endurancepy.plotting.strategy import (
     plot_pit_stops,
     plot_strategy,
@@ -46,6 +47,7 @@ __all__ = [
     "plot_pit_stops",
     "plot_position_evolution",
     "plot_race_trace",
+    "plot_standings_evolution",
     "plot_stint_pace",
     "plot_strategy",
     "plot_top_speeds",

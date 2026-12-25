@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `plotting.plot_standings_evolution`: championship points or position after each
+  round, for a `Season` or a list of results. The standings are computed again
+  after every round, so dropped scores and ties are right at each point and the
+  last one equals `compute_standings`.
+
 ### Fixed
 
 - `VSC` is now mapped to `VirtualSafetyCar` in `FLAG_STATUS` and handled
