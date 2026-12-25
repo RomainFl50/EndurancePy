@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `track_intervals()` reports the time and signed lap difference to the car
+  ahead at each sector end and the finish, with filters for cars, pairs and
+  same-class traffic.
 - `undercuts()` compares same-class rivals across staggered pit stops, showing
   who was adjacent, the gaps, who gained time, order changes and recorded
   neutralisations.

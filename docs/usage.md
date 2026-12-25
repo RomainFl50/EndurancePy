@@ -149,6 +149,33 @@ Pace figures use laps that started and ended under green, without the opening la
 Pass `green_only=False` to `stint_summary` or `driver_summary` to include laps under
 safety car or full-course yellow, which can dominate the figures.
 
+### On-track intervals
+
+```python
+traffic = ep.track_intervals(session, cars="7")  # keep all traffic ahead of #7
+same_class = ep.track_intervals(session, in_class=True)
+pair = ep.track_intervals(session, pair=("7", "8"))  # ignore intervening cars
+pair[(pair["Line"] == "Finish") & (pair["LapDifference"] == 0)]
+```
+
+At S1, S2 and Finish, `CarAhead` is the previous car recorded at that line.
+`Interval` measures the time between crossings. `LapDifference` is the lap
+of `CarAhead` minus the following car's lap. If a car on lap 98 crosses just
+before one on lap 100, the difference is −2. Missing crossings are skipped.
+`PitCrossing` and `AheadPitCrossing` flag finish-line crossings in the pits.
+The pair includes both directions, so filter for zero lap difference to
+compare finishers on the same lap even when other cars crossed between them.
+The intervals use recorded crossings and exclude any time adjustments in
+the official classification.
+
+`Time` keeps the original session timestamp for joining back to the laps.
+The row order and `Interval` use a corrected clock, so an interval spanning
+a stoppage includes the pause. For each car, when `LapTime` exceeds the
+elapsed time between consecutive finishes by more than one second, the
+table adds the difference to that lap's crossings and all later ones.
+Lap 1 uses session time zero as its start. A missing lap or lap time at the
+stoppage can hide the shift and leave later comparisons unreliable.
+
 ### Undercuts and overcuts
 
 ```python
