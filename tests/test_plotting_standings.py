@@ -185,13 +185,14 @@ def test_legend_click_toggles_a_class_or_a_single_entrant(
     rounds: list[pd.DataFrame],
 ) -> None:
     fig = plot_standings_evolution(rounds, per_class=True)
-    assert fig.layout.legend.groupclick == "togglegroup"
+    assert {t.legendgroup for t in fig.data} == {"HYPERCAR", "LMGT3"}
+    assert fig.layout.legend.title.text == "Class"
 
-    # With one class, hiding the class would empty the chart.
+    # Entrants are not grouped with one class: hiding it would empty the chart.
     hypercar = [race[race["Class"] == "HYPERCAR"] for race in rounds]
     fig = plot_standings_evolution(hypercar, per_class=True)
-    assert {t.legendgroup for t in fig.data} == {"HYPERCAR"}
-    assert fig.layout.legend.groupclick == "toggleitem"
+    assert {t.legendgroup for t in fig.data} == {None}
+    assert fig.layout.legend.title.text == "HYPERCAR"
 
 
 def test_colours_and_class_legend(rounds: list[pd.DataFrame]) -> None:

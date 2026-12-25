@@ -269,6 +269,12 @@ def plot_standings_evolution(
     if per_class:
         shown = sorted(shown, key=lambda entrant: str(entrant[1]))
     column = _METRICS[metric]
+    shown_classes = {str(klass) for _, klass in shown}
+    # A click acts on a whole group: with a single class, it would empty the chart.
+    grouped = per_class and len(shown_classes) > 1
+    legend_title = None
+    if per_class:
+        legend_title = "Class" if grouped else shown_classes.pop()
     _add_lines(
         fig,
         {entrant: pd.DataFrame(history[entrant]) for entrant in shown},
@@ -276,17 +282,14 @@ def plot_standings_evolution(
         classes=_last_classes(rounds.results, by),
         by=by,
         per_class=per_class,
+        grouped=grouped,
         hovertemplate=_hover(by, per_class, scheme.drop > 0),
     )
 
     fig.update_layout(
         xaxis_title="Round",
         yaxis_title=column,
-        legend_title="Class" if per_class else None,
-        # With a single class, hiding the class would empty the chart.
-        legend_groupclick=(
-            "togglegroup" if len({klass for _, klass in shown}) > 1 else "toggleitem"
-        ),
+        legend_title=legend_title,
     )
     labels = rounds.labels()
     fig.update_xaxes(
@@ -316,11 +319,12 @@ def _add_lines(
     classes: dict[Any, str],
     by: str,
     per_class: bool,
+    grouped: bool,
     hovertemplate: str,
 ) -> None:
     """Add one line per entrant, in the given order."""
     traces: list[dict[str, Any]] = []
-    grouped: set[str] = set()
+    titled: set[str] = set()
     for (entrant, class_name), rows in lines.items():
         name = str(entrant).strip()
         klass = str(class_name) if per_class else classes.get(entrant, _UNKNOWN_CLASS)
@@ -341,10 +345,10 @@ def _add_lines(
             ],
             "hovertemplate": hovertemplate,
         }
-        if per_class:
+        if grouped:
             trace["legendgroup"] = klass
-            if klass not in grouped:
+            if klass not in titled:
                 trace["legendgrouptitle"] = {"text": klass}
-                grouped.add(klass)
+                titled.add(klass)
         traces.append(trace)
     fig.add_traces(traces)

@@ -137,7 +137,8 @@ summary = ep.manufacturer_pace(season, classes="HYPERCAR", by_round=False)
 À lire avec prudence :
 
 - La colonne « Qualification » vient du notebook : c'est le meilleur temps de la marque,
-  face à celui de la pôle. « Course » est `MeanGapPct`, la médiane de toutes ses voitures.
+  face à celui de la pôle. « Course » est `MeanGapPct` : à chaque manche, l'écart de la
+  médiane de ses voitures à la meilleure marque, puis la moyenne de ces écarts.
 - Une voiture sans place ne compte pas. À Spa, la référence est donc la n° 5 (2:03.107), et
   non la n° 50 (2:02.600), dont le temps a été retiré.
 - La pôle se joue en Hyperpole : à Spa, la n° 51, éliminée en qualification, y avait fait
