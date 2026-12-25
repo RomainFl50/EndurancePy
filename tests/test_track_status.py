@@ -23,8 +23,20 @@ def laps() -> Laps:
 def test_status_for_flag_mapping() -> None:
     assert status_for_flag("GF") == "GreenFlag"
     assert status_for_flag("fcy") == "FullCourseYellow"
+    assert status_for_flag(" sf ") == status_for_flag("SC") == "SafetyCar"
     assert status_for_flag("C60") == "Code60"
     assert status_for_flag("ZZ") == "ZZ"  # unknown passes through (upper-cased)
+
+
+def test_safety_car_aliases_preserve_the_first_flag(laps: Laps) -> None:
+    laps = laps.sort_values("Time").iloc[:4].copy()
+    laps["TrackStatus"] = ["GF", "SF", "SC", "GF"]
+    session = ep.get_session(2024, "WEC", "Le Mans", "Race")
+    session._laps = laps
+    ts = session.track_status
+    assert ts["Status"].tolist() == ["GreenFlag", "SafetyCar", "GreenFlag"]
+    assert ts["Message"].tolist() == ["GF", "SF", "GF"]
+    assert session.laps.pick_track_status("SF").index.tolist() == [laps.index[1]]
 
 
 def test_timeline_columns(laps: Laps) -> None:

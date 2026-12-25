@@ -150,9 +150,10 @@ Repris de FastF1 : `Position`, `ClassifiedPosition`, `GridPosition`, `Time`,
 
 ### 4.4 `track_status`
 
-`Time`, `Status` (enum : `GreenFlag`, `FCY`, `SafetyCar`, `Code60`,
-`SlowZone`, `RedFlag`, `Chequered`), `Message`. Reconstruit depuis la
-chronologie des `FLAG_AT_FL`.
+`Time`, `Status` (`GreenFlag`, `FullCourseYellow`, `SafetyCar`, `Code60`,
+`Yellow`, `RedFlag`, `Chequered`), `Message`. La chronologie des `FLAG_AT_FL`
+regroupe `SF` et `SC` sous `SafetyCar`. `Message` conserve le code brut du
+premier passage sous ce statut.
 
 ---
 
@@ -383,7 +384,7 @@ class Laps(pandas.DataFrame):
 | Dérive des formats Al Kamel | en-têtes/variantes par saison/série | mappeur tolérant + fixtures multi-saisons + `PARSER_VERSION`. |
 | Stabilité des URL / index HTML | structure du portail peut changer | `discovery.py` isolé, tests réseau marqués, dégradation gracieuse. |
 | Exactitude des positions/gaps | reconstruction non triviale (multi-classes, tours en retard) | valider contre la Classification officielle (`03_`). |
-| Codes `FLAG_AT_FL` partiels | `SF`/`FF`/`Code60` inférés | confirmer sur données réelles ; enum extensible. |
+| Codes `FLAG_AT_FL` partiels | `FF`/`Code60` inférés | confirmer sur données réelles ; enum extensible. |
 | Légalité (redistribution) | données « propriété Al Kamel » | parsing local only ; aucun jeu réel versionné ; respect CGU/`robots.txt`/débit. |
 | Live timing (Socket.IO) | schéma non documenté | hors phase 1 ; lire le connecteur `timing71` le moment venu. |
 

@@ -228,10 +228,11 @@ def _multiclass(leader_flags: list[str | None]) -> pd.DataFrame:
 
 def test_short_neutralisations_of_the_leader_are_shown() -> None:
     go = pytest.importorskip("plotly.graph_objects")
-    laps = _multiclass(["GF", "FCY", "GF", "GF", "SF", "SF", None])
+    laps = _multiclass(["GF", "FCY", "GF", "GF", "SF", "SC", None])
     layout = plotting.add_track_status(go.Figure(), laps).layout
     assert [(s.x0, s.x1) for s in layout.shapes] == [(1.5, 2.5), (4.5, 6.5)]
-    assert [a.text for a in layout.annotations] == ["FCY", "Slow zone"]
+    assert [a.text for a in layout.annotations] == ["FCY", "Safety car"]
+    assert [s.fillcolor for s in layout.shapes] == ["#F1C40F", "#E67E22"]
 
 
 # -- 8 and 9: charts ----------------------------------------------------------

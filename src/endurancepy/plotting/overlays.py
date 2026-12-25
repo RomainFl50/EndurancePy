@@ -12,6 +12,7 @@ from endurancepy.plotting._common import (
     _laps_frame,
     _to_timedelta_series,
 )
+from endurancepy.track_status import status_for_flag
 
 if TYPE_CHECKING:
     import plotly.graph_objects as go
@@ -19,17 +20,12 @@ if TYPE_CHECKING:
 
 #: Non-green field states worth shading on a chart, with a colour and label.
 _NEUTRAL_STATUS: dict[str, tuple[str, str]] = {
-    "FCY": ("#F1C40F", "FCY"),
-    "SC": ("#E67E22", "Safety car"),
-    "C60": ("#F39C12", "Code 60"),
-    "CODE60": ("#F39C12", "Code 60"),
-    "SF": ("#F1C40F", "Slow zone"),
-    "YF": ("#F1C40F", "Yellow"),
-    "YEL": ("#F1C40F", "Yellow"),
-    "YELLOW": ("#F1C40F", "Yellow"),
-    "RF": ("#E74C3C", "Red flag"),
-    "RED": ("#E74C3C", "Red flag"),
-    "FF": ("#9B59B6", "Chequered"),
+    "FullCourseYellow": ("#F1C40F", "FCY"),
+    "SafetyCar": ("#E67E22", "Safety car"),
+    "Code60": ("#F39C12", "Code 60"),
+    "Yellow": ("#F1C40F", "Yellow"),
+    "RedFlag": ("#E74C3C", "Red flag"),
+    "Chequered": ("#9B59B6", "Chequered"),
 }
 
 
@@ -65,7 +61,7 @@ def add_track_status(fig: go.Figure, source: Any) -> go.Figure:
     """Shade the lap windows where the field ran under a neutralisation.
 
     Reads the per-lap ``TrackStatus`` and adds a coloured band for each
-    contiguous run of FCY / safety car / code 60 / slow zone / red flag on the
+    contiguous run of FCY / safety car (SF or SC) / code 60 / red flag on the
     lap (x) axis. The flag of a lap is the one the leader crossed the line under,
     or the next car on that lap if the leader's is unknown. Without ``Time``, it
     is the most frequent one. A no-op when no flags are present (e.g. older
@@ -78,16 +74,16 @@ def add_track_status(fig: go.Figure, source: Any) -> go.Figure:
     if flags.empty:
         return fig
 
-    flags["_code"] = flags["TrackStatus"].astype(str).str.strip().str.upper()
+    flags["_status"] = flags["TrackStatus"].map(status_for_flag)
     leader = _leader_crossings(flags)
     if leader is None:
         # Break ties in favour of green if present.
-        counts = flags.groupby(["LapNumber", "_code"]).size().reset_index(name="_n")
-        counts["_other"] = counts["_code"].ne("GF")
+        counts = flags.groupby(["LapNumber", "_status"]).size().reset_index(name="_n")
+        counts["_other"] = counts["_status"].ne("GreenFlag")
         counts = counts.sort_values(["LapNumber", "_n", "_other"], ascending=[1, 0, 1])
         leader = counts.drop_duplicates("LapNumber")
-    codes = leader["_code"].where(leader["_code"].isin(_NEUTRAL_STATUS))
-    runs = _lap_runs(leader["LapNumber"], codes)
+    statuses = leader["_status"].where(leader["_status"].isin(_NEUTRAL_STATUS))
+    runs = _lap_runs(leader["LapNumber"], statuses)
     if not runs:
         return fig
 
@@ -97,8 +93,8 @@ def add_track_status(fig: go.Figure, source: Any) -> go.Figure:
     )
     last_label_x = -float("inf")
     tier = 0
-    for start, end, code in runs:
-        color, label = _NEUTRAL_STATUS[code]
+    for start, end, status in runs:
+        color, label = _NEUTRAL_STATUS[status]
         if (start - last_label_x) < lap_span * 0.12:
             tier = (tier + 1) % 3
         else:

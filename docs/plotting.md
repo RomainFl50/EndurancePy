@@ -41,7 +41,7 @@ session.load()
 | `plot_fastest_laps(session)` | Each car's official best lap as a bar (delta to overall best); a car without one is left out. |
 | `plot_driver_comparison(session, car, kind="box"\|"violin")` | Pace distribution per driver in a crew. |
 | `plot_top_speeds(session)` | Top-speed (km/h) distribution per class. |
-| `add_track_status(fig, session)` | Shade FCY / safety-car / code-60 / slow-zone / red-flag lap windows, from the flag the leader crossed the line under. |
+| `add_track_status(fig, session)` | Shade FCY, safety car, Code 60, yellow, red and chequered flags at the leader's finish-line crossings. Consecutive `SF` and `SC` laps share one orange “Safety car” band. |
 | `add_day_night(fig, session)` | Shade the night-time lap windows (uses `Hour`, aligned to the leader's timeline) — for 24h races. |
 
 ```python

@@ -99,6 +99,7 @@ laps.pick_stints(2)  # by stint
 laps.pick_wo_box()  # exclude in/out laps
 laps.pick_accurate()  # only clean, green-flag laps
 laps.pick_track_status("FCY")  # laps under full-course yellow
+laps.pick_track_status("SF,SC", how="any")  # either safety-car flag
 
 fastest = laps.pick_classes("HYPERCAR").pick_fastest()  # a single Lap, or None
 ```
@@ -117,7 +118,13 @@ laps = ep.read_analysis("path/to/23_Analysis_Race.CSV")
 
 `Session.results` is the official classification. When none is published it is
 estimated from the laps, without a `Status`: penalties and retirements are then
-unknown. `Session.track_status` is derived from the laps.
+unknown.
+
+`Session.track_status` records the first finish-line crossing observed under
+each new status. Both `SF` and `SC` mean `SafetyCar`. Switching between the two
+codes keeps the same timeline row. Its `Message` retains the first crossing's
+raw flag, and `laps["TrackStatus"]` retains the flag on each lap. The exact
+time of a flag change can fall between crossings.
 
 ```python
 results = session.results  # one row per car/crew

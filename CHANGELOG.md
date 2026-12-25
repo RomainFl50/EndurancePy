@@ -13,6 +13,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   ahead at each sector end and the finish, with filters for cars, pairs and
   same-class traffic.
 
+### Fixed
+
+- **Breaking label change** — Al Kamel `SF` now yields `SafetyCar` instead of
+  `SlowZone` in `Session.track_status["Status"]` and `status_for_flag()`.
+  Update filters on the derived status to use `SafetyCar`. The raw lap flags
+  and timeline `Message` keep their original codes. Charts show consecutive
+  `SF` and `SC` laps as one orange safety-car band.
+
 ## [0.5.0] - 2026-12-25
 
 0.4.0 was tagged but never reached PyPI, because its deployment was not approved in
