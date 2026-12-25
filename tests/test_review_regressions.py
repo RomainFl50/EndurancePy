@@ -483,3 +483,14 @@ def test_source_without_markers_uses_raw_times(blank: bool) -> None:
 def test_analysis_with_a_header_only() -> None:
     laps = read_analysis(b"NUMBER;LAP_NUMBER;LAP_TIME;ELAPSED\n")
     assert laps.empty and laps["IsAccurate"].dtype == "boolean"
+
+
+def test_blank_crossing_column_is_treated_as_absent() -> None:
+    laps = read_analysis(
+        b"NUMBER;LAP_NUMBER;LAP_TIME;ELAPSED;CROSSING_FINISH_LINE_IN_PIT;PIT_TIME\n"
+        b"1;1;2:00;2:00;;0:30\n1;2;2:00;4:00;;\n1;3;3:00;7:00;;1:00\n1;4;2:00;9:00;;\n"
+    )
+    stops = ep.pit_stops(laps)
+    assert stops["Lap"].tolist() == [2]
+    assert stops["PitTime"].tolist() == [pd.Timedelta(minutes=1)]
+    assert laps["Stint"].tolist() == [1, 1, 2, 2]

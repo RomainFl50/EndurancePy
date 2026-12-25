@@ -128,7 +128,9 @@ def to_laps(raw: pd.DataFrame, *, session: Session | None = None) -> Laps:
     df = df.sort_values(["CarNumber", "LapNumber"]).reset_index(drop=True)
 
     out_lap = _derive_stints_and_pits(
-        df, has_crossings="CROSSING_FINISH_LINE_IN_PIT" in raw.columns
+        # Some files leave the whole column blank (ELMS Silverstone 2013).
+        df,
+        has_crossings=bool(df["_Pitted"].any()),
     )
     _derive_sector_session_times(df)
     _derive_driver_change(df)
