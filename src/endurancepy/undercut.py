@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
-from bisect import bisect_left
+import re
 from collections.abc import Iterator
+from numbers import Integral
 from typing import TYPE_CHECKING
 
 import pandas as pd
@@ -22,6 +23,7 @@ _DTYPES = {
     "SecondCar": "string",
     "FirstLap": "Int64",
     "SecondLap": "Int64",
+    "Adjacent": "boolean",
     "GapBefore": "timedelta64[ns]",
     "GapAfter": "timedelta64[ns]",
     "TimeGained": "timedelta64[ns]",
@@ -31,13 +33,33 @@ _DTYPES = {
 }
 
 
-def _neutralisations(laps: pd.DataFrame) -> list[pd.Timedelta] | None:
-    """Times of recorded neutralisations across the field, or no flag feed."""
-    flags = laps["TrackStatus"].str.strip().str.upper()
-    if not flags.isin(FLAG_STATUS).any():
-        return None
-    neutral = flags.isin(FLAG_STATUS.keys() - {"GF", "FF"})
-    return sorted(laps.loc[neutral, "Time"])
+_CLEAR = {"GF", "FF"}
+_NEUTRAL = (FLAG_STATUS.keys() - _CLEAR) | {"VSC"}
+
+
+def _neutralised(flags: pd.Series) -> bool | None:
+    """Interpret whole finish-line codes in one window, including compound flags."""
+    codes = {
+        code
+        for flag in flags.unique()
+        for code in re.findall(r"[A-Z0-9]+", flag.upper())
+    }
+    if codes & _NEUTRAL:
+        return True
+    if codes and codes <= _CLEAR:
+        return False
+    return None
+
+
+def _gap_limit(value: str | float | pd.Timedelta) -> pd.Timedelta:
+    message = "max_gap must be a positive duration or number of seconds"
+    try:
+        limit = _duration(value)
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise ValueError(message) from exc
+    if pd.isna(limit) or limit <= pd.Timedelta(0):
+        raise ValueError(message)
+    return limit
 
 
 _Crossing = tuple[str, int]
@@ -77,7 +99,9 @@ def undercuts(
     Same-lap stops and visits whose elapsed times contradict that order are
     excluded. One lap before ``FirstLap``, the absolute gap must be strictly below
     ``max_gap`` (numbers are seconds). Both cars must reach that line before
-    either completes the next lap.
+    either completes the next lap. The same test applies at the closing line.
+    When the earlier finisher's next crossing is missing, lapping cannot be
+    confirmed there and the exchange is kept.
 
     ``GapBefore`` and ``GapAfter`` are elapsed ``Time`` of ``FirstCar`` minus that
     of ``SecondCar`` at equal lap count, on ``FirstLap - 1`` and ``SecondLap + 1``
@@ -87,29 +111,40 @@ def undercuts(
 
     Both cars need a timed crossing on every lap in that inclusive window and
     no other stop there. For each pair, the earliest qualifying exchange takes
-    precedence and neither visit is reused against that rival.
+    precedence and neither visit is reused against that rival. A stop can appear
+    against many rivals. ``Adjacent`` is true if no other car of that class crossed
+    strictly between them at the opening lap count.
 
     This reports what happened, not why. Traffic, stop length and neutralisations
     also move the gap. ``Neutralised`` marks a known yellow, slow zone, Code 60,
-    FCY, safety car or red flag recorded by any car from the earlier opening
-    crossing through the later closing crossing. It is missing without recognised
-    flags. A neutralisation between observations can go undetected.
+    FCY, safety car (including VSC) or red flag recorded by any car from the
+    earlier opening crossing through the later closing crossing. It is false
+    for GF/FF alone and missing for no observations or unresolved codes.
+    A neutralisation between observations can go undetected.
+
+    Raises ``ValueError`` unless ``max_laps`` is a positive integer and
+    ``max_gap`` is a positive duration.
     """
+    if isinstance(max_laps, bool) or not isinstance(max_laps, Integral) or max_laps < 1:
+        raise ValueError("max_laps must be a positive integer")
+    limit = _gap_limit(max_gap)
     laps = _typed_laps(
         source, required=("Time",), optional=("Class", "PitInTime", "TrackStatus")
     )
     if laps is None or laps["PitInTime"].isna().all():
         return _empty(_DTYPES)
 
-    flags = _neutralisations(laps)
+    number = laps["LapNumber"]
+    laps = laps[number.ge(1) & number.mod(1).eq(0)].astype({"LapNumber": "int64"})
+    flags = laps.set_index("Time")["TrackStatus"].dropna().sort_index()
     laps = laps.dropna(subset=["CarNumber", "LapNumber", "Class"])
-    laps = laps[laps["LapNumber"].mod(1).eq(0)].astype({"LapNumber": "int64"})
     laps = laps.drop_duplicates(["CarNumber", "LapNumber"], keep=False)
-    limit = _duration(max_gap)
     zero = pd.Timedelta(0)
     rows = []
     for klass, group in laps.groupby("Class"):
-        times = group.set_index(["CarNumber", "LapNumber"])["Time"].to_dict()
+        crossings = group.set_index(["CarNumber", "LapNumber"])["Time"]
+        times = crossings.to_dict()
+        ranks = crossings.groupby(level="LapNumber").rank(method="dense").to_dict()
         visits = group.loc[group["PitInTime"].notna(), ["CarNumber", "LapNumber"]]
         stops = set(visits.itertuples(index=False, name=None))
         # A later stop could otherwise become the first stop in a second
@@ -126,12 +161,13 @@ def undercuts(
             ):
                 continue
             closing = times[a, end], times[b, end]
+            leader = a if closing[0] < closing[1] else b
+            following = times.get((leader, end + 1))
+            if following is not None and following <= max(closing):
+                continue
             after = closing[0] - closing[1]
             gain = before - after
-            neutralised = pd.NA
-            if flags is not None:
-                k = bisect_left(flags, min(opening))
-                neutralised = k < len(flags) and flags[k] <= max(closing)
+            window = flags.loc[min(opening) : max(closing)]
             rows.append(
                 {
                     "Class": klass,
@@ -139,12 +175,13 @@ def undercuts(
                     "SecondCar": b,
                     "FirstLap": first,
                     "SecondLap": second,
+                    "Adjacent": abs(ranks[a, start] - ranks[b, start]) <= 1,
                     "GapBefore": before,
                     "GapAfter": after,
                     "TimeGained": abs(gain),
                     "GainedBy": a if gain > zero else b if gain < zero else pd.NA,
                     "OrderChanged": before < zero < after or after < zero < before,
-                    "Neutralised": neutralised,
+                    "Neutralised": _neutralised(window),
                 }
             )
             used.add((b, second, a))

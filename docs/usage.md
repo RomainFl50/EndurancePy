@@ -153,13 +153,19 @@ safety car or full-course yellow, which can dominate the figures.
 
 ```python
 exchanges = ep.undercuts(session, max_laps=3, max_gap="30s")
-swaps = exchanges[exchanges["OrderChanged"]]
+swaps = exchanges[exchanges["Adjacent"] & exchanges["OrderChanged"]]
 ```
 
 By default, same-class rivals must be on the same lap, less than 30 seconds
-apart before the first stop, and pit one to three laps apart. Same-lap stops,
-incomplete windows and windows with another stop by either car are excluded.
-Each visit counts once per rival.
+apart before the first stop, and pit one to three laps apart. A stop can appear
+against many rivals, once per rival. `Adjacent` selects pairs with no other
+car of their class between them at the opening line at equal lap count.
+
+Same-lap stops, incomplete windows and windows with another stop by either
+car are excluded. At both the opening and closing lines, a pair is excluded
+if one car has already completed the next lap when the other crosses.
+If the earlier car has no recorded lap after the closing line, this check
+is inconclusive and the pair is kept.
 
 `GapBefore` and `GapAfter` subtract `SecondCar`'s elapsed time from `FirstCar`'s
 on laps `FirstLap - 1` and `SecondLap + 1`. A positive gap means the first
@@ -168,7 +174,9 @@ and reverses the order. `GainedBy` is missing for an unchanged gap.
 
 Traffic, stop length and neutralisations also affect the gap. `Neutralised`
 marks a neutralisation recorded at the line by any car during the exchange.
-It is missing without flags. Use the full session to include all observations.
+It is false when only green or chequered flags were observed. Without flags
+in the window, or with unknown codes and no confirmed neutralisation, it is
+missing. Use the full session to include all observations and rivals.
 
 ## Seasons, charts and data limits
 
