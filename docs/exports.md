@@ -77,11 +77,12 @@ the guarantee applies only to the original export.
 Durations use hours, minutes and seconds, for example `0:01:58.056` or
 `-26:00:00.000000001`. Sort after conversion to durations, since hours can exceed
 24 and fractional seconds have three to nine digits. Missing cells are blank.
-An empty string is `\E`. `read_export` returns ready-made durations: prefer it to
-`pd.to_timedelta`, which pandas 3.0 can misread when a column mixes milliseconds and
-nanoseconds. The writer prefixes possible formula text
-(`=`, `+`, `-`, `@` or leading tabs or line breaks) and literal leading
-backslashes with a backslash. The reader removes this escape.
+An empty string is `\E`. The writer prefixes possible formula text (`=`, `+`, `-`,
+`@` or leading tabs or line breaks) and literal leading backslashes with a
+backslash. The reader removes this escape.
+
+`read_export` returns ready-made durations: prefer it to `pd.to_timedelta`, which
+pandas 3.0 can misread when a column mixes milliseconds and nanoseconds.
 
 To inspect the cells as text, including `007`, `NA` and the escapes, use
 

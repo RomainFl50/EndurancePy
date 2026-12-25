@@ -33,6 +33,7 @@ include_patterns = [
     "plotting.md",
     "qualifying.md",
     "standings.md",
+    "exports.md",
     "api/*.md",
     "release_notes.md",
 ]

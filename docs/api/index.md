@@ -1,7 +1,7 @@
 # API reference
 
-The public functions and classes, from their docstrings. The [usage guide](../usage.md) shows how the
-parts work together.
+The public functions and classes, from their docstrings. The
+[usage guide](../usage.md) shows how the parts work together.
 
 - [Loading and data objects](data.md): sessions, laps, results, calendars, cache, errors
 - [Analysis](analysis.md): strategy, pace, qualifying, trends and standings
