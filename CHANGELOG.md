@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `race-analyst`, a Claude Code agent that answers questions about a race or a season
+  with the package (`.claude/agents/race-analyst.md`). See the
+  [README](README.md#ask-an-agent).
+
 ## [0.7.0] - 2026-12-25
 
 ### Added

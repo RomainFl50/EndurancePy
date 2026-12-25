@@ -117,6 +117,17 @@ session.track_status  # green / FCY / SC / code 60 / red
 See the **[usage guide](docs/usage.md)**, the **[plotting gallery](docs/plotting.md)**
 and runnable **[examples/](examples/)** (scripts + a Jupyter notebook) for more.
 
+### Ask an agent
+
+With [Claude Code](https://claude.com/claude-code), the
+[`race-analyst`](.claude/agents/race-analyst.md) agent writes and runs this code for
+you. It is available when you open this repository. Elsewhere, copy the file into
+`.claude/agents/` of your project, or `~/.claude/agents/` for all of them, then ask:
+
+```bash
+claude --agent race-analyst "Who won the 2025 WEC race at Spa in LMGT3, and why?"
+```
+
 ## Roadmap
 
 Available today:
