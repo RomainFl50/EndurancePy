@@ -269,7 +269,7 @@ def compute_standings(
             if best_only:
                 # A bonus belongs to the entrant, whichever of its cars earned it.
                 keys = [result[by], *([result["Class"]] if per_class else [])]
-                bonuses = bonuses.groupby(keys).transform("max")
+                bonuses = bonuses.groupby(keys, dropna=False).transform("max")
             scores = bonuses.sum(axis=1)
 
         # The CSV can assign an ordinal even to a retired or excluded car.
