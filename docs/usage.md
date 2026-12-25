@@ -210,14 +210,19 @@ Blank or unknown licences stay missing. A driver without a recorded lap can
 still appear in the entry list.
 
 To work offline, pass loaded sessions, their results, classification paths or
-CSV bytes in order of preference. Each car keeps its first non-empty value
-for each field, including the crew as a whole. Categories match by car number
+CSV bytes in order of preference. Plain results DataFrames need `CarNumber`
+and use `Crew` for semicolon-separated driver names. Pass sessions or results
+as separate arguments to preserve licence data that `pd.concat` can drop.
+Each car keeps its first non-empty value for each field, including the crew
+as a whole. Categories match by car number
 and driver name, ignoring case, accents, hyphens and word order. A reserve
 listed only in practice cannot displace a race driver.
 
 ```python
 drivers = ep.entry_metadata(
-    "race.csv", "practice.csv", level="driver",
+    "race.csv",
+    "practice.csv",
+    level="driver",
     overrides={"007": {"Vehicle": "Acme GT", "Tyres": "M"}},
     categories={"Alex Example": "Gold"},
 )
@@ -226,7 +231,9 @@ drivers = ep.entry_metadata(
 Overrides take precedence without modifying the inputs. Use exact car numbers
 (`"007"` and `7` differ) and non-empty strings for `Class`, `TeamName`,
 `Manufacturer`, `Vehicle` or `Tyres`. A category override applies to the named
-driver and accepts a code or full label. Invalid mappings raise `ValueError`.
+driver and accepts a code or full label. Missing category values are ignored,
+so you can reuse a mapping from a partially classified field. Unmatched car
+numbers and driver names produce a log warning. Invalid mappings raise `ValueError`.
 
 ## Strategy and pace
 

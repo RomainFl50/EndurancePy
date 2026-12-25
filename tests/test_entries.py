@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 import pytest
 
@@ -93,6 +94,56 @@ def test_categories_feed_driver_pace_with_missing_licences():
     assert pace.set_index("Driver")["Category"].to_dict() == {"A": "P", "B": ""}
 
 
+def test_category_mapping_round_trip():
+    source = b"NUMBER;DRIVER1_SECONDNAME;DRIVER1_LICENSE\n7;A;P\n8;B;\n"
+    drivers = ep.entry_metadata(source, level="driver")
+    categories = drivers.set_index("Driver")["Category"].to_dict()
+    pd.testing.assert_frame_equal(
+        ep.entry_metadata(source, level="driver", categories=categories), drivers
+    )
+
+
+@pytest.mark.parametrize("missing", [None, pd.NA, np.nan])
+def test_missing_overrides_preserve_archive_categories(missing, caplog):
+    drivers = ep.entry_metadata(
+        WIDE, level="driver", categories={"Jo Slow": missing, "Absent": missing}
+    )
+    assert drivers.Category.tolist() == ["S", "G", "B", "P"]
+    assert not caplog.records
+
+
+@pytest.mark.parametrize("level", ["car", "driver"])
+def test_warn_for_unmatched_keys_only(level, caplog):
+    result = ep.entry_metadata(
+        b"NUMBER;DRIVER_1\n007;Alex FAST\n",
+        level=level,
+        overrides={7: {"Class": "GT"}, "007": {"Class": "P"}, "9": {"Tyres": "G"}},
+        categories={"Fast Alex": "Gold", "Jo Slow": "P", "Test Reserve": "B"},
+    )
+    assert result.Class.tolist() == ["P"]
+    assert caplog.messages == [
+        "Unmatched car numbers in overrides: 7, 9",
+        "Unmatched drivers in categories: Jo Slow, Test Reserve",
+    ]
+    assert all(record.levelname == "WARNING" for record in caplog.records)
+
+
+def test_plain_results_frame():
+    frame = pd.DataFrame(
+        {"CarNumber": ["007", 7], "Crew": ["Jo SLOW; ;Álex Fast", "Alex FAST"]}
+    )
+    original = frame.copy()
+    cars = ep.entry_metadata(frame)
+    assert cars.CarNumber.tolist() == ["007", "7"]
+    assert cars.Vehicle.isna().all()
+    drivers = ep.entry_metadata(frame, ep.read_classification(WIDE), level="driver")
+    assert drivers.Driver.tolist() == ["Jo SLOW", "Álex Fast", "Alex FAST"]
+    assert drivers.Category.tolist() == ["G", "P", "S"]
+    pd.testing.assert_frame_equal(frame, original)
+    with pytest.raises(ValueError, match="CarNumber"):
+        ep.entry_metadata(frame.drop(columns="CarNumber"))
+
+
 def test_partial_and_empty():
     data = (
         b"NUMBER;DRIVER1_SECONDNAME;DRIVER1_LICENSE;DRIVER3_FIRSTNAME;"
@@ -153,6 +204,7 @@ def test_overrides_do_not_change_inputs():
         {"level": "other"},
         {"categories": []},
         {"categories": {"Alex": 2}},
+        {"categories": {"Alex": [None]}},
         {"categories": {"Alex": "Pro"}},
         {"categories": {"": "G"}},
         {"categories": {7: "G"}},

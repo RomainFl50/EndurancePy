@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 import re
 from collections.abc import Iterator, Mapping
-from typing import Literal
+from typing import Literal, TypeAlias
 
 import pandas as pd
 
@@ -19,7 +19,7 @@ from endurancepy.pace import _category_code, _name_key
 
 __all__ = ["entry_metadata"]
 
-_Source = Event | Session | SessionResults | bytes | str | os.PathLike[str]
+_Source: TypeAlias = Event | Session | pd.DataFrame | bytes | str | os.PathLike[str]
 _CAR_FIELDS = ["Class", "TeamName", "Manufacturer", "Vehicle", "Tyres"]
 _RACE = re.compile(r"\brace\b", re.I)
 _TIMED = re.compile(
@@ -55,12 +55,14 @@ def _results(source: _Source) -> Iterator[SessionResults]:
         yield from _event_results(source)
     elif isinstance(source, Session):
         yield source.results
-    elif isinstance(source, SessionResults):
-        yield source
+    elif isinstance(source, pd.DataFrame):
+        if "CarNumber" not in source:
+            raise ValueError("A results DataFrame must contain CarNumber")
+        yield source if isinstance(source, SessionResults) else SessionResults(source)
     elif isinstance(source, (bytes, str, os.PathLike)):
         yield read_classification(source)
     else:
-        raise TypeError("Expected an Event, loaded Session, SessionResults or CSV")
+        raise TypeError("Expected an Event, loaded Session, results DataFrame or CSV")
 
 
 def _car_overrides(
@@ -94,20 +96,25 @@ def _car_overrides(
     return cars
 
 
-def _driver_overrides(categories: Mapping[str, str] | None) -> dict[str, str]:
+def _driver_overrides(
+    categories: Mapping[str, object] | None,
+) -> dict[str, tuple[str, str]]:
+    """Keep the original name alongside the code for unmatched-key warnings."""
     if categories is None:
         return {}
     if not isinstance(categories, Mapping):
         raise ValueError("categories must map driver names to FIA categories")
-    drivers: dict[str, str] = {}
+    drivers: dict[str, tuple[str, str]] = {}
     for name, value in categories.items():
+        if pd.api.types.is_scalar(value) and pd.isna(value):
+            continue
         key = _name_key(name) if isinstance(name, str) else ""
         code = _category_code(value) if isinstance(value, str) else None
         if not key or key in drivers or not code:
             raise ValueError(
                 f"Invalid or duplicate category override: {name!r}={value!r}"
             )
-        drivers[key] = code
+        drivers[key] = (name, code)
     return drivers
 
 
@@ -116,19 +123,22 @@ def entry_metadata(
     *additional: _Source,
     level: Literal["car", "driver"] = "car",
     overrides: Mapping[str | int, Mapping[str, str]] | None = None,
-    categories: Mapping[str, str] | None = None,
+    categories: Mapping[str, object] | None = None,
 ) -> pd.DataFrame:
     """Combine classifications for one meeting, one row per car or crew member.
 
     Pass an Event to fetch race classifications first, then practice, qualifying
     and Hyperpole (latest first within each group). Or give loaded Sessions,
-    SessionResults, Classification CSV paths or bytes in order of preference.
+    results DataFrames with CarNumber, Classification CSV paths or bytes in
+    order of preference. Pass sessions or SessionResults separately to retain
+    driver categories. Combining them with pd.concat can drop that metadata.
     The first non-empty value wins per car and field, including the whole Crew.
     Categories follow names within a car, never slot numbers.
 
     Supply ``overrides`` by car number for Class, TeamName, Manufacturer, Vehicle
     or Tyres. Supply ``categories`` by driver name as FIA codes or full labels.
-    Caller values win without changing the inputs. Invalid overrides raise
+    Caller values win without changing the inputs. Missing category values
+    are ignored. Unmatched keys log a warning and invalid overrides raise
     ValueError. Missing data stays nullable, including unknown licences.
 
     At driver level, Driver and Category (P/G/S/B) replace Crew. Tyres retains
@@ -161,20 +171,37 @@ def entry_metadata(
         .groupby("CarNumber", sort=False)
         .first()
     )
+    unmatched = []
     for number, values in car_values.items():
-        if number in cars.index:
-            for field, value in values.items():
-                cars.at[number, field] = value
+        if number not in cars.index:
+            unmatched.append(number)
+            continue
+        for field, value in values.items():
+            cars.at[number, field] = value
+    if unmatched:
+        LOGGER.warning("Unmatched car numbers in overrides: %s", ", ".join(unmatched))
     cars = cars.reset_index()
+    if level == "car" and not driver_values:
+        return cars
+
+    drivers = cars.rename(columns={"Crew": "Driver"})
+    drivers["Driver"] = drivers["Driver"].str.split(";")
+    drivers = drivers.explode("Driver", ignore_index=True)
+    drivers["Driver"] = drivers["Driver"].astype("string").str.strip()
+    drivers = drivers.loc[drivers["Driver"].ne("")].copy()
+    keys = drivers["Driver"].map(_name_key)
+    if driver_values:
+        present = set(keys)
+        absent = [
+            name for key, (name, _) in driver_values.items() if key not in present
+        ]
+        if absent:
+            LOGGER.warning("Unmatched drivers in categories: %s", ", ".join(absent))
     if level == "car":
         return cars
 
-    cars["Driver"] = cars.pop("Crew").str.split("; ")
-    drivers = cars.explode("Driver", ignore_index=True).dropna(subset=["Driver"])
     drivers["Category"] = [
-        driver_values.get(key, licences.get((car, key)))
-        for car, key in zip(
-            drivers["CarNumber"], drivers["Driver"].map(_name_key), strict=True
-        )
+        driver_values[key][1] if key in driver_values else licences.get((car, key))
+        for car, key in zip(drivers["CarNumber"], keys, strict=True)
     ]
     return drivers.reset_index(drop=True).astype("string")
