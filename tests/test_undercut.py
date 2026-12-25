@@ -263,14 +263,14 @@ def test_reset_during_visit_restores_the_gap_and_checks_for_lapping():
     assert ep.undercuts(pd.concat([laps, following])).empty
 
 
-def test_lap_zero_cannot_shift_a_cars_clock():
+def test_opening_lap_cannot_shift_a_cars_clock_even_with_lap_zero():
     laps = _race()
     laps["LapTime"] = laps.groupby("CarNumber").Time.diff()
     laps.loc[laps.LapNumber == 1, "LapTime"] = pd.Timedelta("150s")
+    expected = ep.undercuts(_race())
+    pd.testing.assert_frame_equal(ep.undercuts(laps), expected)
     zero = _car("8", [], [0]).assign(LapNumber=0)
-    pd.testing.assert_frame_equal(
-        ep.undercuts(pd.concat([laps, zero])), ep.undercuts(laps)
-    )
+    pd.testing.assert_frame_equal(ep.undercuts(pd.concat([laps, zero])), expected)
 
 
 @pytest.mark.parametrize(
