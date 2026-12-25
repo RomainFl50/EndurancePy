@@ -17,6 +17,7 @@ no bundled data. Just run them.
 | [`plot_strategy.py`](plot_strategy.py) | Interactive stint/strategy chart (Plotly, HTML output) |
 | [`plot_race_trace.py`](plot_race_trace.py) | Interactive race trace + track-status overlay (Plotly, HTML) |
 | [`test_plan_0_4_0.ipynb`](test_plan_0_4_0.ipynb) | Manual checks of the strategy tables (in French) |
+| [`test_plan_0_6_0.ipynb`](test_plan_0_6_0.ipynb) | Strategy of Le Mans and Spa 2024: dates, intervals, pit-stop cost, undercuts, drivers (in French) |
 
 ## Running
 

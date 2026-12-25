@@ -25,6 +25,10 @@ src/endurancepy/
   strategy.py        race-craft tables: pit_stops, stint_summary,
                      driver_summary, lead_changes, battles, time_lost,
                      fuel_corrected
+  intervals.py       track_intervals: time to the car ahead at S1, S2 and finish
+  pit_cost.py        pit_stop_cost: in-lap + out-lap minus two reference laps
+  undercut.py        undercuts: gaps of same-class rivals across staggered stops
+  drivers.py         day_night_pace, best_worst_stints
   pace.py            driver_pace: ranking of drivers over several races
   plotting/          colors.py (palettes), style.py (matplotlib), and the Plotly
                      charts by family: race.py, pace.py, strategy.py,
@@ -39,8 +43,9 @@ src/endurancepy/
                      parsed DataFrames (Parquet), namespaced by PARSER_VERSION
 tests/               offline suite + synthetic fixtures;
                      test_integration_network.py is network-marked (self-skips)
-examples/            network-based scripts & notebooks, executed offline in CI
-                     via the faked download layer (test_examples.py)
+examples/            network-based scripts, executed offline in CI via the faked
+                     download layer (test_examples.py); the notebooks are only
+                     linted there, so run them by hand
 docs/                design notes (analyse_fastf1.md), plotting gallery,
                      per-milestone manual test plans (test_plan_<version>.md)
 ROADMAP.md           milestone planning; CHANGELOG.md follows Keep a Changelog
