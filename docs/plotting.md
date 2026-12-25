@@ -13,7 +13,8 @@ pip install "endurancepy[plot]"          # matplotlib — static styling helpers
 ```
 
 Every chart helper takes a loaded `Session` **or** a `Laps` table (without
-mutating it) and returns the native figure (a `plotly.graph_objects.Figure`), so
+mutating it), except `plot_standings_evolution`, which takes a `Season` or a list
+of results. All return the native figure (a `plotly.graph_objects.Figure`), so
 you can keep customising it (e.g. `fig.update_layout(template="plotly_dark")`)
 and then `fig.show()` / `fig.write_html("out.html")`.
 
@@ -44,6 +45,7 @@ session.load()
 | `plot_fastest_laps(session)` | Each car's official best lap as a bar (delta to overall best); a car without one is left out. |
 | `plot_driver_comparison(session, car, kind="box"\|"violin")` | Pace distribution per driver in a crew. |
 | `plot_top_speeds(session)` | Top-speed (km/h) distribution per class. |
+| `plot_standings_evolution(season, metric="points"\|"position")` | Championship points or position after each round, one line per car, team or manufacturer. |
 | `add_track_status(fig, session)` | Shade FCY, safety car, Code 60, yellow, red and chequered flags at the leader's finish-line crossings. Consecutive `SF` and `SC` laps share one orange “Safety car” band. |
 | `add_day_night(fig, session)` | Shade the night-time lap windows (uses `Hour`, aligned to the leader's timeline) — for 24h races. |
 
@@ -92,6 +94,55 @@ and flags come from every car. An exchange is skipped when the car that gained i
 not plotted on that lap; its rival may be absent. A table with missing or invalid
 values raises `ValueError`. The marks follow the plotted line, which uses the raw session clock. The
 gaps in the hover also correct for time that this clock omits during a stoppage.
+
+### Championship round by round
+
+```python
+season = ep.get_season(2024, "WEC")
+season.load(laps=False)
+
+plotting.plot_standings_evolution(
+    season, points="wec_2024", per_class=True, top=5
+).show()
+
+# Manufacturers by position, from one results table per round
+races = season.results()
+hypercar = races[races["Class"] == "HYPERCAR"]
+rounds = [race for _, race in hypercar.groupby("RoundNumber")]
+plotting.plot_standings_evolution(
+    rounds,
+    points="wec_2024",
+    by="Manufacturer",
+    per_class=True,
+    best_only=True,
+    metric="position",
+).show()
+```
+
+The scoring options are those of [`compute_standings`](standings.md#scoring), and
+the [same eligibility rules](standings.md#scoring) apply: filter guest entries out
+first. The standings are computed again after each round, never added up, so the
+last point always equals the final `Points` or `Position`.
+
+- **Late entrants.** A line starts at the first round that the entrant took part
+  in, with both metrics: before it, the entrant is not in the standings. The rounds
+  missed still count as zero scores. An entrant that stops racing keeps its points,
+  and its line goes on to the last round.
+- **Dropped scores.** `PointsScheme(drop=...)` applies from the first round. With
+  `drop=1`, everyone has 0 points after round 1.
+- **Rounds.** A `Season` uses its own event names and round numbers, and a race
+  that is not loaded leaves a gap on the axis. For a list, pass `round_names` or
+  include `EventName`.
+- **`top=5`** keeps the first five of the final standings, of each class with
+  `per_class=True`.
+- **Several classes** share one axis. Click a class in the legend to hide it, or
+  double-click to see it alone. For positions, plotting one class is clearer.
+- **Colours** follow the manufacturer with `by="Manufacturer"`, the team with
+  `by="TeamName"`, and the class otherwise. The dash and marker tell apart
+  entrants that share a colour.
+
+The hover gives the points, the score of the round, the position, the wins so far
+and, with `drop`, the points dropped.
 
 ## Colours & styles
 
