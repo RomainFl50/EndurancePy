@@ -61,7 +61,7 @@ dev = [
 [project.urls]
 Homepage = "https://github.com/RomainFl50/EndurancePy"
 Repository = "https://github.com/RomainFl50/EndurancePy"
-Documentation = "https://github.com/RomainFl50/EndurancePy/tree/main/docs"
+Documentation = "https://romainfl50.github.io/EndurancePy/"
 Issues = "https://github.com/RomainFl50/EndurancePy/issues"
 Changelog = "https://github.com/RomainFl50/EndurancePy/blob/main/CHANGELOG.md"
 

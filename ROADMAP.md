@@ -118,10 +118,7 @@ Let people use the result without a notebook.
 - **[Exports](docs/exports.md) implemented** — CSV and Parquet for session and
   fixed-schema analysis tables. Both formats have round-trip tests.
 - **Documentation site** — API reference, guides and gallery, built offline in CI.
-
-Draft design:
-[PR #26](https://github.com/RomainFl50/EndurancePy/pull/26) (`docs/plan_0.7.0.md`).
-It predates 0.5.0 and must be revised first.
+  *Progress: guides, API reference and release notes are ready. The gallery follows.*
 
 Done when: after `pip install "endurancepy[interactive]"` in a clean environment,
 the command writes a report whose charts work without a network; without Plotly it

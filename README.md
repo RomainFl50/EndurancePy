@@ -168,7 +168,7 @@ evaluation.
 | `Session.results` (`SessionResults`) | `Session.results` | per car/crew & per class |
 | `Lap.get_telemetry()` (`Telemetry`) | — | **no public endurance telemetry** |
 | `fastf1.Cache` | `ep.Cache` | on-disk cache (essential for 24h races) |
-| `fastf1.plotting` | `ep.plotting` | colours by class/team/manufacturer |
+| `fastf1.plotting` | `endurancepy.plotting` | colours by class/team/manufacturer |
 | `fastf1.ergast` | `ep.get_season` / `ep.compute_standings` | rebuilt from results |
 
 ## Contributing

@@ -57,8 +57,11 @@ tests/               offline suite + synthetic fixtures;
 examples/            network-based scripts, executed offline in CI via the faked
                      download layer (test_examples.py); the notebooks are only
                      linted there, so run them by hand
-docs/                design notes (analyse_fastf1.md), plotting gallery,
-                     per-milestone manual test plans (test_plan_<version>.md)
+docs/                guides and API reference (api/) of the site, built by Sphinx:
+                     conf.py lists the published pages, which hold no real
+                     results. The rest is internal: design notes
+                     (analyse_fastf1.md), evidence (verification_notes.md) and
+                     manual test plans (test_plan_<version>.md)
 .claude/agents/      race-analyst.md: agent for users of the package; update it
                      when the public API changes (checked by test_agent.py)
 ROADMAP.md           milestone planning; CHANGELOG.md follows Keep a Changelog
@@ -71,6 +74,8 @@ pip install -e ".[dev,interactive,plot]"   # dev install (plotly + matplotlib ex
 python -m pytest -q -n auto                # full suite, offline
 python -m ruff format . && python -m ruff check .   # ruff also lints notebooks (.ipynb)
 python -m mypy src                         # targets 3.12 (see pyproject comment)
+# Site, in its own Python 3.13 venv: pip install -r docs/requirements.txt -e .
+python -m sphinx -W --keep-going -b html docs docs/_build/html
 ```
 
 ## Conventions
@@ -98,6 +103,7 @@ python -m mypy src                         # targets 3.12 (see pyproject comment
 - **Names are never guessed.** Resolve events through `discovery.find_event` and
   sessions through `resolve_session_files`; pass the year.
 - Bump `PARSER_VERSION` in `cache.py` when parsed values change after a release.
+- A new public name goes in `docs/api/` (checked by `test_docs.py`).
 - New user-facing work: update `CHANGELOG.md` (under `## [Unreleased]`) and
   `ROADMAP.md` in the same PR.
 
@@ -186,7 +192,7 @@ Generic procedure for every release; `RELEASING.md` is the reference.
 5. **Publishing is automatic.** The `v*` tag triggers
    `.github/workflows/release.yml`: build sdist + wheel, `twine check`, then
    PyPI via Trusted Publishing (OIDC, GitHub environment `pypi` — no token).
-6. **Verify:** the PyPI page shows the new version and
+6. **Verify:** the documentation site and the PyPI page show the new version and
    `pip install --upgrade endurancepy` imports with the right `__version__`.
    Optionally create the GitHub Release from the tag with the CHANGELOG section.
 
