@@ -25,6 +25,7 @@ from endurancepy.alkamel.analysis import read_analysis
 from endurancepy.alkamel.classification import read_classification
 from endurancepy.alkamel.weather import read_weather
 from endurancepy.cache import Cache
+from endurancepy.comparison import manufacturer_pace
 from endurancepy.drivers import best_worst_stints, day_night_pace
 from endurancepy.events import (
     Event,
@@ -89,6 +90,7 @@ __all__ = [
     "get_session",
     "lead_changes",
     "list_seasons",
+    "manufacturer_pace",
     "pit_stop_cost",
     "pit_stops",
     "read_analysis",

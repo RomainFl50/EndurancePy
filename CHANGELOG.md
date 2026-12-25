@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `manufacturer_pace()` compares manufacturers within each class by round,
+  with time and percentage gaps to the fastest pace. Pass `by_round=False`
+  for mean percentage gaps and counts of contested and fastest rounds.
+
 ### Fixed
 
 - `VSC` is now mapped to `VirtualSafetyCar` in `FLAG_STATUS` and handled
