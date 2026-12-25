@@ -304,23 +304,23 @@ def fuel_corrected(source: Laps | Session | pd.DataFrame, *, rate: float) -> pd.
 
 
 def stint_summary(
-    source: Laps | Session | pd.DataFrame, *, green_only: bool = False
+    source: Laps | Session | pd.DataFrame, *, green_only: bool = True
 ) -> pd.DataFrame:
     """One row per ``(car, stint)``: pace and tyre/fuel degradation.
 
-    For each stint: its driver(s), lap span, best and median lap (over clean laps
-    — timed, no pit in/out; over all timed laps when the stint has no clean one),
-    and **`Degradation`**, the least-squares slope of clean lap time vs
-    lap-in-stint in seconds/lap (positive = slowing; ``NaN`` with fewer than two
-    clean laps). Ordered by car then stint.
+    For each stint: its driver(s), lap span, best and median lap over its clean
+    laps (timed, no pit in/out), and **`Degradation`**, the least-squares slope of
+    clean lap time vs lap-in-stint in seconds/lap (positive = slowing; ``NaN`` with
+    fewer than two clean laps). Ordered by car then stint.
 
-    By default clean laps **include laps run under a safety car, FCY or red
-    flag**, which can dominate the slope and even flip its sign. With
-    ``green_only=True`` best lap, median and slope use only laps that started and
-    ended under green, without the opening lap (missing when a stint has none). A
-    lap whose previous one is not in ``source`` is left out, its start is unknown;
-    if the source records no flags, only the opening lap is left out. Prefer it
-    to compare degradation.
+    By default best lap, median and slope use only laps that **started and ended
+    under green**, without the opening lap (missing when a stint has none). A lap
+    whose previous one is not in ``source`` is left out, its start is unknown; if
+    the source records no flags, only the opening lap is left out.
+
+    ``green_only=False`` also uses laps run under a safety car, FCY or red flag,
+    which can dominate the slope and even flip its sign, and falls back to all
+    timed laps when a stint has no clean one.
 
     The slope is an ordinary fit: over a handful of laps, or with one very slow
     lap (spin, repair, traffic), it is mostly noise, so check `Laps` first. Fuel
@@ -345,20 +345,20 @@ def stint_summary(
 
 
 def driver_summary(
-    source: Laps | Session | pd.DataFrame, *, green_only: bool = False
+    source: Laps | Session | pd.DataFrame, *, green_only: bool = True
 ) -> pd.DataFrame:
     """One row per ``(car, driver)``: laps, time in car, pace and consistency.
 
     Pace stats (`BestLap`, `MedianLap`, `Consistency` = std-dev in seconds) are
-    over clean laps (timed, no pit in/out; all timed laps when there is no clean
-    one); `TimeInCar` sums every timed lap the driver did, so the time of a stop
-    goes to the driver who leaves the pits. Ordered by car then driver.
+    over clean laps (timed, no pit in/out); `TimeInCar` sums every timed lap the
+    driver did, so the time of a stop goes to the driver who leaves the pits.
+    Ordered by car then driver.
 
-    By default clean laps **include laps run under a safety car, FCY or red
-    flag**, so `Consistency` measures the race's neutralisations more than the
-    driver. ``green_only=True`` restricts the pace stats to laps that started and
-    ended under green, without the opening lap, as in :func:`stint_summary`.
-    `BestLap` is the raw minimum there too, deleted laps included.
+    By default the pace stats use only laps that **started and ended under
+    green**, without the opening lap, as in :func:`stint_summary`. With
+    ``green_only=False`` they include neutralised laps, so `Consistency` measures
+    the race's neutralisations more than the driver. `BestLap` is the raw minimum
+    there too, deleted laps included.
     """
     laps = _typed_laps(source, required=("CarNumber", "Driver"), optional=_PACE_COLUMNS)
     if laps is None or laps.empty:
@@ -498,17 +498,18 @@ def time_lost(
 ) -> pd.DataFrame:
     """Per-car time lost relative to the car's own clean pace.
 
-    For each car, the reference is the median of its clean **green** laps (timed,
-    no pit in/out; falls back to all clean laps when no green flag is recorded).
+    For each car, the reference is the median of its clean laps (timed, no pit
+    in/out) that **started and ended under green**, without the opening lap: the
+    laps :func:`stint_summary` uses. A car without such a lap is not listed. If the
+    source records no flags, only the opening lap is left out. A neutralisation
+    that starts and ends within one lap does not show at the line, so it counts.
     ``TimeLost`` sums, over those laps, how much each was slower than the
     reference by more than ``threshold`` — a rough proxy for traffic and mistakes
     (it also picks up tyre degradation). Ordered by car.
 
     ``threshold`` is a duration (``"2s"``, a ``Timedelta``) or a number of
-    seconds; a lap beyond it counts in full. "Green" is the flag at the finish
-    line, so the opening lap and the first lap after each neutralisation are
-    included and weigh heavily. Being the sum of one-sided deviations from a
-    median, ``TimeLost`` is positive even for a flawless race and grows with
+    seconds; a lap beyond it counts in full. Being the sum of one-sided deviations
+    from a median, ``TimeLost`` is positive even for a flawless race and grows with
     ``Laps``: compare cars of the same class over similar distances.
     """
     laps = _typed_laps(
@@ -517,10 +518,7 @@ def time_lost(
     if laps is None or laps.empty:
         return _empty(_TIME_LOST_DTYPES)
     klass = laps.groupby("CarNumber")["Class"].last()
-    clean = laps[_is_clean(laps)]
-    green = _is_green(clean)
-    has_green = green.groupby(clean["CarNumber"]).transform("any")
-    pace = clean[green | ~has_green]
+    pace = laps[_is_clean(laps) & laps["_FullyGreen"]]
     if pace.empty:
         return _empty(_TIME_LOST_DTYPES)
 

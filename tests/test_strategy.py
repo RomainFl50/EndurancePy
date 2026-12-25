@@ -81,7 +81,7 @@ def _stint(table: pd.DataFrame, car: str, stint: int) -> pd.Series:
 
 
 def test_stint_summary() -> None:
-    stints = ep.stint_summary(_laps())
+    stints = ep.stint_summary(_laps(), green_only=False)
     assert len(stints) == 4  # car 7 has 2 stints; cars 8 and 83 one each
     # car 8's single 4-lap stint: pace + a (negative = improving) degradation slope
     car8 = _stint(stints, "8", 1)
@@ -93,10 +93,15 @@ def test_stint_summary() -> None:
     car7 = _stint(stints, "7", 1)
     assert car7["Driver"] == "A AAA"
     assert pd.isna(car7["Degradation"])
+    # by default only lap 2 counts: lap 1 opens the race, lap 3 is FCY, 4 restarts
+    green = _stint(ep.stint_summary(_laps()), "8", 1)
+    assert green["Laps"] == 4
+    assert green["BestLap"] == green["MedianLap"] == pd.Timedelta(seconds=95.5)
+    assert pd.isna(green["Degradation"])
 
 
 def test_driver_summary() -> None:
-    drivers = ep.driver_summary(_laps())
+    drivers = ep.driver_summary(_laps(), green_only=False)
     assert set(drivers["Driver"]) == {"A AAA", "B BBB", "C CCC", "D DDD"}
     c = drivers[drivers["Driver"] == "C CCC"].iloc[0]
     assert c["Laps"] == 4
@@ -165,12 +170,10 @@ def test_battles_detected() -> None:
 def test_time_lost() -> None:
     lost = ep.time_lost(_laps())
     car8 = lost[lost["CarNumber"] == "8"].iloc[0]
-    # green clean laps [96, 95.5, 95.2] (lap 3 was FCY) -> median 95.5
-    assert car8["Laps"] == 3
+    # only lap 2 started and ended under green: lap 3 was FCY and lap 4 restarts
+    assert car8["Laps"] == 1
     assert car8["Reference"] == pd.Timedelta(seconds=95.5)
-    assert car8["TimeLost"] == pd.Timedelta(seconds=0.5)  # only lap 1 is above median
-    car7 = lost[lost["CarNumber"] == "7"].iloc[0]
-    assert car7["TimeLost"] == pd.Timedelta(seconds=0.25)
+    assert car8["TimeLost"] == pd.Timedelta(0)
 
 
 def test_summaries_empty_laps() -> None:

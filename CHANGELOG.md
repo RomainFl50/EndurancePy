@@ -7,8 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-25
+
 0.4.0 was tagged but never reached PyPI, because its deployment was not approved in
-time. PyPI users go straight from 0.2.0 to the next release.
+time. PyPI users go straight from 0.2.0 to this release.
 
 ### Behaviour changes: numbers and results that differ from 0.4.0
 
@@ -26,6 +28,11 @@ time. PyPI users go straight from 0.2.0 to the next release.
   selection without a marked lap has no best lap (`None` / `NaT`). The lowest time
   is used with `pick_fastest(only_by_time=True)`, or when the source has no
   markers.
+- **Neutralised laps no longer count in pace figures.** `stint_summary` and
+  `driver_summary` use only laps that started and ended under green, without the
+  opening lap. Pass `green_only=False` for the previous figures. `time_lost` uses
+  the same laps, so the start and restarts no longer weigh on it, and a car
+  without such a lap is not listed.
 - **Parsed laps in the cache are rebuilt once**, on first use of each session.
 - Practice, qualifying and hyperpole estimated from laps rank by best lap, not by
   distance. Estimated results leave `Status` missing instead of `Finished`.
@@ -55,9 +62,7 @@ time. PyPI users go straight from 0.2.0 to the next release.
 - `driver_pace`: season-level driver pace ranking across several rounds, as a
   percentage gap to each class's best representative pace, optionally with FIA
   categories supplied by the caller.
-- `stint_summary` and `driver_summary`: `green_only=True` keeps only laps that
-  started and ended under green, without the opening lap. The default is
-  unchanged.
+- `stint_summary` and `driver_summary` have a `green_only` option, on by default.
 - `EventSchedule` has an `EventDate` column.
 - Python 3.13 and 3.14 are tested, and so are the lowest declared dependency
   versions.
@@ -388,7 +393,8 @@ Le Mans Cup, IMSA) from the Al Kamel archives, with a FastF1-style API.
     `list_classes`/`list_manufacturers` and `setup_mpl` (needs the `plot`
     extra). Colours are organised by class and manufacturer rather than driver.
 
-[Unreleased]: https://github.com/RomainFl50/EndurancePy/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/RomainFl50/EndurancePy/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/RomainFl50/EndurancePy/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/RomainFl50/EndurancePy/compare/36c36a0...v0.4.0
 [0.3.0]: https://github.com/RomainFl50/EndurancePy/compare/v0.2.0...36c36a0
 [0.2.0]: https://github.com/RomainFl50/EndurancePy/compare/v0.1.0...v0.2.0
