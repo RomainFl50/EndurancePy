@@ -177,7 +177,63 @@ session.track_status  # green / FCY / SC / code 60 / red timeline
 
 `SessionResults` columns include `Position`, `PositionInClass`,
 `ClassifiedPosition`, `Laps`, `Time`, `BestLapTime`, `Class`, `Manufacturer`,
-`TeamName`, and `Crew` (the car's drivers).
+`Vehicle`, `Tyres`, `TeamName` and `Crew` (the car's drivers). `Vehicle` is the
+published model. `Tyres` preserves the supplier code from `TYRES` or `TIRES`
+(for example, `M` or `G`). Neither field describes tyre changes or compounds.
+
+### Entry metadata
+
+Use `entry_metadata` for one meeting. With an event it downloads only the
+classification CSVs, starting with the race, then practice, qualifying and
+Hyperpole, newest first within each group. This lets a race with no driver
+licences borrow them from a practice classification.
+
+```python
+event = ep.get_event(2024, "WEC", "Le Mans")
+cars = ep.entry_metadata(event)
+drivers = ep.entry_metadata(event, level="driver")
+
+race = event.get_race()
+race.load()
+grades = drivers[["CarNumber", "Driver", "Category"]]
+summary = ep.driver_summary(race).merge(
+    grades, on=["CarNumber", "Driver"], how="left", validate="many_to_one"
+)
+categories = drivers.set_index("Driver")["Category"].to_dict()
+pace = ep.driver_pace([race], categories=categories)
+```
+
+The car table has `CarNumber`, `Class`, `TeamName`, `Manufacturer`, `Vehicle`,
+`Tyres` and `Crew`. At driver level, `Driver` and `Category` replace `Crew`.
+The codes are `P` (Platinum), `G` (Gold), `S` (Silver) and `B` (Bronze).
+Blank or unknown licences stay missing. A driver without a recorded lap can
+still appear in the entry list.
+
+To work offline, pass loaded sessions, their results, classification paths or
+CSV bytes in order of preference. Plain results DataFrames need `CarNumber`
+and use `Crew` for semicolon-separated driver names. Pass sessions or results
+as separate arguments to preserve licence data that `pd.concat` can drop.
+Each car keeps its first non-empty value for each field, including the crew
+as a whole. Categories match by car number
+and driver name, ignoring case, accents, hyphens and word order. A reserve
+listed only in practice cannot displace a race driver.
+
+```python
+drivers = ep.entry_metadata(
+    "race.csv",
+    "practice.csv",
+    level="driver",
+    overrides={"007": {"Vehicle": "Acme GT", "Tyres": "M"}},
+    categories={"Alex Example": "Gold"},
+)
+```
+
+Overrides take precedence without modifying the inputs. Use exact car numbers
+(`"007"` and `7` differ) and non-empty strings for `Class`, `TeamName`,
+`Manufacturer`, `Vehicle` or `Tyres`. A category override applies to the named
+driver and accepts a code or full label. Missing category values are ignored,
+so you can reuse a mapping from a partially classified field. Unmatched car
+numbers and driver names produce a log warning. Invalid mappings raise `ValueError`.
 
 ## Strategy and pace
 

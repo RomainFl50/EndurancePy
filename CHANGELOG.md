@@ -15,6 +15,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Missing, empty or contradictory sessions are listed in `.issues` and never filled
   in. The columns feed the pole and qualifying points of `compute_standings()`. See
   [`docs/qualifying.md`](docs/qualifying.md).
+- `Session.results` includes the vehicle model and tyre supplier code.
+  `entry_metadata()` combines classifications into a car or driver table,
+  including published FIA categories. Caller overrides take precedence.
 
 ### Fixed
 
