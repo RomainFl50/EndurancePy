@@ -15,11 +15,11 @@ Objectif : vérifier sur des **données réelles** (portail Al Kamel) tout ce qu
 
 ## Critères de fin de la ROADMAP
 
-| Critère | Où le vérifier | État |
-|---|---|---|
-| Un notebook suit un titre manche par manche | [`test_plan_0_7_0.ipynb`](../examples/test_plan_0_7_0.ipynb), partie A : les constructeurs Hypercar 2024 | Rempli |
-| Il compare le rythme en qualification et en course pour une classe | Partie B : l'Hypercar | Rempli |
-| Il finit sur les classements publiés | Partie D et § 6 ci-dessous : cinq documents officiels | Rempli, **avec un défaut** : trois totaux de constructeurs sont trop bas d'un ou deux points |
+| Critère | Où le vérifier |
+|---|---|
+| Un notebook suit un titre manche par manche | [`test_plan_0_7_0.ipynb`](../examples/test_plan_0_7_0.ipynb), partie A : les constructeurs Hypercar 2024 |
+| Il compare le rythme en qualification et en course pour une classe | Partie B : l'Hypercar |
+| Il finit sur les classements publiés | Partie D et § 6 ci-dessous : cinq documents officiels, tous les totaux identiques |
 
 ## 0. Pré-requis
 
@@ -31,8 +31,7 @@ python -m pytest -q -n auto   # attendu : tout passe (tests réseau ignorés)
 > **Version exécutable** : le notebook
 > [`examples/test_plan_0_7_0.ipynb`](../examples/test_plan_0_7_0.ipynb) déroule ce plan
 > sur la saison 2024 du WEC, avec les contrôles imprimés en ✅/❌. Sa dernière cellule
-> échoue s'il reste un ❌. ⚠️ signale l'écart connu du § 6. Restent les critères
-> « à juger », rassemblés au § 7.
+> échoue s'il reste un ❌. Restent les critères « à juger », rassemblés au § 7.
 
 Le cache du notebook est dans le dossier temporaire du système, ou dans
 `ENDURANCEPY_CACHE`. **Ne jamais le placer dans le dépôt.** Les chiffres ci-dessous ont
@@ -67,7 +66,8 @@ print(drivers["Category"].value_counts(dropna=False))
 
 ```python
 orders = {
-    n: ep.qualifying_order(season.schedule.get_event_by_round(n)) for n in season.races()
+    n: ep.qualifying_order(season.schedule.get_event_by_round(n))
+    for n in season.races()
 }
 print([order.issues for order in orders.values()])
 ```
@@ -102,7 +102,7 @@ Points officiels après chaque manche (documents des huit courses) :
 | Porsche | **39** | **57** | **83** | **108** | **126** | 136 | **161** | 188 |
 | Ferrari | 18 | 31 | 49 | 99 | 109 | 128 | 134 | 137 |
 
-✅ Critères : le calcul donne le même leader après chaque manche. Chaque point de
+✅ Critères : après chaque manche, le calcul donne les neuf totaux officiels. Chaque point de
 `plot_standings_evolution` est le classement recalculé à cette manche, et le dernier est
 le classement final.
 
@@ -162,11 +162,16 @@ de Bahreïn. Consultés le 2026-12-25. Règles :
 
 | Titre | Totaux identiques | Ordre |
 |---|---|---|
-| Constructeurs Hypercar | **6 sur 9** | identique |
+| Constructeurs Hypercar | 9 sur 9, après chacune des huit manches aussi | identique |
 | Pilotes Hypercar | 61 sur 61 | identique, à une égalité près |
 | Coupe du monde des équipes Hypercar | 4 sur 4 | identique |
 | Équipes LMGT3 | 18 sur 18 | identique |
 | Pilotes LMGT3 | 65 sur 65 | identique pour ceux qui ont des points |
+
+Constructeurs : Toyota 190, Porsche 188, Ferrari 137, Alpine 70, BMW 64, Peugeot 57,
+Cadillac 42, Lamborghini 11, Isotta Fraschini 0. Ce contrôle a trouvé un défaut, corrigé
+par la [PR #56](https://github.com/RomainFl50/EndurancePy/pull/56) : `best_only=True`
+perdait le point de la pôle quand elle revenait à une autre voiture de la marque.
 
 ### Ce que l'appelant doit faire
 
@@ -184,41 +189,8 @@ avant de compter :
    Lynn (+12, Bahreïn) et Gounon (+2, Spa). Le temps est estimé avec les tours, arrêts
    déduits : 59:46, 59:10 et 36:00. Le document garde le point de la pôle dans ce cas
    (Gatting à São Paulo).
-
-### L'écart qui reste : un défaut de `best_only`
-
-| | Officiel | Calculé | Pôles perdues |
-|---|---|---|---|
-| Toyota | 190 | 189 | 1 (n° 7 à São Paulo) |
-| Porsche | 188 | 186 | 2 (n° 5 au Qatar et à Spa) |
-| Ferrari | 137 | 136 | 1 (n° 51 à Austin) |
-
-L'art. 15.3.2 donne un point à la pôle, quelle que soit la place à l'arrivée.
-`best_only=True` ne garde que la voiture la mieux classée, et perd ce point quand la pôle
-est à l'autre voiture. Reproduction, sans réseau :
-
-```python
-import pandas as pd
-
-race = pd.DataFrame(
-    {
-        "CarNumber": ["1", "2"],
-        "Manufacturer": ["A", "A"],
-        "Class": ["HYPERCAR", "HYPERCAR"],
-        "PositionInClass": [1, 2],
-        "QualifyingPositionInClass": [2, 1],
-    }
-)
-ep.compute_standings(
-    [race], points="wec_2024", by="Manufacturer", per_class=True, best_only=True
-)  # 25 points ; attendu 26
-```
-
-Ces pôles expliquent **tout** l'écart, après chacune des huit manches. L'ordre final ne
-change pas ici, mais le titre s'est joué à deux points : le défaut peut inverser un
-résultat. Il n'est pas corrigé dans cette version du plan. Après la correction, les
-contrôles des sections 5 et 13 du notebook passeront à ❌ : retirer alors ces lignes et
-mettre ce tableau à jour.
+4. **Ajouter l'ordre des qualifications** dans `QualifyingPositionInClass`, avec
+   `qualifying_order` : sans lui, aucune pôle ne compte.
 
 ### Rangs
 
@@ -244,7 +216,7 @@ mettre ce tableau à jour.
 
 ## 8. Reste à faire côté release
 
-Décider d'abord du défaut de `best_only` (§ 6). Ce plan n'inclut ni le passage à `0.7.0`
+Ce plan n'inclut ni le passage à `0.7.0`
 dans `pyproject.toml`, ni la section `## [0.7.0]` du CHANGELOG, ni la mise à jour de
 « Where we are » dans la ROADMAP et de la liste du README : ils vont dans la PR de release.
 Suivre ensuite [`RELEASING.md`](../RELEASING.md).

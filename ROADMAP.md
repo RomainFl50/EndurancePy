@@ -102,9 +102,8 @@ and race pace for a class, and ends on the published standings
 (`docs/test_plan_0.7.0.md`).
 
 Status: the five items are on `main`. The [test plan](docs/test_plan_0.7.0.md) and
-its [notebook](examples/test_plan_0_7_0.ipynb) check these conditions on WEC 2024. They
-found one defect: with `best_only=True`, a manufacturer loses the pole point taken by
-its other car. The release is still to be cut.
+its [notebook](examples/test_plan_0_7_0.ipynb) check these conditions on WEC 2024. The
+release is still to be cut.
 
 ## 0.8.0 — Sharing
 
