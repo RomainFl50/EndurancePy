@@ -26,13 +26,8 @@ Guiding principles:
 - Reliability pass on every module, checked against official results: pit stops,
   best laps, names, cache, standings, charts. See [`CHANGELOG.md`](CHANGELOG.md).
 - Season loader and points presets (planned for 0.5.0) are in.
-- Open decisions for the owner:
-  - make `green_only=True` the default of `stint_summary` and `driver_summary`:
-    neutralised laps change the sign of the degradation in 110 of 360 stints at
-    Bahrain 2022;
-  - leave the opening lap and the first lap after a neutralisation out of
-    `time_lost`, which about halves its median.
-- Release pending: the existing merge → version → tag procedure.
+- Pace figures (`stint_summary`, `driver_summary`, `time_lost`) leave out
+  neutralised laps, the opening lap and restarts by default.
 
 ---
 

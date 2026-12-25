@@ -30,9 +30,21 @@ def test_stint_summary(race: pd.DataFrame) -> None:
     assert reference.mismatches(ep.stint_summary(race), expected) == []
 
 
+def test_stint_summary_with_neutralised_laps(race: pd.DataFrame) -> None:
+    table = ep.stint_summary(race, green_only=False)
+    expected = reference.stint_summary(race, green_only=False)
+    assert reference.mismatches(table, expected) == []
+
+
 def test_driver_summary(race: pd.DataFrame) -> None:
     expected = reference.driver_summary(race)
     assert reference.mismatches(ep.driver_summary(race), expected) == []
+
+
+def test_driver_summary_with_neutralised_laps(race: pd.DataFrame) -> None:
+    table = ep.driver_summary(race, green_only=False)
+    expected = reference.driver_summary(race, green_only=False)
+    assert reference.mismatches(table, expected) == []
 
 
 @pytest.mark.parametrize("in_class", [False, True])

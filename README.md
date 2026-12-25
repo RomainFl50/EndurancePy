@@ -67,12 +67,11 @@ archives.
 
 ## Install
 
-The latest version on PyPI is 0.2.0, which can no longer find the archives. Until
-the next release, install from GitHub:
-
 ```bash
-pip install "endurancepy[interactive,plot] @ git+https://github.com/RomainFl50/EndurancePy"
+pip install "endurancepy[interactive,plot]"
 ```
+
+Use 0.5.0 or later: older versions can no longer find the archives.
 
 `interactive` (Plotly charts) and `plot` (matplotlib styling) are optional.
 
@@ -108,7 +107,7 @@ fastest = laps.pick_fastest()
 
 # Strategy
 ep.pit_stops(session)
-ep.stint_summary(session, green_only=True)
+ep.stint_summary(session)
 
 # Side data
 session.weather_data

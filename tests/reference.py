@@ -11,6 +11,7 @@ import math
 import random
 import statistics
 from collections import defaultdict
+from collections.abc import Callable
 from typing import Any
 
 import pandas as pd
@@ -131,6 +132,19 @@ def _clean(rows: list[Row]) -> list[Row]:
     ]
 
 
+def _fully_green(frame: pd.DataFrame) -> Callable[[Row], bool]:
+    """Whether a lap started and ended under green, opening lap excluded."""
+    flags = {
+        (row["CarNumber"], row["LapNumber"]): row["TrackStatus"] for row in _rows(frame)
+    }
+
+    def check(row: Row) -> bool:
+        car, lap = row["CarNumber"], row["LapNumber"]
+        return lap > 1 and flags[car, lap] == flags.get((car, lap - 1)) == "GF"
+
+    return check
+
+
 def _slope(points: list[tuple[Any, Any]]) -> float:
     if len(points) < 2:
         return math.nan
@@ -195,11 +209,13 @@ def fuel_corrected(frame: pd.DataFrame, rate: float) -> list[float | None]:
     return out
 
 
-def stint_summary(frame: pd.DataFrame) -> list[Row]:
+def stint_summary(frame: pd.DataFrame, green_only: bool = True) -> list[Row]:
     out = []
+    green = _fully_green(frame)
     for (car, stint), rows in _group(_rows(frame), "CarNumber", "Stint").items():
-        clean = _clean(rows)
-        pace = [row["LapTime"] for row in clean or _timed(rows)]
+        clean = [row for row in _clean(rows) if green(row) or not green_only]
+        used = clean if green_only else clean or _timed(rows)
+        pace = [row["LapTime"] for row in used]
         out.append(
             {
                 "CarNumber": car,
@@ -217,11 +233,15 @@ def stint_summary(frame: pd.DataFrame) -> list[Row]:
     return out
 
 
-def driver_summary(frame: pd.DataFrame) -> list[Row]:
+def driver_summary(frame: pd.DataFrame, green_only: bool = True) -> list[Row]:
     out = []
+    green = _fully_green(frame)
     for (car, driver), rows in _group(_rows(frame), "CarNumber", "Driver").items():
         timed = [row["LapTime"] for row in _timed(rows)]
-        pace = [row["LapTime"] for row in _clean(rows)] or timed
+        clean = [row for row in _clean(rows) if green(row) or not green_only]
+        pace = [row["LapTime"] for row in clean]
+        if not green_only:
+            pace = pace or timed
         out.append(
             {
                 "CarNumber": car,
@@ -302,9 +322,9 @@ def battles(
 
 def time_lost(frame: pd.DataFrame, threshold: float = 0.0) -> list[Row]:
     out = []
+    green = _fully_green(frame)
     for (car,), rows in _group(_rows(frame), "CarNumber").items():
-        clean = _clean(rows)
-        laps = [row for row in clean if row["TrackStatus"] == "GF"] or clean
+        laps = [row for row in _clean(rows) if green(row)]
         if not laps:
             continue
         times = [row["LapTime"] for row in laps]

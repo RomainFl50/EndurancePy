@@ -19,9 +19,9 @@ from endurancepy.alkamel.analysis import read_analysis
 TABLES: dict[str, Callable[[Any], pd.DataFrame]] = {
     "pit_stops": ep.pit_stops,
     "stint_summary": ep.stint_summary,
-    "stint_summary_green": lambda laps: ep.stint_summary(laps, green_only=True),
+    "stint_summary_all": lambda laps: ep.stint_summary(laps, green_only=False),
     "driver_summary": ep.driver_summary,
-    "driver_summary_green": lambda laps: ep.driver_summary(laps, green_only=True),
+    "driver_summary_all": lambda laps: ep.driver_summary(laps, green_only=False),
     "lead_changes": ep.lead_changes,
     "lead_changes_class": lambda laps: ep.lead_changes(laps, in_class=True),
     "battles": ep.battles,
@@ -174,16 +174,36 @@ _NEUTRALISED: dict[str, Any] = {
 }
 
 
-def test_green_only_recovers_the_degradation() -> None:
+def test_neutralised_laps_are_left_out_by_default() -> None:
     laps = _laps("7", **_NEUTRALISED)
-    assert ep.stint_summary(laps).loc[0, "Degradation"] < -2  # the documented default
-    stint = ep.stint_summary(laps, green_only=True).loc[0]
+    everything = ep.stint_summary(laps, green_only=False)
+    assert everything.loc[0, "Degradation"] < -2
+    stint = ep.stint_summary(laps).loc[0]
     assert stint["Degradation"] == pytest.approx(0.1)
     assert stint["MedianLap"] == pd.Timedelta(seconds=100.6)
     assert (stint["Laps"], stint["StartLap"], stint["EndLap"]) == (9, 1, 9)
-    driver = ep.driver_summary(laps, green_only=True).loc[0]
-    assert driver["Consistency"] < 0.5 < ep.driver_summary(laps).loc[0, "Consistency"]
+    driver = ep.driver_summary(laps).loc[0]
+    everything = ep.driver_summary(laps, green_only=False)
+    assert driver["Consistency"] < 0.5 < everything.loc[0, "Consistency"]
     assert driver["TimeInCar"] == laps["LapTime"].sum()
+
+
+def test_time_lost_leaves_out_the_opening_lap_and_restarts() -> None:
+    lost = ep.time_lost(_laps("7", **_NEUTRALISED)).loc[0]
+    # laps 2, 3, 7, 8, 9: 100.1, 100.2, 100.6, 100.7, 100.8
+    assert lost["Laps"] == 5
+    assert lost["Reference"] == pd.Timedelta(seconds=100.6)
+    assert lost["TimeLost"].total_seconds() == pytest.approx(0.3)
+
+
+def test_time_lost_without_a_green_lap_has_no_row() -> None:
+    assert ep.time_lost(_laps("7", [200.0] * 4, TrackStatus="SC")).empty
+
+
+def test_time_lost_without_recorded_flags_drops_the_opening_lap() -> None:
+    lost = ep.time_lost(_laps("7", [130.0, 100.0, 101.0, 100.0], TrackStatus=None))
+    assert lost.loc[0, "Laps"] == 3
+    assert lost.loc[0, "TimeLost"] == pd.Timedelta(seconds=1)
 
 
 def test_green_only_without_a_green_lap_is_missing() -> None:
@@ -220,7 +240,7 @@ def test_in_and_out_laps_never_reach_the_pace_figures() -> None:
         driver = ep.driver_summary(laps, green_only=green_only).loc[0]
         assert driver["Consistency"] < 0.1
         assert driver["TimeInCar"] == laps["LapTime"].sum()  # the stop included
-    assert ep.time_lost(laps).loc[0, "Laps"] == 6
+    assert ep.time_lost(laps).loc[0, "Laps"] == 5  # nor the opening lap
 
 
 def test_first_outing_is_neither_a_stop_nor_a_pace_lap() -> None:

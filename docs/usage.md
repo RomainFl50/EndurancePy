@@ -139,16 +139,17 @@ session.track_status  # green / FCY / SC / code 60 / red timeline
 
 ```python
 ep.pit_stops(session)  # one row per visit to the pits
-ep.stint_summary(session, green_only=True)  # pace and degradation per stint
-ep.driver_summary(session, green_only=True)  # pace and consistency per driver
+ep.stint_summary(session)  # pace and degradation per stint
+ep.driver_summary(session)  # pace and consistency per driver
 ep.lead_changes(session)
 ep.battles(session, within=1.0)  # seconds
-ep.time_lost(session)
+ep.time_lost(session)  # per car, against its own pace
 ep.driver_pace([session])  # one session per race
 ```
 
-Without `green_only=True` the stint and driver figures include laps under safety
-car or full-course yellow, which can dominate them.
+Pace figures use laps that started and ended under green, without the opening lap.
+Pass `green_only=False` to `stint_summary` or `driver_summary` to include laps under
+safety car or full-course yellow, which can dominate the figures.
 
 ## Seasons, charts and data limits
 
