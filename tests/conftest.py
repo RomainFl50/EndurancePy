@@ -12,6 +12,9 @@ import requests
 
 from endurancepy.cache import Cache
 
+# Figures are only drawn in memory: never open a window, nor need a display.
+os.environ.setdefault("MPLBACKEND", "Agg")
+
 
 @pytest.fixture
 def mock_manifests(monkeypatch: pytest.MonkeyPatch) -> Any:

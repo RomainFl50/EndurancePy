@@ -125,8 +125,12 @@ class Season:
         by: str = "CarNumber",
         per_class: bool = False,
         use_source_points: bool = False,
+        best_only: bool = False,
     ) -> Standings:
-        """Score loaded races with event names and preserve calendar gaps."""
+        """Score loaded races with event names and preserve calendar gaps.
+
+        The options are those of :func:`~endurancepy.compute_standings`.
+        """
         races = self.races()
         names = [str(self.schedule.get_event_by_round(n)["EventName"]) for n in races]
         table = compute_standings(
@@ -136,6 +140,7 @@ class Season:
             per_class=per_class,
             round_names=names,
             use_source_points=use_source_points,
+            best_only=best_only,
         )
         return table.rename(columns={f"R{i}": f"R{n}" for i, n in enumerate(races, 1)})
 

@@ -250,12 +250,12 @@ def test_timed_session_best_valid_time_and_gap(name: str) -> None:
     table = from_laps(laps)
     assert table.session is session
     assert table.CarNumber.tolist() == ["007", "8", "9"]
-    assert table.PositionInClass.tolist() == [1, 2, 1]
+    assert table.PositionInClass.tolist() == [1, 2, pd.NA]  # car 9: no valid lap
     assert table.BestLapTime.iloc[0] == pd.Timedelta(milliseconds=91100)
     assert table.BestLapTime.iloc[1] - table.BestLapTime.iloc[0] == pd.Timedelta(
         milliseconds=100
     )
-    assert table.BestLapTime.iloc[2] == pd.Timedelta(seconds=92)
+    assert pd.isna(table.BestLapTime.iloc[2])
     assert laps.pick_fastest().LapNumber == 4
     assert laps.pick_fastest(only_by_time=True).LapNumber == 6
     pd.testing.assert_frame_equal(laps, original)
@@ -266,7 +266,7 @@ def test_race_best_marker_does_not_change_distance_order(session: Session) -> No
     table = from_laps(laps, session=session)
     assert table.CarNumber.tolist() == ["8", "9", "007"]
     assert table.BestLapTime.iloc[-1] == pd.Timedelta(milliseconds=91100)
-    laps["IsPersonalBest"] = False
+    laps["IsPersonalBest"] = pd.NA
     for unmarked in (laps, laps.drop(columns="IsPersonalBest")):
         assert unmarked.pick_fastest().LapNumber == 6
         assert from_laps(unmarked).BestLapTime.iloc[-1] == pd.Timedelta(
@@ -286,7 +286,7 @@ def test_no_time_has_no_qualifying_rank(session: Session) -> None:
     laps = ep.read_analysis(TIMING, session=session)
     laps.loc[laps.CarNumber == "007", "LapTime"] = pd.NaT
     table = from_laps(laps)
-    assert table.CarNumber.tolist() == ["8", "9", "007"]
+    assert table.CarNumber.tolist() == ["8", "007", "9"]  # neither has a best lap
     assert pd.isna(table.Position.iloc[-1])
     assert pd.isna(table.PositionInClass.iloc[-1])
     assert pd.isna(table.ClassifiedPosition.iloc[-1])

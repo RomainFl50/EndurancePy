@@ -54,8 +54,8 @@ def to_laps(raw: pd.DataFrame, *, session: Session | None = None) -> Laps:
     lap number and elapsed time. Class metrics also require a known class.
 
     IsPersonalBest marks LAP_IMPROVEMENT 1, 2 or 3 (including the session
-    best). A faster unmarked time remains in LapTime. Only when the whole file
-    lacks such markers do we flag each car's minimum timed lap, including ties.
+    best). A faster unmarked time remains in LapTime. It is missing on every lap
+    when the file has no such column or leaves it blank.
     """
     n = len(raw)
     index = pd.RangeIndex(n)
@@ -106,11 +106,9 @@ def to_laps(raw: pd.DataFrame, *, session: Session | None = None) -> Laps:
     df["SpeedST"] = number("TOP_SPEED").astype("float64")
     df["LapAvgSpeed"] = number("KPH").astype("float64")
     df["TrackStatus"] = text("FLAG_AT_FL")
-    marked = number("LAP_IMPROVEMENT").isin([1, 2, 3])
-    if not marked.any():
-        best = df["LapTime"].groupby(df["CarNumber"]).transform("min")
-        marked = df["LapTime"].eq(best)
-    df["IsPersonalBest"] = marked
+    improvement = number("LAP_IMPROVEMENT")
+    marked = improvement.isin([1, 2, 3]).astype("boolean")
+    df["IsPersonalBest"] = marked if improvement.notna().any() else pd.NA
 
     # Helper columns (dropped before returning).
     crossing = text("CROSSING_FINISH_LINE_IN_PIT").fillna("").str.upper()
@@ -230,9 +228,9 @@ def _derive_gaps(df: pd.DataFrame) -> None:
 
 
 def _derive_accuracy(df: pd.DataFrame, out_lap: pd.Series) -> None:
-    sector_sum = df[["Sector1Time", "Sector2Time", "Sector3Time"]].sum(
-        axis=1, min_count=3
-    )
+    # Missing as soon as one sector is. DataFrame.sum fails on an empty table with
+    # pandas 2.0.
+    sector_sum = df["Sector1Time"] + df["Sector2Time"] + df["Sector3Time"]
     consistent = (df["LapTime"] - sector_sum).abs() <= _SECTOR_SUM_TOLERANCE
     flag = df["TrackStatus"].fillna("").str.upper()
     accurate = (

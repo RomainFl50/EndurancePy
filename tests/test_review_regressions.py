@@ -19,6 +19,7 @@ from endurancepy import plotting
 from endurancepy.alkamel import client, discovery
 from endurancepy.alkamel.analysis import read_analysis
 from endurancepy.cache import Cache
+from endurancepy.results import from_laps
 
 _DATABASE = "endurancepy_http_cache.sqlite"
 _URL = "https://files.example.test/file.json"
@@ -345,3 +346,140 @@ def test_zero_lap_time_is_not_a_pace_reference() -> None:
     assert table["Driver"].tolist() == ["B"]
     assert table["MeanGapPercent"].tolist() == [0.0]
     assert ep.driver_pace(laps.iloc[:1], min_laps=1).empty
+
+
+# =============================================================================
+# Second review
+# =============================================================================
+def _imsa_round(*rows: tuple[str, int, int]) -> pd.DataFrame:
+    frame = pd.DataFrame(
+        rows, columns=["Driver", "PositionInClass", "QualifyingPositionInClass"]
+    )
+    return frame.assign(Class="GTP")
+
+
+def test_imsa_ties_compare_finishes_then_who_was_first() -> None:
+    # 2024 GTP drivers after Indianapolis: 706 points each, Campbell 16th.
+    campbell, herta = "Matt Campbell", "Colton Herta"
+    rounds = [
+        _imsa_round((campbell, 1, 3), (herta, 3, 5)),
+        _imsa_round((campbell, 3, 5), (herta, 1, 3)),
+    ]
+    table = ep.compute_standings(
+        rounds, points="imsa_2024", by="Driver", per_class=True
+    )
+    assert table["Driver"].tolist() == [campbell, herta]
+    assert table["Points"].nunique() == 1
+
+    seconds = [
+        _imsa_round(("A", 3, 9), ("B", 2, 9)),
+        _imsa_round(("A", 4, 9), ("B", 5, 9)),
+    ]
+    table = ep.compute_standings(
+        seconds, points="imsa_2024", by="Driver", per_class=True
+    )
+    assert table["Driver"].tolist() == ["B", "A"] and table["Points"].nunique() == 1
+
+
+def test_manufacturers_can_count_their_best_car_only() -> None:
+    race = pd.DataFrame(
+        {
+            "Manufacturer": ["Toyota", "Ferrari", "Ferrari", "Porsche"],
+            "Position": [1, 2, 3, 4],
+            "GridPosition": [2, 3, 1, 4],
+        }
+    )
+    by_car = ep.compute_standings([race], points="wec_2024", by="Manufacturer")
+    assert by_car["Points"].tolist() == [34, 25, 12]  # Ferrari: 18 + 15 + pole
+    title = ep.compute_standings(
+        [race, race], points="wec_2024", by="Manufacturer", best_only=True
+    )
+    assert title["Manufacturer"].tolist() == ["Toyota", "Ferrari", "Porsche"]
+    assert title["Points"].tolist() == [50, 36, 24]
+    assert title["Events"].tolist() == [2, 2, 2]
+
+
+_ELMS = "Results/08_2013/02_IMOLA/18_European Le Mans Series/201305181600_Race"
+
+
+def _elms_2013(*files: str) -> dict[str, discovery.ResultFile]:
+    page = "".join(f'"{_ELMS}/{file}"' for file in files)
+    return discovery.resolve_session_files(
+        discovery.index_page(page), event="Imola", session="Race"
+    )
+
+
+def test_complete_file_wins_over_hourly_ones() -> None:
+    files = _elms_2013(
+        "01_Hour 1/05_Classification_Race_Hour 1.CSV",
+        "02_Hour 2/05_Classification_Race_Hour 2.CSV",
+        "03_Race/05_Classification_Race_Race.CSV",
+        "03_Race/23_Analysis_Race.CSV",
+    )
+    assert files["classification"].filename == "05_Classification_Race_Race.CSV"
+
+
+@pytest.mark.parametrize("folder", ["03_Race/23_Analysis_Race", "3/23_Analysis_Hour 3"])
+def test_intermediate_classification_is_never_final(
+    folder: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    files = _elms_2013("02_Hour 2/05_Classification_Race_Hour 2.CSV", f"{folder}.CSV")
+    assert list(files) == ["analysis"]
+    assert "intermediate classification" in caplog.text
+
+
+def test_length_of_a_race_with_a_complete_file_is_unknown(mock_manifests: Any) -> None:
+    files = ("02_Hour 2/05_Classification_Hour 2.CSV", "03_Race/23_Analysis_Race.CSV")
+    mock_manifests([f"{_ELMS}/{file}" for file in files], seasons=("08_2013",))
+    sessions = ep.get_event(2013, "ELMS", "Imola").get_sessions()
+    assert sessions["Duration"].isna().all()
+
+
+_MARKED = b"""NUMBER;LAP_NUMBER;LAP_TIME;ELAPSED;LAP_IMPROVEMENT
+1;1;1:41;1:41;2
+1;2;1:40;3:21;0
+2;1;1:39;1:39;0
+2;2;1:38;3:17;0
+"""
+
+
+def test_car_without_a_valid_lap_has_no_best_lap() -> None:
+    laps = read_analysis(_MARKED)
+    session = ep.get_session(2022, "ASLMS", "Yas Marina", "Qualifying GT")
+    results = from_laps(laps, session=session).set_index("CarNumber")
+    assert results["Position"].tolist() == [1, pd.NA]
+    assert results.loc["1", "BestLapTime"] == pd.Timedelta(seconds=101)
+    assert pd.isna(results.loc["2", "BestLapTime"])
+
+    fastest = laps.pick_fastest()
+    assert fastest is not None and fastest["LapTime"] == pd.Timedelta(seconds=101)
+    assert laps.pick_cars("2").pick_fastest() is None
+    raw = laps.pick_cars("2").pick_fastest(only_by_time=True)
+    assert raw is not None and raw["LapTime"] == pd.Timedelta(seconds=98)
+
+
+def test_fastest_laps_chart_leaves_out_cars_without_one() -> None:
+    pytest.importorskip("plotly")
+    fig = plotting.plot_fastest_laps(read_analysis(_MARKED))
+    assert [car for trace in fig.data for car in trace.y] == ["1"]
+
+
+@pytest.mark.parametrize("blank", [True, False])
+def test_source_without_markers_uses_raw_times(blank: bool) -> None:
+    lines = _MARKED.decode().splitlines()
+    if blank:
+        lines[1:] = [line[:-1] for line in lines[1:]]
+    else:
+        lines = [line.rsplit(";", 1)[0] for line in lines]
+    laps = read_analysis("\n".join(lines).encode())
+    assert laps["IsPersonalBest"].isna().all()
+    fastest = laps.pick_cars("2").pick_fastest()
+    assert fastest is not None and fastest["LapTime"] == pd.Timedelta(seconds=98)
+    assert from_laps(laps).set_index("CarNumber").loc[
+        "2", "BestLapTime"
+    ] == pd.Timedelta(seconds=98)
+
+
+def test_analysis_with_a_header_only() -> None:
+    laps = read_analysis(b"NUMBER;LAP_NUMBER;LAP_TIME;ELAPSED\n")
+    assert laps.empty and laps["IsAccurate"].dtype == "boolean"

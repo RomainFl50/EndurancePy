@@ -150,17 +150,17 @@ def test_get_car_style_deterministic_across_hash_seeds() -> None:
         "from endurancepy.plotting import get_car_style; "
         "print(get_car_style('7A', 'HYPERCAR'))"
     )
-    out1 = subprocess.check_output(
-        [sys.executable, "-c", code, src],
-        env={**os.environ, "PYTHONHASHSEED": "1"},
-        text=True,
-    ).strip()
-    out2 = subprocess.check_output(
-        [sys.executable, "-c", code, src],
-        env={**os.environ, "PYTHONHASHSEED": "42"},
-        text=True,
-    ).strip()
-    assert out1 == out2
+    runs = [
+        subprocess.Popen(
+            [sys.executable, "-c", code, src],
+            env={**os.environ, "PYTHONHASHSEED": seed},
+            stdout=subprocess.PIPE,
+            text=True,
+        )
+        for seed in ("1", "42")
+    ]
+    first, second = (run.communicate(timeout=120)[0].strip() for run in runs)
+    assert first and first == second
 
 
 # ---------------------------------------------------------------------------
@@ -540,7 +540,7 @@ def test_plotted_values_equal_source_data() -> None:
     )
 
 
-def test_plot_fastest_laps_prefers_personal_best_with_per_car_fallback() -> None:
+def test_plot_fastest_laps_uses_official_best_laps() -> None:
     pytest.importorskip("plotly.graph_objects")
     df = pd.DataFrame(
         {
@@ -549,21 +549,19 @@ def test_plot_fastest_laps_prefers_personal_best_with_per_car_fallback() -> None
             "LapNumber": [1.0, 2.0, 1.0, 2.0, 1.0, 2.0],
             # Car 7: faster unmarked (deleted/shortcut) lap 1:30, official PB 1:35
             # Car 8: official PB 1:36, slower unmarked 1:38
-            # Car 9: no marked lap -> falls back to raw min 1:37
+            # Car 9: no marked lap -> no official best lap, no bar
             "LapTime": pd.to_timedelta([90.0, 95.0, 96.0, 98.0, 97.0, 99.0], unit="s"),
             "IsPersonalBest": [False, True, True, False, False, False],
         }
     )
     fig = plotting.plot_fastest_laps(df)
-    assert fig.layout.yaxis.categoryarray == ("7", "8", "9")
+    assert fig.layout.yaxis.categoryarray == ("7", "8")
     bars = dict(zip(fig.data[0].y, fig.data[0].x, strict=True))
     assert bars["7"] == pytest.approx(0.0)
     assert bars["8"] == pytest.approx(1.0)
-    assert bars["9"] == pytest.approx(2.0)
     abs_times = dict(zip(fig.data[0].y, fig.data[0].customdata, strict=True))
     assert abs_times["7"] == "1:35.000"
     assert abs_times["8"] == "1:36.000"
-    assert abs_times["9"] == "1:37.000"
 
     # Without IsPersonalBest column at all -> falls back to raw minimum per car.
     fig_no_pb = plotting.plot_fastest_laps(df.drop(columns=["IsPersonalBest"]))

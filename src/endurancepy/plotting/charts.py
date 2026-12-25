@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 import pandas as pd
 
+from endurancepy.core import _best_lap_times
 from endurancepy.plotting.colors import (
     _DASHES,
     _SYMBOLS,
@@ -822,19 +823,19 @@ def add_day_night(
 def plot_fastest_laps(source: Any, *, title: str = "Fastest lap per car") -> go.Figure:
     """Each car's best lap as a bar — the delta to the overall best, by class.
 
-    Uses the minimum lap time among laps marked ``IsPersonalBest`` (matching
-    :meth:`~endurancepy.core.Laps.pick_fastest`), falling back per car to the
-    raw minimum when a car has no marked lap (or when ``IsPersonalBest`` is
-    absent). Bars show how far off the quickest lap each car was (the quickest
-    sits at the top with a zero-length bar); the hover gives the absolute lap
-    time. Coloured by class.
+    Uses the official best laps (``IsPersonalBest``), like
+    :meth:`~endurancepy.core.Laps.pick_fastest`: a car without one is left out.
+    The raw minimum counts only when the source has no such markers. Bars show how
+    far off the quickest lap each car was (the quickest sits at the top with a
+    zero-length bar); the hover gives the absolute lap time. Coloured by class.
     """
     go = _import_go()
     fig = go.Figure(layout={"title": title})
     frame = _laps_frame(source)
     if frame.empty or not _has_columns(frame, "CarNumber", "LapTime"):
         return fig
-    frame["_lt"] = _to_timedelta_series(frame["LapTime"])
+    frame["LapTime"] = _to_timedelta_series(frame["LapTime"])
+    frame["_lt"] = _best_lap_times(frame)
     frame = frame.dropna(subset=["CarNumber", "_lt"]).copy()
     if frame.empty:
         return fig
@@ -842,18 +843,11 @@ def plot_fastest_laps(source: Any, *, title: str = "Fastest lap per car") -> go.
     frame["_car"] = _clean_car_series(frame["CarNumber"])
     frame["_klass"] = _clean_class_series(frame)
 
-    raw_best = (
+    best = (
         frame.groupby("_car", sort=False)
         .agg(best=("_lt", "min"), klass=("_klass", "last"))
         .reset_index()
     )
-    if "IsPersonalBest" in frame.columns:
-        pb_mask = frame["IsPersonalBest"].fillna(False).astype(bool)
-        if pb_mask.any():
-            pb_best = frame.loc[pb_mask].groupby("_car", sort=False)["_lt"].min()
-            raw_best["best"] = raw_best["_car"].map(pb_best).fillna(raw_best["best"])
-
-    best = raw_best
     best["_sort"] = best["_car"].map(_car_sort_key)
     best = best.sort_values(["best", "_sort"]).drop(columns=["_sort"])
 

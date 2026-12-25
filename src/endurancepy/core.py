@@ -68,6 +68,20 @@ def _matches(names: pd.Series, values: Any) -> pd.Series:
     return names.isin(matches)
 
 
+def _best_lap_times(laps: pd.DataFrame) -> pd.Series:
+    """The lap times that can be a best lap; the others are ``NaT``.
+
+    Officials mark one best lap per car, so a faster unmarked lap was deleted and
+    a car without a marked lap has no best lap. ``IsPersonalBest`` is missing when
+    the source has no such markers: every lap time then counts.
+    """
+    times = laps["LapTime"]
+    if "IsPersonalBest" not in laps:
+        return times
+    marked = laps["IsPersonalBest"].astype("boolean").fillna(True).astype(bool)
+    return times.where(marked)
+
+
 class _Metadata:
     """Extend pandas' single-input metadata propagation to concat and merge."""
 
@@ -133,23 +147,21 @@ class Laps(_Metadata, pd.DataFrame):
         return self[self["LapNumber"].isin(nums)]
 
     def pick_fastest(self, only_by_time: bool = False) -> Lap | None:
-        """Return the fastest lap, or ``None`` if there is none.
+        """Return the fastest official lap, or ``None`` if there is none.
 
-        Prefer laps marked as personal bests. If this selection has no such
-        markers, or ``only_by_time=True``, use the lowest time regardless of
-        flags. Ties return the first matching row.
+        Officials mark the best lap of each car (``IsPersonalBest``). Only marked
+        laps count, so a selection without one, such as a single stint or a
+        driver who did not set the car's best lap, gives ``None``. Unmarked laps
+        may have been deleted. When the source has no markers at all, or with
+        ``only_by_time=True``, the lowest time counts. Ties return the first
+        matching row.
         """
         if not isinstance(only_by_time, bool):
             raise TypeError("only_by_time must be a boolean")
-        candidates = self
-        if not only_by_time and "IsPersonalBest" in self:
-            marked = self._truthy("IsPersonalBest")
-            if marked.any():
-                candidates = self[marked]
-        candidates = candidates[candidates["LapTime"].notna()]
-        if len(candidates) == 0:
+        times = self["LapTime"] if only_by_time else _best_lap_times(self)
+        if times.isna().all():
             return None
-        return candidates.iloc[candidates["LapTime"].argmin()]
+        return self.iloc[int(times.reset_index(drop=True).idxmin())]
 
     def pick_quicklaps(self, threshold: float | None = None) -> Laps:
         """Return laps at or below ``threshold`` times the best lap time."""
@@ -282,6 +294,14 @@ class CarResult(_Metadata, pd.Series):
         return SessionResults
 
 
+def _is_settled(file: ResultFile) -> bool:
+    """Whether the session of a file is old enough for the file to be final."""
+    from endurancepy.alkamel.discovery import session_datetime
+
+    start = session_datetime(file.session)
+    return start is None or dt.datetime.now() - start > _SETTLED_AFTER
+
+
 class Session:
     """Entry point for accessing the data of a single endurance session.
 
@@ -370,8 +390,6 @@ class Session:
             upstream request/manifest is invalid.
         """
         explicit = any(x is not None for x in (source, weather_source, results_source))
-        if not explicit and season is None:
-            season = self.default_season
         if season is not None:
             self._load_via_discovery(season, laps=laps, weather=weather)
             return
@@ -407,7 +425,7 @@ class Session:
         from endurancepy.events import _resolve_season
 
         try:
-            season = _resolve_season(self.series, self.year)
+            season = self.default_season or _resolve_season(self.series, self.year)
             self._load_via_discovery(season, laps=laps, weather=weather)
         except SessionNotAvailableError as exc:
             if not loaded:
@@ -474,21 +492,8 @@ class Session:
             replace_laps=laps,
             replace_weather=weather,
             weather_checked=weather,
-            keep=all(self._is_settled(file) for file in files.values()),
-        )
-
-    def _is_settled(self, file: ResultFile) -> bool:
-        """Whether a file may answer for this session in later runs.
-
-        It must be old enough to be final, and come from the season that a plain
-        ``load()`` resolves: 2019 belongs to two WEC seasons.
-        """
-        from endurancepy.alkamel.discovery import session_datetime
-        from endurancepy.events import _season_year
-
-        start = session_datetime(file.session)
-        return _season_year(file.season) == self.year and (
-            start is None or dt.datetime.now() - start > _SETTLED_AFTER
+            season=next((file.season for file in files.values()), None),
+            keep=all(_is_settled(file) for file in files.values()),
         )
 
     def _load_sources(
@@ -501,6 +506,7 @@ class Session:
         replace_laps: bool,
         replace_weather: bool,
         weather_checked: bool,
+        season: str | None = None,
         keep: bool = True,
     ) -> None:
         """Parse all requested files before publishing or caching a new snapshot."""
@@ -527,9 +533,9 @@ class Session:
         self._weather_data = weather
         self._weather_checked = weather is not None or weather_checked
         if source is not None and keep:
-            self._store()
+            self._store(season)
 
-    def _store(self) -> None:
+    def _store(self, season: str | None) -> None:
         """Cache the parsed tables as one snapshot.
 
         The description is emptied first and written last, so tables of two
@@ -548,12 +554,27 @@ class Session:
             if Cache.save_dataframe(self._cache_key(name), frame) is None:
                 return
         Cache.save_metadata(
-            info, {"tables": present, "weather_checked": self._weather_checked}
+            info,
+            {
+                "tables": present,
+                "weather_checked": self._weather_checked,
+                "season": season,
+            },
         )
 
     def _restore(self) -> bool:
-        """Read the snapshot written by :meth:`_store`, if it is complete."""
+        """Read the snapshot written by :meth:`_store`, if it is complete.
+
+        It must come from given files or from the season that ``load()`` would
+        choose: 2019 belongs to two WEC seasons.
+        """
+        from endurancepy.events import _season_year
+
         info = Cache.load_metadata(self._cache_key("session")) or {}
+        season = info.get("season")
+        if season is not None and season != self.default_season:
+            if self.default_season or _season_year(season) != self.year:
+                return False
         tables: dict[str, pd.DataFrame] = {}
         for name in info.get("tables", ()):
             table = Cache.load_dataframe(self._cache_key(name))

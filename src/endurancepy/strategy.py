@@ -328,7 +328,7 @@ def stint_summary(
 
     `BestLap` is the raw minimum, so it can be a lap the officials later deleted.
     The official best is only marked per car (`IsPersonalBest`), not per stint or
-    driver: use :meth:`Laps.pick_fastest` for it.
+    driver: use :meth:`Laps.pick_fastest` on the laps of a car for it.
     """
     laps = _typed_laps(
         source, required=("CarNumber", "Stint"), optional=("Driver", *_PACE_COLUMNS)

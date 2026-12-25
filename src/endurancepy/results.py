@@ -13,7 +13,7 @@ import numpy as np
 import pandas as pd
 
 from endurancepy._types import RESULTS_COLUMNS
-from endurancepy.core import Laps, SessionResults, _name_key
+from endurancepy.core import Laps, SessionResults, _best_lap_times, _name_key
 
 if TYPE_CHECKING:
     from endurancepy.core import Session
@@ -40,9 +40,10 @@ def from_laps(laps: Laps, *, session: Session | None = None) -> SessionResults:
     the leader's BestLapTime for the gap. Race and unknown sessions rank by
     completed laps then elapsed time. The session defaults to the laps' session.
 
-    Prefer marked personal bests per car, falling back to the raw minimum
-    only for cars without markers. Only identifiable cars with positive,
-    whole lap numbers can be ranked. Status remains unknown.
+    Best laps are the marked ones: a car without any has no best lap, hence no
+    rank in a timed session. The raw minimum is used only when the source has no
+    markers. Only identifiable cars with positive, whole lap numbers can be
+    ranked. Status remains unknown.
     """
     if session is None:
         session = getattr(laps, "session", None)
@@ -76,11 +77,7 @@ def from_laps(laps: Laps, *, session: Session | None = None) -> SessionResults:
     summary = summary[["Class", "Manufacturer", "Team", "Time", "LapNumber"]].rename(
         columns={"Team": "TeamName", "LapNumber": "Laps"}
     )
-    times = frame["LapTime"]
-    if "IsPersonalBest" in frame:
-        marked = frame["IsPersonalBest"].fillna(False)
-        has_marker = marked.groupby(frame["CarNumber"], observed=True).transform("any")
-        times = times.where(marked | ~has_marker)
+    times = _best_lap_times(frame)
     summary["BestLapTime"] = times.groupby(frame["CarNumber"], observed=True).min()
     summary["Crew"] = groups["Driver"].agg(
         lambda drivers: "; ".join(drivers.dropna().astype(str).unique())

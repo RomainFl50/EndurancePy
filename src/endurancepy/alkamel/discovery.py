@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import datetime as dt
 import html as html_lib
+import math
 import re
 import warnings
 from collections.abc import Iterable
@@ -16,6 +17,7 @@ from urllib.parse import quote, unquote
 
 from endurancepy.alkamel.matching import match_event, match_session
 from endurancepy.exceptions import SessionNotAvailableError
+from endurancepy.logger import LOGGER
 
 _RESULTS_RE = re.compile(r"Results/[^\"'<>]+?\.CSV", re.IGNORECASE)
 _HOUR_RE = re.compile(r"Hour\s*(\d+)", re.IGNORECASE)
@@ -212,9 +214,15 @@ def _find_session(query: str, folders: list[str]) -> str:
     )
 
 
-def _file_preference(record: ResultFile) -> tuple[int, bool, int, int]:
+def _hour(record: ResultFile) -> float:
+    """Hour of the race that a file stops at; infinity for a complete file."""
+    return math.inf if record.hour is None else record.hour
+
+
+def _file_preference(record: ResultFile) -> tuple[float, bool, int, int]:
     """Sort key: latest hour, plain report, final version, lowest number.
 
+    A file without an hour covers the whole race (``03_Race`` at ELMS 2013).
     The portal can publish variants next to the plain report, such as
     ``04_Classification2ndFL`` (second fastest laps).
     """
@@ -223,7 +231,7 @@ def _file_preference(record: ResultFile) -> tuple[int, bool, int, int]:
     )
     number = _FILE_NUMBER_RE.match(record.filename)
     return (
-        record.hour if record.hour is not None else -1,
+        _hour(record),
         bool(_PLAIN_FILE_RE.match(record.filename)),
         status,
         -int(number.group(1)) if number else 0,
@@ -242,7 +250,8 @@ def resolve_session_files(
     Names are matched tolerantly (accents, typos, ``FP1``), but never guessed:
     an unknown or ambiguous one raises :class:`SessionNotAvailableError` with the
     available choices. For multi-hour races, the latest hour is chosen for each
-    file kind.
+    file kind. A classification that stops before the laps do is an intermediate
+    one: it is left out, with a warning, and results are estimated from the laps.
     """
     pool = _series_records(records, series_keyword)
     if not pool:
@@ -267,6 +276,16 @@ def resolve_session_files(
         matching = [r for r in pool if r.kind == kind]
         if matching:
             resolved[kind] = max(matching, key=_file_preference)
+
+    laps, classification = resolved.get("analysis"), resolved.get("classification")
+    if laps and classification and _hour(classification) < _hour(laps):
+        LOGGER.warning(
+            "Ignoring the intermediate classification %s: the laps go further (%s). "
+            "Results will be estimated from the laps.",
+            classification.filename,
+            laps.filename,
+        )
+        del resolved["classification"]
     return resolved
 
 
@@ -325,8 +344,6 @@ def parse_events(html: str) -> list[EventInfo]:
 
 def fetch_events(host: str, season: str) -> list[EventInfo]:
     """Build the event list from a public season manifest's records."""
-    from endurancepy.logger import LOGGER
-
     events = build_events(fetch_index(host, season))
     LOGGER.info(
         "Discovered %d events for season %s: %s",
@@ -344,7 +361,8 @@ class SessionInfo:
     ``start`` keeps the time-of-day (parsed from the session folder's
     ``YYYYMMDDHHMM`` prefix). ``duration`` is only known for races, where the
     portal exposes per-hour snapshot folders (``Hour N``): the highest hour is
-    the race length. It is ``None`` for sessions that carry no such marker
+    the race length, unless a complete file sits outside of them. It is ``None``
+    for sessions that carry no such marker
     (practice / qualifying), whose length is not encoded in the file index.
     """
 
@@ -361,29 +379,25 @@ def fetch_event_sessions(
     Reads the event's records from the season manifest and returns one
     :class:`SessionInfo` per session, ordered by start.
     """
-    from endurancepy.logger import LOGGER
-
     records = fetch_index(host, season, event=event_folder)
     pool = _series_records(records, series_keyword)
 
-    hours: dict[str, list[int]] = {}
+    hours: dict[str, float] = {}
     for record in pool:
-        if record.hour is not None:
-            hours.setdefault(record.session, []).append(record.hour)
+        if record.kind != "other":
+            hours[record.session] = max(hours.get(record.session, 0), _hour(record))
 
     folders = list(dict.fromkeys(r.session for r in pool))
     folders.sort(key=lambda f: session_datetime(f) or dt.datetime.min)
 
     sessions = []
     for folder in folders:
-        folder_hours = hours.get(folder)
+        length = hours.get(folder, math.inf)
         sessions.append(
             SessionInfo(
                 name=_session_label(folder),
                 start=session_datetime(folder),
-                duration=(
-                    dt.timedelta(hours=max(folder_hours)) if folder_hours else None
-                ),
+                duration=(dt.timedelta(hours=length) if length < math.inf else None),
             )
         )
     LOGGER.info(
@@ -405,8 +419,6 @@ def fetch_event_dates(
     (no time): the first and last calendar day of the race weekend. ``None`` if
     no date can be parsed.
     """
-    from endurancepy.logger import LOGGER
-
     records = fetch_index(host, season, event=event_folder)
     pool = _series_records(records, series_keyword)
     days = [d.date() for d in (session_datetime(r.session) for r in pool) if d]

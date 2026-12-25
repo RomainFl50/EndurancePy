@@ -259,13 +259,14 @@ def test_best_lap_respects_source_markers_including_session_best() -> None:
 
 
 @pytest.mark.parametrize("markers", [False, True])
-def test_unmarked_file_falls_back_to_each_cars_fastest_time(markers: bool) -> None:
+def test_missing_markers_differ_from_a_session_without_valid_lap(markers: bool) -> None:
     data = b"NUMBER;LAP_NUMBER;LAP_TIME"
     if markers:
         data += b";LAP_IMPROVEMENT"
     for row in [b"7;1;95", b"7;2;90", b"8;1;93", b"9;1;"]:
         data += b"\n" + row + (b";0" if markers else b"")
-    assert read_analysis(data)["IsPersonalBest"].tolist() == [False, True, True, False]
+    best = read_analysis(data)["IsPersonalBest"]
+    assert best.eq(False).all() if markers else best.isna().all()
 
 
 def test_wide_classification_crew_in_numeric_slot_order() -> None:

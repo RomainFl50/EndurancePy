@@ -70,11 +70,12 @@ POINTS_PRESETS = {
     "wec_2025": _WEC,
     # ELMS Sporting Regulations V2, Art. 15.3.1–2.
     "elms_2026": PointsScheme(_TOP_TEN, pole_bonus=1, countback=True),
-    # IMSA WeatherTech SSR, Art. 12.20 and 40.6.1.
+    # IMSA WeatherTech SSR, Art. 12.20 and 40.6.1. Ties: Art. 53.
     "imsa_2024": PointsScheme(
         (350, 320, 300, 280, *range(260, 0, -10)),
         tail_points=10,
         qualifying_fraction=0.1,
+        countback=True,
     ),
 }
 
@@ -195,6 +196,21 @@ def _bonuses(frame: pd.DataFrame, scheme: PointsScheme, per_class: bool) -> pd.S
     return bonus
 
 
+def _best_entries(entries: list[tuple[Any, ...]]) -> list[tuple[Any, ...]]:
+    """The best placed row of each (entrant, class), then the best scoring one."""
+
+    def rank(entry: tuple[Any, ...]) -> tuple[float, float]:
+        position, score = entry[2:]
+        return (float("inf") if pd.isna(position) else position, -score)
+
+    best: dict[tuple[Any, Any], tuple[Any, ...]] = {}
+    for entry in entries:
+        kept = best.setdefault(entry[:2], entry)
+        if rank(entry) < rank(kept):
+            best[entry[:2]] = entry
+    return list(best.values())
+
+
 def compute_standings(
     results: Iterable[pd.DataFrame],
     *,
@@ -203,6 +219,7 @@ def compute_standings(
     per_class: bool = False,
     round_names: Sequence[str] | None = None,
     use_source_points: bool = False,
+    best_only: bool = False,
 ) -> Standings:
     """Aggregate one results frame per round into championship standings.
 
@@ -214,6 +231,12 @@ def compute_standings(
     Use per_class for class positions and bonuses. Supply round_names in the
     same order as results or include EventName. Unnamed rounds use the
     base table. Source mode requires complete Points and bypasses scoring.
+
+    Every row of an entrant scores, so by="Manufacturer" adds up all its cars.
+    The WEC manufacturers' title counts only the best placed one: pass
+    best_only=True to keep the best row per entrant and round, whichever preset
+    is used. The other cars keep their places, and so the points of the cars
+    behind them do not change.
     See docs/standings.md for bonus columns and eligibility assumptions.
     """
     scheme = _resolve_points(points)
@@ -266,6 +289,7 @@ def compute_standings(
             status = result["Status"].astype("string").str.strip().str.casefold()
             positions = positions.mask(status.isin(_UNCLASSIFIED))
         classes = result["Class"] if per_class else [None] * len(result)
+        entries = []
         for entrant, class_name, position, score in zip(
             result[by], classes, positions, scores, strict=True
         ):
@@ -273,6 +297,10 @@ def compute_standings(
                 continue
             if not use_source_points:
                 score += _points_for(position, table, scheme.tail_points) * factor
+            entries.append((entrant, class_name, position, score))
+        if best_only:
+            entries = _best_entries(entries)
+        for entrant, class_name, position, score in entries:
             record = aggregate.setdefault(
                 (entrant, class_name),
                 {"Wins": 0, "Events": 0, "Class": class_name},

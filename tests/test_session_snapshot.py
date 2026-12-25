@@ -87,6 +87,21 @@ def test_second_load_restores_every_table_without_network(portal: Portal) -> Non
     assert again.results["Status"].notna().all()  # official, not estimated
 
 
+def test_event_session_uses_its_own_season_from_the_cache(portal: Portal) -> None:
+    portal.publish(start="201906151500", seasons=("08_2018-2019", "09_2019-2020"))
+    events = [
+        ep.get_event(2019, "WEC", "Le Mans", season=season)
+        for season in ("08_2018-2019", "09_2019-2020")
+    ]
+    for event in events:
+        event.get_race().load()
+    assert ["08_2018" in url for url in portal.calls] == [True] * 3 + [False] * 3
+    portal.close()
+    again = events[1].get_race()
+    again.load()
+    assert len(portal.calls) == 6 and len(again.weather_data) == 3
+
+
 @pytest.mark.parametrize("same_object", [True, False])
 def test_weather_left_out_at_first_is_fetched_later(
     portal: Portal, same_object: bool
