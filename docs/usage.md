@@ -157,14 +157,18 @@ selection:
 ```python
 ep.day_night_pace(session)  # day vs night lap counts, medians and delta
 ep.day_night_pace(session, night_start=21.0, night_end=5.5)  # custom night window
-ep.best_worst_stints(session, min_laps=3)  # best and worst eligible stints per driver
+ep.best_worst_stints(session)  # best and worst eligible stints (default min_laps=5)
 ```
 
-`day_night_pace` uses `Hour` with the same half-open `[night_start, night_end)`
-convention as `plotting.add_day_night` (wrapping across midnight) and leaves a
-period missing (`<NA>` / `NaT`) when a driver has no counted laps in it.
-`best_worst_stints` drops stints with fewer than `min_laps` counted laps and
-leaves `Worst*` missing when a driver has only one eligible stint.
+`day_night_pace` uses `Hour` — the clock time at the finish line, so each lap
+belongs to the period in which it ends — with the same half-open
+`[night_start % 24, night_end % 24)` convention as `plotting.add_day_night`
+(wrapping across midnight). It leaves a period missing (`<NA>` / `NaT`) when a
+driver has no counted laps in it. `best_worst_stints` drops stints with fewer
+than `min_laps` counted laps (default `5`) and leaves `Worst*` missing when a
+driver has only one eligible stint. Neither table corrects for weather or
+traffic, so check `BestLaps` / `WorstLaps` (and `DayLaps` / `NightLaps`) when
+interpreting the figures.
 
 ## Seasons, charts and data limits
 

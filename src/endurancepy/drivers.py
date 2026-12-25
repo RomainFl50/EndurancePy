@@ -22,7 +22,13 @@ from typing import TYPE_CHECKING
 import numpy as np
 import pandas as pd
 
-from endurancepy.strategy import _PACE_COLUMNS, _empty, _is_clean, _typed_laps
+from endurancepy.strategy import (
+    _PACE_COLUMNS,
+    _empty,
+    _is_clean,
+    _laps_frame,
+    _typed_laps,
+)
 
 if TYPE_CHECKING:
     from endurancepy.core import Laps, Session
@@ -64,18 +70,50 @@ _BEST_WORST_DTYPES: dict[str, str] = {
 
 
 def _validate_hour(value: float, name: str) -> float:
-    if isinstance(value, bool) or not isinstance(value, Real):
+    # numpy registers timedelta64 as Real/Integral, so reject it explicitly.
+    if isinstance(value, (bool, np.timedelta64)) or not isinstance(value, Real):
         raise ValueError(f"{name} must be a number between 0 and 24, got {value!r}")
-    hour = float(value)
+    try:
+        hour = float(value)
+    except OverflowError as exc:
+        raise ValueError(f"{name} must be between 0 and 24, got {value!r}") from exc
     if not math.isfinite(hour) or not 0.0 <= hour <= 24.0:
         raise ValueError(f"{name} must be between 0 and 24, got {value!r}")
     return hour
 
 
 def _validate_min_laps(value: int) -> int:
-    if isinstance(value, bool) or not isinstance(value, Integral) or value < 1:
+    if (
+        isinstance(value, (bool, np.timedelta64))
+        or not isinstance(value, Integral)
+        or value < 1
+    ):
         raise ValueError(f"min_laps must be a positive integer, got {value!r}")
     return int(value)
+
+
+def _validate_green_only(value: bool) -> bool:
+    if not isinstance(value, bool):
+        raise ValueError(f"green_only must be a boolean, got {value!r}")
+    return value
+
+
+def _numeric_hours(series: pd.Series) -> pd.Series:
+    """Coerce ``Hour`` to float64 without mutating the caller's series."""
+    if pd.api.types.is_object_dtype(series.dtype):
+        cleaned = pd.Series(
+            [np.nan if v is pd.NA else v for v in series],
+            index=series.index,
+            dtype=object,
+        )
+        values = pd.to_numeric(cleaned, errors="coerce")
+    else:
+        values = pd.to_numeric(series, errors="coerce")
+    return pd.Series(
+        values.to_numpy(dtype="float64", na_value=np.nan),
+        index=series.index,
+        dtype="float64",
+    )
 
 
 def _used_laps(laps: pd.DataFrame, keys: list[str], *, green_only: bool) -> pd.Series:
@@ -88,19 +126,16 @@ def _used_laps(laps: pd.DataFrame, keys: list[str], *, green_only: bool) -> pd.S
 
 
 def _is_night(hours: pd.Series, night_start: float, night_end: float) -> pd.Series:
-    """Whether each finite ``Hour`` falls in ``[night_start, night_end)``."""
+    """Whether each finite ``Hour`` falls in ``[night_start % 24, night_end % 24)``."""
     h_mod = np.mod(hours.to_numpy(dtype="float64"), 24.0)
-    if night_start == 0.0 and night_end == 24.0:
-        mask = np.ones(len(h_mod), dtype=bool)
+    ns = night_start % 24.0
+    ne = night_end % 24.0
+    if ns > ne:
+        mask = (h_mod >= ns) | (h_mod < ne)
+    elif ns < ne:
+        mask = (h_mod >= ns) & (h_mod < ne)
     else:
-        ns = night_start % 24.0
-        ne = night_end % 24.0
-        if ns > ne:
-            mask = (h_mod >= ns) | (h_mod < ne)
-        elif ns < ne:
-            mask = (h_mod >= ns) & (h_mod < ne)
-        else:
-            mask = np.zeros(len(h_mod), dtype=bool)
+        mask = np.zeros(len(h_mod), dtype=bool)
     return pd.Series(mask, index=hours.index, dtype=bool)
 
 
@@ -142,43 +177,60 @@ def day_night_pace(
 ) -> pd.DataFrame:
     """One row per ``(car, driver)``: day vs night pace and lap counts.
 
-    Laps are classified by their time of day (``Hour``, in decimal hours) using
-    the same half-open interval ``[night_start, night_end)`` as
-    :func:`endurancepy.plotting.add_day_night` — wrapping past midnight when
-    ``night_start > night_end``. Equal endpoints yield an empty night window,
-    while ``(0, 24)`` treats every lap as night.
+    Laps are classified by their time of day at the finish line (``Hour``, in
+    decimal hours), so each lap belongs to the period in which it ends. The
+    night interval is the half-open ``[night_start % 24, night_end % 24)``,
+    matching :func:`endurancepy.plotting.add_day_night` — wrapping past
+    midnight when ``night_start % 24 > night_end % 24`` and yielding an empty
+    night window when both endpoints are equal modulo 24 (such as ``(20, 20)``
+    or ``(0, 24)``).
 
-    Counted laps (``DayLaps``, ``NightLaps``) and medians (``DayMedianLap``,
-    ``NightMedianLap``) use the exact same clean/green lap selection as
+    Driver rows and clean/green lap selection are built on all laps, matching
     :func:`endurancepy.strategy.driver_summary`: timed laps with no pit in/out
     that started and ended under green (opening lap excluded) when
     ``green_only=True``; with ``green_only=False`` neutralised laps are included
-    and a driver with no clean lap falls back to all timed laps.
+    and a driver with no clean lap falls back to all timed laps. ``Hour`` is
+    used only for the day/night split, so laps missing ``Hour`` do not alter
+    clean-lap selection.
 
     ``NightDelta`` is ``NightMedianLap - DayMedianLap`` (negative means faster
     at night). A driver without counted laps in a period gets missing values
     (``<NA>`` / ``NaT``) for that period and ``NaT`` for ``NightDelta``, never
-    zero. Ordered by car then driver.
+    zero. Figures are observed medians, not corrected for weather (such as rain
+    falling during one period), traffic or fuel load. Ordered by car then
+    driver.
 
-    Returns a typed empty DataFrame when ``Hour``, ``CarNumber`` or ``Driver``
-    is absent or empty. Raises :class:`ValueError` if ``night_start`` or
-    ``night_end`` is not a finite number in ``[0, 24]``.
+    Returns a typed empty DataFrame when ``CarNumber``, ``Driver`` or ``Hour``
+    is absent or when no lap has a finite ``Hour``. Raises :class:`ValueError`
+    if ``night_start`` / ``night_end`` are not finite numbers in ``[0, 24]`` or
+    if ``green_only`` is not a boolean.
     """
     start = _validate_hour(night_start, "night_start")
     end = _validate_hour(night_end, "night_end")
+    green = _validate_green_only(green_only)
 
+    frame = _laps_frame(source)
+    if "Hour" not in frame.columns:
+        return _empty(_DAY_NIGHT_DTYPES)
+    hours = _numeric_hours(frame["Hour"])
+    if not np.isfinite(hours.to_numpy(dtype="float64")).any():
+        return _empty(_DAY_NIGHT_DTYPES)
+
+    coerced = frame.copy(deep=False)
+    coerced["Hour"] = hours
     laps = _typed_laps(
-        source, required=("CarNumber", "Driver", "Hour"), optional=_PACE_COLUMNS
+        coerced, required=("CarNumber", "Driver"), optional=(*_PACE_COLUMNS, "Hour")
     )
     if laps is None or laps.empty:
         return _empty(_DAY_NIGHT_DTYPES)
-    laps = laps[np.isfinite(laps["Hour"].to_numpy(dtype="float64"))]
-    if laps.empty:
+    valid_hour = np.isfinite(laps["Hour"].to_numpy(dtype="float64"))
+    if not valid_hour.any():
         return _empty(_DAY_NIGHT_DTYPES)
 
     keys = ["CarNumber", "Driver"]
     table = laps.groupby(keys, sort=True).agg(Class=("Class", "last"))
-    pace = laps[_used_laps(laps, keys, green_only=green_only)]
+    used = _used_laps(laps, keys, green_only=green)
+    pace = laps[used & valid_hour]
     night_mask = _is_night(pace["Hour"], start, end)
 
     day = _period_stats(pace[~night_mask], keys, table.index, "DayLaps", "DayMedianLap")
@@ -195,16 +247,18 @@ def day_night_pace(
 def best_worst_stints(
     source: Laps | Session | pd.DataFrame,
     *,
-    min_laps: int = 3,
+    min_laps: int = 5,
     green_only: bool = True,
 ) -> pd.DataFrame:
     """One row per ``(car, driver)``: fastest and slowest eligible stints.
 
-    Each driver's stints (grouped by ``(CarNumber, Driver, Stint)``) are scored
-    by the median of their counted pace laps, using the exact same clean/green
-    lap selection as :func:`endurancepy.strategy.stint_summary`. Stints with
-    fewer than ``min_laps`` counted laps are left out, and drivers with no
-    eligible stint are omitted.
+    Clean/green lap selection — including the ``green_only=False`` fallback to
+    all timed laps when a stint has no clean lap — is decided per
+    ``(CarNumber, Stint)`` on all laps of the stint, matching
+    :func:`endurancepy.strategy.stint_summary`. Selected laps are then grouped
+    by ``(CarNumber, Driver, Stint)`` and scored by their median lap time.
+    Stints with fewer than ``min_laps`` counted laps are left out, and drivers
+    with no eligible stint are omitted.
 
     For each remaining driver, ``Stints`` is the number of eligible stints,
     ``Best*`` describes the stint with the lowest median lap time (ties broken
@@ -217,17 +271,27 @@ def best_worst_stints(
     ``BestStartLap`` / ``BestEndLap`` (and ``WorstStartLap`` / ``WorstEndLap``)
     give the driver's full lap span in that stint (matching
     :func:`stint_summary` for single-driver stints), while ``BestLaps`` /
-    ``WorstLaps`` give the number of counted pace laps. Ordered by car then
-    driver.
+    ``WorstLaps`` give the number of counted pace laps. Best and worst stints
+    are not corrected for weather or traffic, so check ``BestLaps`` and
+    ``WorstLaps`` (and ``Stints``) before reading small or extreme gaps.
+    Ordered by car then driver.
 
-    Raises :class:`ValueError` if ``min_laps`` is not a positive integer.
+    Raises :class:`ValueError` if ``min_laps`` is not a positive integer or if
+    ``green_only`` is not a boolean.
     """
     min_count = _validate_min_laps(min_laps)
+    green = _validate_green_only(green_only)
 
     laps = _typed_laps(
-        source, required=("CarNumber", "Driver", "Stint"), optional=_PACE_COLUMNS
+        source, required=("CarNumber", "Stint"), optional=("Driver", *_PACE_COLUMNS)
     )
     if laps is None or laps.empty:
+        return _empty(_BEST_WORST_DTYPES)
+
+    laps = laps.assign(
+        _Used=_used_laps(laps, ["CarNumber", "Stint"], green_only=green)
+    ).dropna(subset=["Driver"])
+    if laps.empty:
         return _empty(_BEST_WORST_DTYPES)
 
     driver_keys = ["CarNumber", "Driver"]
@@ -238,7 +302,7 @@ def best_worst_stints(
         StartLap=("LapNumber", "min"),
         EndLap=("LapNumber", "max"),
     )
-    pace = laps[_used_laps(laps, stint_keys, green_only=green_only)]
+    pace = laps[laps["_Used"]]
     if pace.empty:
         return _empty(_BEST_WORST_DTYPES)
 
