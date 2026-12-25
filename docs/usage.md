@@ -167,7 +167,9 @@ green.groupby("Class")["Cost"].median()
 - `Cost` covers everything that happened on the two laps: repairs, penalties, traffic
   and mistakes too. Prefer a median over several stops to a single figure.
 - `Cost` is missing for an incomplete visit: retirement in the pits, unknown lap time,
-  in-lap on lap 1, or two in-laps in a row.
+  in-lap on lap 1, or two in-laps in a row. It is also missing when the race was
+  stopped during the two laps (red flag, or a lap time that disagrees with the session
+  clock). A long repair keeps its cost.
 - `Neutralised` tells whether any car recorded a neutralisation during the two laps, so
   pass the whole field. It is missing, not false, when the source has no flags. Flags
   are only sampled at the finish line, so the start of a neutralisation can still read

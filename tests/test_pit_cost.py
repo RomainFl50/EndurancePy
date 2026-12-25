@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import logging
+import random
 import statistics
 import warnings
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from pathlib import Path
 from typing import Any
 
@@ -16,6 +17,7 @@ import pytest
 import endurancepy as ep
 import reference
 from endurancepy.alkamel.analysis import read_analysis
+from endurancepy.track_status import FLAG_STATUS
 from test_strategy_robustness import HOSTILE, RACE
 
 FIXTURE = Path(__file__).parent / "fixtures" / "analysis_sample.csv"
@@ -41,26 +43,37 @@ def _car(
     *,
     stops: Iterable[int] = (),
     flags: dict[int, str | None] | None = None,
-    car: str = "7",
+    car: str | None = "7",
+    stoppage: dict[int, float] | None = None,
 ) -> pd.DataFrame:
-    """One car from lap 1; ``stops`` are in-laps, ``flags`` override the green."""
+    """One car from lap 1; ``stops`` are in-laps, ``flags`` override the green.
+
+    The clock advances by each lap time, or by 100 s for an unknown one. It does not
+    run during a ``stoppage``, which only the lap time contains, as at Spa 2024.
+    """
     times = list(seconds)
-    stops, flags = set(stops), flags or {}
+    stops, flags, stoppage = set(stops), flags or {}, stoppage or {}
     laps = range(1, len(times) + 1)
-    end = pd.to_timedelta([100.0 * lap for lap in laps], unit="s").to_series()
-    end.index = pd.RangeIndex(len(times))
+    clock = pd.Series([100.0 if t is None else t for t in times]).cumsum()
+    lap_times = [
+        None if t is None else t + stoppage.get(lap, 0)
+        for lap, t in zip(laps, times, strict=True)
+    ]
+    end = pd.to_timedelta(clock, unit="s")
+    pitted = pd.Series([lap in stops for lap in laps])
+    left = pd.Series([lap - 1 in stops for lap in laps])
     return pd.DataFrame(
         {
-            "CarNumber": car,
+            "CarNumber": pd.Series([car] * len(times), dtype="string"),
             "Class": "LMP2",
             "LapNumber": [float(lap) for lap in laps],
             "Stint": [1.0 + sum(stop < lap for stop in stops) for lap in laps],
-            "LapTime": pd.to_timedelta(times, unit="s"),
+            "LapTime": pd.to_timedelta(lap_times, unit="s"),
             "Time": end,
-            "PitInTime": end.where([lap in stops for lap in laps]),
-            "PitOutTime": end.where([lap - 1 in stops for lap in laps]),
+            "PitInTime": end.where(pitted),
+            "PitOutTime": end.shift().where(left),
             "PitTime": pd.Series(pd.Timedelta(seconds=60), index=end.index).where(
-                [lap in stops for lap in laps]
+                pitted
             ),
             "TrackStatus": pd.Series(
                 [flags.get(lap, "GF") for lap in laps], dtype="string"
@@ -79,6 +92,7 @@ def _seconds(value: Any) -> float:
 
 
 #: Opening lap, laps at 100 s, in-lap 7 (110 s), out-lap 8 (150 s), laps at 102 s.
+#: The in-lap lasts from 630 to 740 s on the clock, the out-lap until 890 s.
 NORMAL = [130.0, *[100.0] * 5, 110.0, 150.0, *[102.0] * 5]
 
 
@@ -94,7 +108,7 @@ def test_cost_is_in_lap_plus_out_lap_minus_two_reference_laps() -> None:
     assert stop["ReferenceLaps"] == 10
     assert stop["ReferenceScope"] == "near"
     assert _seconds(stop["Cost"]) == pytest.approx(110 + 150 - 2 * 101)
-    assert stop["Neutralised"] is np.False_ or stop["Neutralised"] is False
+    assert stop["Neutralised"] == False  # noqa: E712
 
 
 def test_reference_follows_the_conditions_near_the_stop() -> None:
@@ -119,7 +133,10 @@ def test_window_zero_uses_the_whole_race() -> None:
     assert stop["ReferenceLaps"] == 10
 
 
-@pytest.mark.parametrize("window", [-1, 2.5, "5", None, True])
+@pytest.mark.parametrize(
+    "window",
+    [-1, 2.5, "5", None, True, np.timedelta64(5, "s"), np.timedelta64(5)],
+)
 def test_invalid_window(window: Any) -> None:
     with pytest.raises(ValueError, match="window"):
         ep.pit_stop_cost(_car(NORMAL, stops=[7]), window=window)
@@ -162,7 +179,10 @@ def test_reference_is_the_car_own_pace() -> None:
 @pytest.mark.parametrize("lap", [6, 7, 8])
 @pytest.mark.parametrize("flag", ["FCY", "SC", "SF", "CODE60", "RF", "fcy"])
 def test_neutralised_at_any_line_crossing_of_the_visit(lap: int, flag: str) -> None:
-    assert _one(_car(NORMAL, stops=[7], flags={lap: flag}))["Neutralised"] == True  # noqa: E712
+    laps = _car(NORMAL, stops=[7], flags={lap: flag})
+    # Without the clock only the car's own flags are left.
+    for source in (laps, laps.drop(columns="Time")):
+        assert _one(source)["Neutralised"] == True  # noqa: E712
 
 
 @pytest.mark.parametrize("lap", [5, 9])
@@ -171,34 +191,176 @@ def test_not_neutralised_outside_the_visit(lap: int) -> None:
     assert stop["Neutralised"] == False  # noqa: E712
 
 
-def _crossing(seconds: float, flag: str) -> pd.DataFrame:
+def _crossing(seconds: float, flag: str, car: str | None = "8") -> pd.DataFrame:
     """Another car seen once at the line, ``seconds`` into the session."""
-    lap = _car([100.0], flags={1: flag}, car="8")
+    lap = _car([100.0], flags={1: flag}, car=car)
     return lap.assign(Time=pd.Timedelta(seconds=seconds))
 
 
-# Car 7 starts its in-lap at 700 - 110 = 590 s and ends its out-lap at 800 s.
+@pytest.mark.parametrize("car", ["8", None])  # a row without a car has a flag too
 @pytest.mark.parametrize(
-    ("seconds", "expected"), [(589, False), (590, True), (750, True), (801, False)]
+    ("seconds", "expected"), [(629, False), (630, True), (890, True), (891, False)]
 )
-def test_neutralisation_recorded_by_another_car(seconds: int, expected: bool) -> None:
-    laps = pd.concat([_car(NORMAL, stops=[7]), _crossing(seconds, "FCY")])
+def test_neutralisation_recorded_by_another_car(
+    seconds: int, expected: bool, car: str | None
+) -> None:
+    laps = pd.concat([_car(NORMAL, stops=[7]), _crossing(seconds, "FCY", car)])
     assert _one(laps)["Neutralised"] == expected
 
 
+def _blank(laps: pd.DataFrame, lap: int, *names: str) -> pd.DataFrame:
+    """The same laps with some values of one lap missing."""
+    row = laps["LapNumber"] == lap
+    return laps.assign(**{name: laps[name].mask(row) for name in names})
+
+
+@pytest.mark.parametrize("seconds", [650, 880])
+@pytest.mark.parametrize(
+    ("lap", "names"),
+    [
+        (7, ("LapTime",)),
+        (6, ("Time",)),
+        (7, ("Time",)),
+        (8, ("LapTime",)),
+        (8, ("Time",)),
+    ],
+)
+def test_neutralisation_is_found_despite_a_missing_time(
+    lap: int, names: tuple[str, ...], seconds: int
+) -> None:
+    laps = _blank(_car(NORMAL, stops=[7]), lap, *names)
+    yellow = pd.concat([laps, _crossing(seconds, "FCY")])
+    assert _one(yellow)["Neutralised"] == True  # noqa: E712
+    assert _one(laps)["Neutralised"] == False  # noqa: E712
+
+
+@pytest.mark.parametrize("seconds", [650, 740])
+def test_retirement_in_the_pits_during_a_neutralisation(seconds: int) -> None:
+    retired = _car(NORMAL[:7], stops=[7])
+    laps = pd.concat([retired, _crossing(seconds, "FCY")])
+    assert _one(laps)["Neutralised"] == True  # noqa: E712
+    # PitInTime is the same crossing as the missing Time.
+    assert _one(_blank(laps, 7, "Time"))["Neutralised"] == True  # noqa: E712
+    later = pd.concat([retired, _crossing(900, "FCY")])
+    assert pd.isna(_one(later)["Neutralised"])
+
+
+def test_only_the_known_lap_is_searched() -> None:
+    # Neither the start of the in-lap nor the lap before is known.
+    laps = _blank(_car(NORMAL, stops=[7]), 7, "LapTime")
+    laps = laps[laps["LapNumber"] != 6]
+    assert pd.isna(_one(pd.concat([laps, _crossing(650, "FCY")]))["Neutralised"])
+    assert _one(pd.concat([laps, _crossing(800, "FCY")]))["Neutralised"] == True  # noqa: E712
+
+
 def test_other_cars_do_not_make_an_unknown_visit_green() -> None:
-    laps = pd.concat([_car(NORMAL[:7], stops=[7]), _crossing(750, "GF")])
+    laps = pd.concat([_car(NORMAL[:7], stops=[7]), _crossing(700, "GF")])
     assert pd.isna(_one(laps)["Neutralised"])
 
 
-def test_reference_leaves_out_laps_neutralised_in_between() -> None:
-    # Lap 4 lasts from 300 to 400 s, and was slow for a yellow only car 8 recorded.
+@pytest.mark.parametrize("car", ["8", None])
+def test_reference_leaves_out_laps_neutralised_in_between(car: str | None) -> None:
+    # Lap 4 lasts from 330 to 510 s, and was slow for a yellow only car 8 recorded.
     seconds = [130.0, 100.0, 100.0, 180.0, 100.0, 100.0, 110.0, 150.0]
     laps = _car(seconds, stops=[7])
     assert _one(laps)["ReferenceLaps"] == 5
-    yellow = pd.concat([laps, _crossing(350, "FCY")])
+    yellow = pd.concat([laps, _crossing(400, "FCY", car)])
     assert _one(yellow)["ReferenceLaps"] == 4
     assert _seconds(_one(yellow)["Reference"]) == 100
+
+
+@pytest.mark.parametrize("green", [" GF ", "gf", "GF "])
+def test_flags_are_read_whatever_their_spacing(green: str) -> None:
+    laps = _car(NORMAL, stops=[7])
+    pd.testing.assert_frame_equal(
+        ep.pit_stop_cost(laps.assign(TrackStatus=green)), ep.pit_stop_cost(laps)
+    )
+
+
+def test_blank_flags_are_no_flags() -> None:
+    laps = _car(NORMAL, stops=[7])
+    pd.testing.assert_frame_equal(
+        ep.pit_stop_cost(laps.assign(TrackStatus="  ")),
+        ep.pit_stop_cost(laps.drop(columns="TrackStatus")),
+    )
+
+
+@pytest.mark.parametrize("label", ["SlowZone", "SafetyCar"])
+def test_sf_is_a_neutralisation_under_either_label(
+    label: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setitem(FLAG_STATUS, "SF", label)
+    stop = _one(_car(NORMAL, stops=[7], flags={7: "SF"}))
+    assert stop["Neutralised"] == True  # noqa: E712
+    assert _seconds(stop["Cost"]) == 58
+
+
+# --- stopped races ----------------------------------------------------------
+def _assert_no_estimate(stop: pd.Series) -> None:
+    assert stop[["Cost", "Reference", "ReferenceLaps", "ReferenceScope"]].isna().all()
+
+
+@pytest.mark.parametrize("lap", [7, 8])
+@pytest.mark.parametrize("flagged", [True, False])
+def test_stoppage_seen_on_the_clock_has_no_estimate(lap: int, flagged: bool) -> None:
+    laps = _car(NORMAL, stops=[7], stoppage={lap: 7000}, flags={lap: "SF"})
+    if not flagged:
+        laps = laps.drop(columns="TrackStatus")
+    stop = _one(laps)
+    _assert_no_estimate(stop)
+    assert _seconds(stop["InLapTime"]) == 110 + 7000 * (lap == 7)
+    assert _seconds(stop["OutLapTime"]) == 150 + 7000 * (lap == 8)
+    assert pd.isna(stop["Neutralised"]) if not flagged else stop["Neutralised"]
+
+
+@pytest.mark.parametrize("lap", [6, 7, 8])
+@pytest.mark.parametrize("flag", ["RF", "RED", " rf "])
+def test_red_flag_of_the_car_has_no_estimate(lap: int, flag: str) -> None:
+    laps = _car(NORMAL, stops=[7], flags={lap: flag})
+    for source in (laps, laps.drop(columns="Time")):
+        stop = _one(source)
+        _assert_no_estimate(stop)
+        assert stop["Neutralised"] == True  # noqa: E712
+
+
+def test_red_flag_recorded_by_another_car_has_no_estimate() -> None:
+    laps = _car(NORMAL, stops=[7])
+    _assert_no_estimate(_one(pd.concat([laps, _crossing(700, "RF")])))
+    assert _seconds(_one(pd.concat([laps, _crossing(600, "RF")]))["Cost"]) == 56
+    assert _seconds(_one(pd.concat([laps, _crossing(700, "SC")]))["Cost"]) == 58
+
+
+def test_red_flag_of_another_car_is_ignored_when_the_clock_stepped_back() -> None:
+    # At Spa 2024 the clock went back at the restart: on it, cars seen under red
+    # before the stoppage come after cars that had already restarted.
+    laps = _car(NORMAL, stops=[7])
+    restarted = _car([130.0, 100.0], stoppage={2: 7000}, flags={2: "SF"}, car="9")
+    stop = _one(pd.concat([laps, restarted, _crossing(700, "RF")]))
+    # Car 9 is under SF at 230 s: laps 2 and 3 are no reference, which is 102 s.
+    assert _seconds(stop["Cost"]) == 110 + 150 - 2 * 102
+    assert stop["Neutralised"] == True  # noqa: E712
+
+
+def test_long_repair_without_a_stoppage_keeps_its_estimate() -> None:
+    seconds = [*NORMAL[:7], 12_000.0, *NORMAL[8:]]
+    assert _seconds(_one(_car(seconds, stops=[7]))["Cost"]) == 110 + 12_000 - 202
+
+
+def test_small_clock_differences_are_not_a_stoppage() -> None:
+    assert _seconds(_one(_car(NORMAL, stops=[7], stoppage={7: 0.9}))["Cost"]) == (
+        pytest.approx(58.9)
+    )
+    _assert_no_estimate(_one(_car(NORMAL, stops=[7], stoppage={7: 1.1})))
+
+
+def test_stopped_lap_is_no_reference_and_does_not_hide_other_laps() -> None:
+    laps = _car(NORMAL, stops=[7], stoppage={10: 7000})
+    # Its lap time reaches back over the whole race: the clock does not.
+    yellow = pd.concat([laps, _crossing(200, "FCY")])
+    stop = _one(yellow)
+    assert stop["Neutralised"] == False  # noqa: E712
+    assert stop["ReferenceLaps"] == 8  # laps 2 (yellow) and 10 (stoppage) are out
+    assert _seconds(stop["Reference"]) == 101
 
 
 def test_chequered_flag_is_not_a_neutralisation() -> None:
@@ -261,6 +423,24 @@ def test_consecutive_in_laps_have_no_estimate() -> None:
         assert costs["Cost"].isna().all()
 
 
+#: Stops on laps 7 and 11, so each out-lap is close to the other stop.
+TWO_STOPS = [130.0, *[100.0] * 5, 110, 150, 100, 100, 110, 150, *[100.0] * 4]
+
+
+@pytest.mark.parametrize("missing", ["column", "value"])
+def test_out_laps_are_known_from_the_in_laps(missing: str) -> None:
+    laps = _car(TWO_STOPS, stops=[7, 11])
+    if missing == "column":
+        unknown = laps.drop(columns="PitOutTime")
+    else:
+        unknown = laps.assign(PitOutTime=pd.NaT)
+    costs = ep.pit_stop_cost(unknown)
+    assert costs["Reference"].dt.total_seconds().tolist() == [100, 100]
+    assert costs["ReferenceLaps"].tolist() == [8, 7]  # neither lap 8 nor lap 12
+    assert costs["Cost"].dt.total_seconds().tolist() == [60, 60]
+    pd.testing.assert_frame_equal(costs, ep.pit_stop_cost(laps))
+
+
 def test_in_lap_that_started_in_the_pits_has_no_estimate() -> None:
     laps = _car(NORMAL, stops=[7])
     laps.loc[laps["LapNumber"] == 7, "PitOutTime"] = pd.Timedelta(seconds=600)
@@ -274,6 +454,17 @@ def test_repeated_laps_have_no_estimate(caplog: pytest.LogCaptureFixture) -> Non
     assert len(costs) == 2
     assert costs["Cost"].isna().all()
     assert "share their car and lap number" in caplog.text
+
+
+def test_repeated_laps_are_no_reference() -> None:
+    # Lap 3 comes three times with other times, lap 2 and 4 once: not enough.
+    laps = _car([130.0, 100.0, 90.0, 100.0, 110.0, 150.0], stops=[5])
+    third = laps[laps["LapNumber"] == 3]
+    assert _one(laps)["ReferenceLaps"] == 3
+    _assert_no_estimate(_one(pd.concat([laps, third, third])))
+    longer = _car(NORMAL, stops=[7])
+    again = longer[longer["LapNumber"] == 3].assign(LapTime=pd.Timedelta(seconds=1))
+    assert _one(pd.concat([longer, again]))["ReferenceLaps"] == 9
 
 
 def test_same_visits_in_the_same_order_as_pit_stops() -> None:
@@ -310,59 +501,204 @@ def test_typed_table_whatever_the_input(case: str) -> None:
     pd.testing.assert_frame_equal(laps, before)  # the input is never modified
 
 
-def _expected(frame: pd.DataFrame, window: int) -> dict[tuple[str, int], Any]:
-    """The definition of the docstring, in plain loops."""
-    rows = {(r["CarNumber"], int(r["LapNumber"])): r for r in reference._rows(frame)}
-    green = reference._fully_green(frame)
-    yellow = [r["Time"] for r in rows.values() if r["TrackStatus"] == "FCY"]
-    out: dict[tuple[str, int], Any] = {}
-    for (car, lap), row in rows.items():
-        if row["PitInTime"] is None:
-            continue
-        after = rows.get((car, lap + 1))
-        pool = {
-            number: r["LapTime"]
-            for (other, number), r in rows.items()
-            if other == car
-            and reference._clean([r])
-            and green(r)
-            and not any(r["Time"] - r["LapTime"] <= at <= r["Time"] for at in yellow)
+def _troubled_race(seed: int) -> pd.DataFrame:
+    """The synthetic race with more of what real files contain."""
+    rng = random.Random(seed)
+    race = reference.synthetic_race(seed).reset_index(drop=True)
+    rows = race.index.to_list()
+    flags = {4: "SF", 27: "RF", 35: " gf "}
+    race["TrackStatus"] = [
+        flags.get(int(lap), flag)
+        for lap, flag in zip(race["LapNumber"], race["TrackStatus"], strict=True)
+    ]
+    race.loc[rng.sample(rows, 4), "TrackStatus"] = None
+    if seed % 2:  # stopped for an hour during lap 28, off the session clock
+        race.loc[race["LapNumber"] == 28, "LapTime"] += pd.Timedelta(hours=1)
+    for name in ("Time", "PitOutTime", "CarNumber"):
+        race.loc[rng.sample(rows, 4), name] = None
+    repeated = race.loc[rng.sample(rows, 3)]
+    return pd.concat([race, repeated.assign(LapTime=pd.Timedelta(seconds=80))])
+
+
+def _records(frame: pd.DataFrame) -> list[dict[str, Any]]:
+    """Plain rows, durations in seconds and missing values as None."""
+    return [
+        {
+            key: None
+            if pd.isna(value)
+            else value.total_seconds()
+            if isinstance(value, pd.Timedelta)
+            else value
+            for key, value in row.items()
         }
+        for row in frame.to_dict("records")
+    ]
+
+
+class _Naive:
+    """The definitions of the docstring, in plain loops over the rows."""
+
+    def __init__(self, frame: pd.DataFrame, window: int) -> None:
+        self.rows = _records(frame)
+        for row in self.rows:
+            row["Flag"] = (row["TrackStatus"] or "").strip().upper() or None
+        self.window = window
+        self.clock_is_continuous = not any(map(self.stopped, self.rows))
+
+    def lap(self, car: str, number: float) -> dict[str, Any]:
+        """The lap if it is there exactly once, else an empty one."""
+        found = [
+            row
+            for row in self.rows
+            if row["CarNumber"] == car and row["LapNumber"] == number
+        ]
+        return found[0] if len(found) == 1 else dict.fromkeys(self.rows[0])
+
+    def span(self, row: dict[str, Any]) -> tuple[float | None, float | None]:
+        """Start and end of a lap on the session clock."""
+        end = row["PitInTime"] if row["Time"] is None else row["Time"]
+        start = self.lap(row["CarNumber"], row["LapNumber"] - 1)
+        begin = start["PitInTime"] if start["Time"] is None else start["Time"]
+        if begin is None and end is not None and row["LapTime"] is not None:
+            begin = end - row["LapTime"]
+        return begin, end
+
+    def seen(self, flags: set[str], begin: float | None, end: float | None) -> bool:
+        if begin is None or end is None:
+            return False
+        return any(
+            row["Flag"] in flags
+            and row["Time"] is not None
+            and begin - 1e-6 <= row["Time"] <= end + 1e-6
+            for row in self.rows
+        )
+
+    def stopped(self, row: dict[str, Any]) -> bool:
+        """The clock and the lap time disagree by more than a second."""
+        if row["LapNumber"] is None:
+            return False
+        previous = self.lap(row["CarNumber"], row["LapNumber"] - 1)
+        begin = previous["PitInTime"] if previous["Time"] is None else previous["Time"]
+        end = row["PitInTime"] if row["Time"] is None else row["Time"]
+        if None in (begin, end, row["LapTime"]):
+            return False
+        return abs(end - begin - row["LapTime"]) > 1
+
+    def is_out_lap(self, row: dict[str, Any]) -> bool:
+        return row["PitOutTime"] is not None or any(
+            other["CarNumber"] == row["CarNumber"]
+            and other["LapNumber"] == row["LapNumber"] - 1
+            and other["PitInTime"] is not None
+            for other in self.rows
+        )
+
+    def pool(self, car: str) -> dict[float, float]:
+        """Lap times of the representative laps of a car, by lap number."""
+        return {
+            row["LapNumber"]: row["LapTime"]
+            for row in self.rows
+            if row["CarNumber"] == car
+            and row["LapNumber"] > 1
+            and row is self.lap(car, row["LapNumber"])
+            and row["LapTime"] is not None
+            and row["PitInTime"] is None
+            and not self.is_out_lap(row)
+            and row["Flag"] == "GF"
+            and any(
+                other["CarNumber"] == car
+                and other["LapNumber"] == row["LapNumber"] - 1
+                and other["Flag"] == "GF"
+                for other in self.rows
+            )
+            and not self.seen({"FCY", "SF", "RF"}, *self.span(row))
+            and not self.stopped(row)
+        }
+
+    def visit(self, row: dict[str, Any]) -> dict[str, Any]:
+        car, lap = row["CarNumber"], row["LapNumber"]
+        before, after = self.lap(car, lap - 1), self.lap(car, lap + 1)
+        begin, middle = self.span(row)
+        end = after["PitInTime"] if after["Time"] is None else after["Time"]
+        if end is None and middle is not None and after["LapTime"] is not None:
+            end = middle + after["LapTime"]
+        flags = [before["Flag"], row["Flag"], after["Flag"]]
+
+        def recorded(codes: set[str]) -> bool:
+            return self.seen(codes, begin, middle) or self.seen(codes, middle, end)
+
+        neutralised = None if None in flags else False
+        slow = {"FCY", "SF", "RF"}
+        if slow & set(flags) or recorded(slow):
+            neutralised = True
+        red = "RF" in flags or (self.clock_is_continuous and recorded({"RF"}))
+        out = {
+            "Neutralised": neutralised,
+            "Cost": None,
+            "Reference": None,
+            "ReferenceLaps": None,
+            "ReferenceScope": None,
+        }
+        pool = self.pool(car)
         near = [
             seconds
             for number, seconds in pool.items()
-            if lap - window <= number < lap or lap + 1 < number <= lap + 1 + window
+            if lap - self.window <= number < lap
+            or lap + 1 < number <= lap + 1 + self.window
         ]
         used = near if len(near) >= 3 else list(pool.values())
         complete = (
             lap > 1
+            and row is self.lap(car, lap)
             and row["LapTime"] is not None
-            and row["PitOutTime"] is None
-            and after is not None
+            and not self.is_out_lap(row)
             and after["LapTime"] is not None
             and after["PitInTime"] is None
+            and not red
+            and not self.stopped(row)
+            and not self.stopped(after)
         )
-        if not complete or after is None or len(used) < 3:
-            out[car, lap] = None
-        else:
-            both = row["LapTime"] + after["LapTime"]
-            out[car, lap] = both - 2 * statistics.median(used)
-    return out
+        if not complete or len(used) < 3:
+            return out
+        middle_lap = statistics.median(used)
+        return {
+            **out,
+            "Cost": row["LapTime"] + after["LapTime"] - 2 * middle_lap,
+            "Reference": middle_lap,
+            "ReferenceLaps": len(used),
+            "ReferenceScope": "near" if len(near) >= 3 else "race",
+        }
 
 
 @pytest.mark.parametrize("window", [0, 2, 5])
+@pytest.mark.parametrize("make", [reference.synthetic_race, _troubled_race])
 @pytest.mark.parametrize("seed", range(4))
-def test_matches_a_naive_recomputation(seed: int, window: int) -> None:
-    race = reference.synthetic_race(seed)
-    costs = ep.pit_stop_cost(race, window=window)
-    found = {
-        (car, int(lap)): None if pd.isna(cost) else _seconds(cost)
-        for car, lap, cost in zip(
-            costs["CarNumber"], costs["Lap"], costs["Cost"], strict=True
-        )
+def test_matches_a_naive_recomputation(
+    seed: int, make: Callable[[int], pd.DataFrame], window: int
+) -> None:
+    race = make(seed)
+    naive = _Naive(race, window)
+    expected = [
+        {"CarNumber": row["CarNumber"], "Lap": row["LapNumber"], **naive.visit(row)}
+        for row in naive.rows
+        if row["PitInTime"] is not None and row["CarNumber"] is not None
+    ]
+    found = _records(ep.pit_stop_cost(race, window=window))
+
+    def ordered(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        return sorted(rows, key=lambda row: (row["CarNumber"], row["Lap"]))
+
+    assert len(found) == len(expected)
+    for got, want in zip(ordered(found), ordered(expected), strict=True):
+        assert {key: got[key] for key in want} == pytest.approx(want)
+    for name in ("Cost", "Neutralised"):
+        assert any(row[name] is not None for row in expected)
+
+
+def test_naive_recomputation_meets_every_outcome() -> None:
+    """The comparison above is only worth what its races contain."""
+    costs = pd.concat([ep.pit_stop_cost(_troubled_race(seed)) for seed in range(4)])
+    assert set(costs["Neutralised"].astype(object).map(str)) == {
+        *("True", "False", "<NA>")
     }
-    expected = _expected(race, window)
-    assert found.keys() == expected.keys()
-    assert any(value is not None for value in expected.values())
-    for visit, value in expected.items():
-        assert found[visit] == (value if value is None else pytest.approx(value))
+    assert {"near", "race"} <= set(costs["ReferenceScope"].dropna())
+    assert costs["Cost"].isna().any()
