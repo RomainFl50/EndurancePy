@@ -137,6 +137,7 @@ session.track_status  # green / FCY / SC / code 60 / red timeline
 
 ```python
 ep.pit_stops(session)  # one row per visit to the pits
+ep.pit_stop_cost(session)  # estimated time lost per visit
 ep.stint_summary(session)  # pace and degradation per stint
 ep.driver_summary(session)  # pace and consistency per driver
 ep.lead_changes(session)
@@ -148,6 +149,29 @@ ep.driver_pace([session])  # one session per race
 Pace figures use laps that started and ended under green, without the opening lap.
 Pass `green_only=False` to `stint_summary` or `driver_summary` to include laps under
 safety car or full-course yellow, which can dominate the figures.
+
+### Cost of a pit stop
+
+`PitTime` is the time spent in the pits, not the time lost. `pit_stop_cost`
+estimates the loss: in-lap plus out-lap, minus two reference laps of the same car.
+
+```python
+costs = ep.pit_stop_cost(session, window=5)
+green = costs[costs["Neutralised"].eq(False).fillna(False)]
+green.groupby("Class")["Cost"].median()
+```
+
+- `Reference` is the median of the car's clean green laps within `window` laps of the
+  visit (`ReferenceScope` is `"near"`). With fewer than 3 of them, it uses all those of
+  the race (`"race"`), whatever the weather then. `ReferenceLaps` counts them.
+- `Cost` covers everything that happened on the two laps: repairs, penalties, traffic
+  and mistakes too. Prefer a median over several stops to a single figure.
+- `Cost` is missing for an incomplete visit: retirement in the pits, unknown lap time,
+  in-lap on lap 1, or two in-laps in a row.
+- `Neutralised` tells whether any car recorded a neutralisation during the two laps, so
+  pass the whole field. It is missing, not false, when the source has no flags. Flags
+  are only sampled at the finish line, so the start of a neutralisation can still read
+  as green.
 
 ## Seasons, charts and data limits
 

@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `pit_stop_cost`: an estimate of the time each pit visit cost, as in-lap plus
+  out-lap minus two representative clean laps of the same car. The reference lap is
+  part of the table. Visits under a recorded neutralisation are marked, and
+  incomplete visits get no estimate.
+
 ## [0.5.0] - 2026-12-25
 
 0.4.0 was tagged but never reached PyPI, because its deployment was not approved in
