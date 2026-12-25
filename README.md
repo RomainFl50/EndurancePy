@@ -129,12 +129,14 @@ Available today:
 - [x] Session dates (`LapStartDate`, `Session.start`, `Session.observed_duration`)
 - [x] Interactive charts with stop durations, undercut markers, neutralisation
   and night overlays
-- [x] [Season loading and standings](docs/standings.md) with year-specific points
+- [x] [Season loading and standings](docs/standings.md) with year-specific points,
+  and a chart of the championship round by round
+- [x] [Qualifying orders](docs/qualifying.md), entry metadata (car, tyres, driver
+  categories) and [season trends](docs/usage.md#season-trends)
 - [x] Tests, typing, packaging and PyPI releases
 
 Next:
 
-- [ ] 0.7.0: season trends, qualifying order, driver categories and entry metadata
 - [ ] 0.8.0: race report and CLI, exports, documentation site
 - [ ] 0.9.0: coverage checks and API freeze, then 1.0.0
 - [ ] Live timing, if a public stream can be used

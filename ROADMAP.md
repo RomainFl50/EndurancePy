@@ -20,13 +20,15 @@ Guiding principles:
 
 ## Where we are
 
-**0.6.0 is published.** It loads calendars, sessions and whole seasons for WEC,
+**0.7.0 is published.** It loads calendars, sessions and whole seasons for WEC,
 ELMS, Asian Le Mans Series and Le Mans Cup, and provides dated laps, results,
 weather, track status, strategy and race-craft tables (pit stops and costs,
-stints, on-track intervals, undercuts, day/night driver pace), standings with
-year-specific points, and interactive charts. Samples of its figures were
-checked against official results and pit-stop documents (see the
-[README](README.md#status) and [`docs/test_plan_0.6.0.md`](docs/test_plan_0.6.0.md)).
+stints, on-track intervals, undercuts, day/night driver pace), qualifying orders,
+entry metadata, season trends, standings with year-specific points, and
+interactive charts. Samples of its figures were checked against official results,
+pit-stop documents and the published 2024 WEC standings (see the
+[README](README.md#status), [`docs/test_plan_0.6.0.md`](docs/test_plan_0.6.0.md)
+and [`docs/test_plan_0.7.0.md`](docs/test_plan_0.7.0.md)).
 
 What the source does not give shapes the plan below:
 
@@ -36,11 +38,11 @@ What the source does not give shapes the plan below:
 | Flags in older files (sampled races before 2021 for ELMS and Le Mans Cup, 2022 for WEC) | Neutralised laps and stops cannot be identified there, and the tables must say so |
 | Local slow zones | No separate finish-line flag has been confirmed for these. `SF` identifies a safety car in the WEC and ELMS races checked. |
 | Tyre changes and compounds | No tyre-life model, only the pace trend within a stint |
-| FIA driver categories in the lap files | Present in many practice and qualifying classifications, but not read yet. The caller supplies them until 0.7.0 |
+| FIA driver categories in the lap files | `entry_metadata()` reads them from the practice and qualifying classifications that publish them. The caller supplies the others |
 | A public IMSA manifest | No automatic discovery: IMSA files must be given explicitly |
 
-The order is: finish the race analysis, then seasons, then sharing, freeze the
-API, and 1.0.0. Live timing is a separate track that does not hold up 1.0.0.
+Race analysis and seasons are done. Next come sharing, the API freeze and
+1.0.0. Live timing is a separate track that does not hold up 1.0.0.
 
 ---
 
@@ -101,9 +103,9 @@ Done when: one notebook follows a title fight round by round, compares qualifyin
 and race pace for a class, and ends on the published standings
 (`docs/test_plan_0.7.0.md`).
 
-Status: the five items are on `main`. The [test plan](docs/test_plan_0.7.0.md) and
-its [notebook](examples/test_plan_0_7_0.ipynb) check these conditions on WEC 2024. The
-release is still to be cut.
+Status: shipped in 0.7.0. Verified on WEC 2024 with the
+[test plan](docs/test_plan_0.7.0.md) and its
+[notebook](examples/test_plan_0_7_0.ipynb).
 
 ## 0.8.0 — Sharing
 
