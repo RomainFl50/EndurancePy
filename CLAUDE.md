@@ -41,8 +41,8 @@ src/endurancepy/
   trends.py          season_form, qualifying_vs_race
   plotting/          colors.py (palettes), style.py (matplotlib), and the Plotly
                      charts by family: race.py, pace.py, strategy.py,
-                     standings.py, overlays.py, _common.py; charts.py re-exports
-                     them
+                     standings.py, overlays.py, _common.py; _highlight.py picks
+                     the cars that stand out; charts.py re-exports the charts
   events.py          EventSchedule / Event (get_sessions, get_dates, get_race)
   results.py         SessionResults derivation from the laps
   season.py          get_season / Season: load rounds, combine results
