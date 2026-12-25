@@ -73,6 +73,10 @@ finish-line intervals match `GAP_PREVIOUS` for cars on the same lap. Lapped cars
 missing sectors and staggered stops are covered by synthetic tests
 (`docs/test_plan_0.6.0.md`).
 
+Status: the six items are on `main`. The [test plan](docs/test_plan_0.6.0.md) and
+its [notebook](examples/test_plan_0_6_0.ipynb) check these conditions. The release
+is still to be cut.
+
 ## 0.7.0 — Season stories
 
 Finish what 0.5.0 left open on seasons.
