@@ -179,6 +179,20 @@ def test_strategy_without_pit_data(column: str, missing: str) -> None:
     assert bool(stints["7", 1][1]) == (column == "PitTime")
 
 
+@pytest.mark.parametrize("blank", ["", "NaT", None])
+def test_blank_pit_in_times_are_not_stops(blank: str | None) -> None:
+    laps = _race()
+    text = laps["PitInTime"].astype(str).astype("object")
+    laps["PitInTime"] = text.where(laps["PitInTime"].notna(), blank)
+    stints = _stints(plotting.plot_strategy(laps, show_stop_durations=True))
+    drawn = {key for key, (_, hover) in stints.items() if hover}
+    assert drawn == {("7", 1), ("8", 1), ("9", 1)}
+    assert all(hover.count("Pit stop") <= 1 for _, hover in stints.values())
+    if blank != "":  # pit_stops() may refuse an empty string
+        table = ep.strategy.pit_stops(laps)
+        assert drawn == set(zip(table["CarNumber"], table["Stint"], strict=True))
+
+
 # ---------------------------------------------------------------------------
 # plot_race_trace: undercuts
 # ---------------------------------------------------------------------------
@@ -252,6 +266,24 @@ def test_exchanges_ending_at_one_point_share_a_mark() -> None:
     assert "vs #8" in mark.customdata[0] and "vs #9" in mark.customdata[0]
 
 
+def test_gain_and_unchanged_gap_at_one_point_share_a_mark() -> None:
+    laps = _race()
+    row = ep.undercuts(laps).query("FirstCar == '7' and SecondCar == '8'")
+    level = row.assign(
+        SecondCar="9",
+        GapAfter=row["GapBefore"],
+        TimeGained=pd.Timedelta(0),
+        GainedBy=pd.NA,
+        OrderChanged=False,
+    )
+    for table in (pd.concat([row, level]), pd.concat([level, row])):
+        (mark,) = _marks(plotting.plot_race_trace(laps, undercuts=table))
+        assert mark.name == "First stopper gained"  # the gain decides the symbol
+        assert list(mark.x) == [6]
+        assert "#7 gained 6.000s" in mark.customdata[0]
+        assert "No time gained" in mark.customdata[0]
+
+
 def test_unchanged_gap_and_unknown_flags() -> None:
     laps = _race()
     table = ep.undercuts(laps).query("FirstCar == '7' and SecondCar == '8'")
@@ -282,13 +314,17 @@ def test_marks_follow_the_plotted_line_through_a_clock_reset() -> None:
     assert mark.y[0] == _lines(fig)["7"][6]
 
 
-def test_exchanges_of_cars_or_laps_not_drawn_are_skipped() -> None:
+def test_only_the_car_that_gained_must_be_drawn() -> None:
     laps = _race()
-    table = ep.undercuts(laps)
-    only_nine = laps[laps["CarNumber"] == "9"]
-    fig = plotting.plot_race_trace(only_nine, undercuts=table)
-    assert set(_lines(fig)) == {"9"}
-    assert all("#9 gained" in t for m in _marks(fig) for t in m.customdata)
+    table = ep.undercuts(laps).query("FirstCar == '7' and SecondCar == '8'")
+    assert table["GainedBy"].tolist() == ["7"]
+    # The hover tells the whole exchange, so the rival may be absent.
+    winner = plotting.plot_race_trace(laps[laps["CarNumber"] == "7"], undercuts=table)
+    (mark,) = _marks(winner)
+    assert mark.y[0] == _lines(winner)["7"][6]
+    assert "vs #8" in mark.customdata[0]
+    loser = plotting.plot_race_trace(laps[laps["CarNumber"] == "8"], undercuts=table)
+    assert not _marks(loser)
     early = laps[laps["LapNumber"] <= 3]
     assert not _marks(plotting.plot_race_trace(early, undercuts=table))
 
@@ -332,6 +368,55 @@ def test_undercut_table_must_have_its_columns() -> None:
     table = ep.undercuts(_race()).drop(columns=["GapAfter", "GainedBy"])
     with pytest.raises(ValueError, match=re.escape("GapAfter, GainedBy")):
         plotting.plot_race_trace(_race(), undercuts=table)
+
+
+@pytest.mark.parametrize("laps", [_race(), pd.DataFrame()], ids=["race", "empty"])
+@pytest.mark.parametrize(
+    "column,value,message",
+    [
+        ("SecondLap", pd.NA, "SecondLap"),
+        ("SecondLap", 5.5, "SecondLap"),
+        ("SecondLap", "soon", "SecondLap"),
+        ("FirstCar", None, "FirstCar"),
+        ("GapBefore", pd.NaT, "GapBefore"),
+        ("GapAfter", "far", "GapAfter"),
+        ("TimeGained", 6.0, "TimeGained"),  # seconds would be read as nanoseconds
+        ("OrderChanged", pd.NA, "OrderChanged"),
+        ("Neutralised", "maybe", "Neutralised"),
+    ],
+)
+def test_undercut_table_with_bad_values(
+    column: str, value: Any, message: str, laps: pd.DataFrame
+) -> None:
+    table = ep.undercuts(_race())
+    # One bad row among good ones is enough.
+    values = [value, *table[column].tolist()[1:]]
+    table[column] = pd.Series(values, index=table.index, dtype="object")
+    with pytest.raises(ValueError, match=message):
+        plotting.plot_race_trace(laps, undercuts=table)
+
+
+def test_only_one_of_the_two_cars_can_gain() -> None:
+    laps = _race()  # car 9 is plotted, so its mark would look right
+    table = ep.undercuts(laps).query("FirstCar == '7' and SecondCar == '8'")
+    with pytest.raises(ValueError, match="GainedBy that is not one of its two cars"):
+        plotting.plot_race_trace(laps, undercuts=table.assign(GainedBy="9"))
+
+
+def test_undercut_table_may_come_from_text() -> None:
+    laps = _race()
+    table = ep.undercuts(laps)
+    text = table.astype("object").where(table.notna(), None)
+    for column in ("GapBefore", "GapAfter", "TimeGained"):
+        text[column] = table[column].astype(str).astype("object")
+    marks, expected = (
+        [(m.name, list(m.x), list(m.y), list(m.customdata)) for m in _marks(fig)]
+        for fig in (
+            plotting.plot_race_trace(laps, undercuts=text),
+            plotting.plot_race_trace(laps, undercuts=table),
+        )
+    )
+    assert marks == expected
 
 
 def test_options_accept_numpy_booleans_and_do_not_mutate() -> None:

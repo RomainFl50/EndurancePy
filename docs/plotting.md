@@ -85,8 +85,9 @@ is measured again. The hover gives both in-laps, the gaps before and after, the
 gain and whether a neutralisation was recorded.
 
 Build the table from the full session, as above, before you plot one class: rivals
-and flags come from every car. Exchanges of cars or laps that are not plotted are
-skipped. The marks follow the plotted line, which uses the raw session clock. The
+and flags come from every car. An exchange is skipped when the car that gained is
+not plotted on that lap; its rival may be absent. A table with missing or invalid
+values raises `ValueError`. The marks follow the plotted line, which uses the raw session clock. The
 gaps in the hover also correct for time that this clock omits during a stoppage.
 
 ## Colours & styles

@@ -38,7 +38,9 @@ def _stint_stops(frame: pd.DataFrame) -> dict[tuple[str, int], tuple[str, str]]:
     """``(car, stint)`` -> label and hover line of the stop that ended it."""
     if "PitInTime" not in frame.columns:
         return {}
-    stops = frame[frame["PitInTime"].notna()].sort_values("_lap", kind="stable")
+    # A blank text is not a time in the pits, so it is not a stop either.
+    in_lap = _to_timedelta_series(frame["PitInTime"]).notna()
+    stops = frame[in_lap].sort_values("_lap", kind="stable")
     if "PitTime" in stops.columns:
         durations = _to_timedelta_series(stops["PitTime"])
         seconds = durations.dt.total_seconds().to_numpy(dtype="float64")
