@@ -274,6 +274,10 @@ It is false when only green or chequered flags were observed. Without flags
 in the window, or with unknown codes and no confirmed neutralisation, it is
 missing. Use the full session to include all observations and rivals.
 
+`plotting.plot_race_trace(session, undercuts=True)` marks the adjacent swaps on
+the [race trace](plotting.md#undercuts-on-the-race-trace). Pass it `exchanges`, or
+any selection of its rows, to mark others.
+
 ### Driver day/night pace and stint extremes
 
 For long races, two driver-level tables build on the same clean/green lap
