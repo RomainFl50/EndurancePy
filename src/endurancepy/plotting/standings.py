@@ -129,10 +129,11 @@ def _entrant_style(by: str, name: str, klass: str, per_class: bool) -> dict[str,
 
 
 def _hover(by: str, per_class: bool, dropped: bool) -> str:
+    round_label = "gross in this round" if dropped else "in this round"
     lines = [
         ("Car " if by == "CarNumber" else "") + "%{fullData.name}",
         "%{customdata[0]}",
-        "%{customdata[1]:.3~f} points (%{customdata[2]:+.3~f} in this round)",
+        f"%{{customdata[1]:.3~f}} points (%{{customdata[2]:+.3~f}} {round_label})",
         "P%{customdata[3]} · wins: %{customdata[4]}",
     ]
     if per_class:
@@ -240,7 +241,7 @@ def plot_standings_evolution(
     ``source`` of another type, or ``round_names`` that do not match it.
     """
     go = _import_go()
-    if metric not in _METRICS:
+    if not isinstance(metric, str) or metric not in _METRICS:
         raise ValueError(f"Unknown metric {metric!r}; expected 'points' or 'position'.")
     limit = _validate_top(top)
     # A PointsScheme also gives the score of each round, whatever the input was.

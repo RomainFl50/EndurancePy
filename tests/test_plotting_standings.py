@@ -322,6 +322,7 @@ def test_accepts_a_generator_and_an_empty_round_and_keeps_inputs() -> None:
     [
         ({"metric": "wins"}, "metric"),
         ({"metric": None}, "metric"),
+        ({"metric": []}, "metric"),
         ({"top": 0}, "top"),
         ({"top": -1}, "top"),
         ({"top": 2.5}, "top"),
