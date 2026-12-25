@@ -149,6 +149,22 @@ Pace figures use laps that started and ended under green, without the opening la
 Pass `green_only=False` to `stint_summary` or `driver_summary` to include laps under
 safety car or full-course yellow, which can dominate the figures.
 
+### On-track intervals
+
+```python
+traffic = ep.track_intervals(session, cars="7")  # keep all traffic ahead of #7
+same_class = ep.track_intervals(session, in_class=True)
+pair = ep.track_intervals(session, pair=("7", "8"))  # ignore intervening cars
+pair[pair["Line"] == "Finish"]
+```
+
+At S1, S2 and Finish, `CarAhead` is the previous car recorded at that line.
+`Interval` measures the time between crossings. `LapDifference` is the lap
+of `CarAhead` minus the following car's lap. If a car on lap 98 crosses just
+before one on lap 100, the difference is −2. Missing crossings are skipped.
+`PitCrossing` and `AheadPitCrossing` flag finish-line crossings in the pits.
+Use `pair` to compare same-lap finishers when lapped traffic came between them.
+
 ## Seasons, charts and data limits
 
 - [Season loading and championship standings](standings.md)
