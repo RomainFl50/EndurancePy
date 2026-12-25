@@ -14,9 +14,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   local file, give the day: `load(source=..., date="2024-06-15")` or
   `read_analysis(..., date=...)`. `Session.start` and `Session.observed_duration`
   give the real start and length of a loaded session, as opposed to the scheduled
-  ones of `Event.get_sessions()`. `Hour` is now right in files up to 2015, which
-  give the time of day to the minute: `15:01` was read as 15 minutes. Parsed
-  sessions in the cache are rebuilt once.
+  ones of `Event.get_sessions()`. Parsed sessions in the cache are rebuilt once.
+
+### Fixed
+
+- **`Hour` in files up to 2015**, which give the time of day to the minute: `15:01`
+  was read as 15 minutes past midnight, so `add_day_night` shaded those races
+  as night from start to finish. An impossible time of day (`25:05:00`) is now
+  missing instead of wrapped.
 
 ## [0.5.0] - 2026-12-25
 

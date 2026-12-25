@@ -76,7 +76,6 @@ def _cache(tmp_path: Path) -> None:
         "2024-06-15",
         "2024-06-15 16:00",
         dt.date(2024, 6, 15),
-        dt.datetime(2024, 6, 15),
         dt.datetime(2024, 6, 15, 17, 30),  # a start announced later than the real one
         pd.Timestamp("2024-06-15 16:00"),
     ],
@@ -179,11 +178,6 @@ def test_minute_clock_of_the_files_up_to_2015() -> None:
     assert session.observed_duration == laps["Time"].max()
 
 
-def test_time_of_day_with_seconds_only_is_not_read_as_hours() -> None:
-    laps = ep.read_analysis(_csv("7;1;1:30.000;1:30.000;1:30.000"))
-    assert laps["Hour"].iloc[0] == pytest.approx(90 / 3600)
-
-
 def test_missing_values_give_missing_dates_only_where_needed() -> None:
     laps = ep.read_analysis(
         _csv(
@@ -199,11 +193,24 @@ def test_missing_values_give_missing_dates_only_where_needed() -> None:
     assert laps["LapStartDate"].iloc[4] == pd.Timestamp("2024-06-15 16:06:40")
 
 
-def test_one_wrong_clock_value_only_affects_its_lap() -> None:
-    data, truth = _race("2024-06-15 16:00", {"7": [100.0] * 20})
-    broken = data.replace(b"16:01:40.000", b"03:33:33.000")
-    dates = _dates(ep.read_analysis(broken, date="2024-06-15"))
-    assert [k for k in truth if dates[k] != truth[k]] == [("7", 1)]
+@pytest.mark.parametrize(
+    ("column", "lap"),
+    # A wrong session time on lap 1 looks like a red flag just after it.
+    [(2, 1), (2, 7), (2, 20), (3, 7), (3, 20), (4, 1), (4, 7), (4, 20)],
+)
+def test_one_wrong_value_does_not_shift_the_other_laps(lap: int, column: int) -> None:
+    data, truth = _race("2024-06-15 16:00", {"7": [100.0] * 20, "8": [101.0] * 3})
+    lines = data.decode().splitlines()
+    row = lines[lap].split(";")
+    row[column] = "03:33:33.000"  # lap time, session time, then time of day
+    lines[lap] = ";".join(row)
+    session = _session()
+    session.load(source="\n".join(lines).encode(), date="2024-06-15")
+    dates = _dates(session.laps)
+    wrong = {("7", lap)} if column == 2 else set()
+    assert {key for key in truth if dates[key] != truth[key]} == wrong
+    assert session.start == pd.Timestamp("2024-06-15 16:00")
+    assert session.observed_duration == pd.Timedelta(seconds=2000)
 
 
 @pytest.mark.parametrize(
@@ -252,9 +259,13 @@ def test_unusable_dates_are_refused(date: Any, error: type[Exception]) -> None:
 
 
 # -- Session ----------------------------------------------------------------
-def test_date_needs_a_source() -> None:
+@pytest.mark.parametrize(
+    "arguments",
+    [{}, {"source": FIXTURE, "laps": False}, {"source": FIXTURE, "season": "13_2024"}],
+)
+def test_date_only_applies_to_the_laps_of_a_source(arguments: dict[str, Any]) -> None:
     with pytest.raises(ValueError, match="source"):
-        _session().load(date="2024-06-15")
+        _session().load(date="2024-06-15", **arguments)
 
 
 def test_start_and_duration_need_laps() -> None:
@@ -335,5 +346,227 @@ def test_dates_survive_the_parsed_cache(
     assert again.observed_duration == first.observed_duration
 
 
-def test_laps_parsed_before_dates_existed_are_not_reused() -> None:
-    assert ep.cache.PARSER_VERSION >= 3
+def test_laps_parsed_before_dates_existed_are_not_reused(
+    archive: dict[Any, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with monkeypatch.context() as older:
+        older.setattr("endurancepy.cache.PARSER_VERSION", 2)
+        _session().load(source=FIXTURE)
+        reused = _session()
+        reused.load()
+        assert reused.laps["LapStartDate"].isna().all()
+    session = _session()
+    session.load()
+    assert _dates(session.laps) == archive
+
+
+def test_undated_snapshot_is_reloaded_as_it_was() -> None:
+    first = _session()
+    first.load(source=FIXTURE)
+    again = _session()
+    again.load()
+    assert again.laps["LapStartDate"].dtype == "datetime64[ns]"
+    assert again.laps["LapStartDate"].isna().all()
+    assert again.start is pd.NaT
+    assert again.observed_duration == first.observed_duration
+
+
+@pytest.mark.parametrize(("days", "stored"), [(1, False), (5, True)])
+def test_recent_local_file_is_dated_but_not_stored(
+    monkeypatch: pytest.MonkeyPatch, days: int, stored: bool
+) -> None:
+    day = dt.date.today() - dt.timedelta(days=days)
+    session = _session()
+    session.load(source=FIXTURE, date=day)
+    assert session.start.date() == day
+    monkeypatch.setattr("endurancepy.events._resolve_season", lambda *args: "13_2024")
+    searched: list[Any] = []
+    monkeypatch.setattr(
+        "endurancepy.core.Session._load_via_discovery",
+        lambda *args, **kwargs: searched.append(args),
+    )
+    _session().load(weather=False)
+    assert bool(searched) is not stored
+
+
+# -- stoppages of the session clock -----------------------------------------
+#: A two-hour red flag on lap 3.
+EARLY_FLAG = (
+    "7;1;1:40.000;1:40.000;16:01:40.000",
+    "7;2;1:40.000;3:20.000;16:03:20.000",
+    "7;3;2:01:40.000;5:00.000;18:05:00.000",
+    "7;4;1:40.000;6:40.000;18:06:40.000",
+    "7;5;1:40.000;8:20.000;18:08:20.000",
+)
+
+
+def _load(*rows: str, date: str | None = "2024-06-15") -> Session:
+    session = _session()
+    session.load(source=_csv(*rows), date=date)
+    return session
+
+
+@pytest.mark.parametrize("count", [3, 4, 5])
+def test_early_red_flag_does_not_move_the_start(count: int) -> None:
+    session = _load(*EARLY_FLAG[:count])
+    assert session.start == pd.Timestamp("2024-06-15 16:00")
+    starts = ["16:00", "16:01:40", "16:03:20", "18:05", "18:06:40"][:count]
+    assert session.laps["LapStartDate"].tolist() == [
+        pd.Timestamp(f"2024-06-15 {time}") for time in starts
+    ]
+    real = pd.Timedelta("2:05:00") + (count - 3) * pd.Timedelta("1min40s")
+    assert session.observed_duration == real
+
+
+@pytest.mark.parametrize("real_first_lap", [True, False])
+def test_red_flag_after_four_crossings(real_first_lap: bool) -> None:
+    """Six cars end lap 1 after the restart, timed on either clock."""
+    rows = []
+    for car in range(1, 11):
+        for lap in range(1, 6):
+            elapsed = 100 * lap + car
+            late = 7200 if lap > 1 or car > 4 else 0
+            lap_time = 100 + (car if lap == 1 else 0)
+            if late and (lap == 1 and real_first_lap or lap == 2 and car <= 4):
+                lap_time += 7200
+            clock = _clock(16 * 3600 + elapsed + late)
+            rows.append(f"{car};{lap};{_clock(lap_time)};{_clock(elapsed)};{clock}")
+    session = _load(*rows)
+    assert session.start == pd.Timestamp("2024-06-15 16:00")
+    assert session.observed_duration == pd.Timedelta(seconds=7200 + 510)
+    crossings = session.laps["LapStartDate"] + session.laps["LapTime"]
+    hours = (crossings - pd.Timestamp("2024-06-15")).dt.total_seconds() / 3600
+    assert hours.to_numpy() == pytest.approx(session.laps["Hour"].to_numpy())
+
+
+def test_stoppage_hidden_by_missing_laps() -> None:
+    rows = [*EARLY_FLAG[:2], *EARLY_FLAG[3:]]
+    rows += [row.replace("7;", "8;", 1) for row in EARLY_FLAG]
+    dates = _dates(_load(*rows).laps)
+    assert dates["7", 4] == dates["8", 4] == pd.Timestamp("2024-06-15 18:05")
+
+
+def test_missing_clock_before_a_set_back() -> None:
+    # Car 8 has no time of day on its last crossing before the flag. In session
+    # time it comes after the first crossing of the restart.
+    session = _load(
+        "7;1;5:00.000;5:00.000;16:05:00.000",
+        "7;2;2:00:10.000;4:20.000;18:05:10.000",
+        "7;3;1:27.000;5:47.000;18:06:37.000",
+        "8;1;3:00.000;3:00.000;16:03:00.000",
+        "8;2;3:27.000;6:27.000;",
+    )
+    assert session.observed_duration == pd.Timedelta("2:06:37")
+
+
+def test_absurd_elapsed_time_after_a_stoppage() -> None:
+    session = _load(*EARLY_FLAG[:4], "7;5;1:40.000;2562047:00:00;18:08:20.000")
+    assert session.start == pd.Timestamp("2024-06-15 16:00")
+    assert session.observed_duration == pd.Timedelta("2:06:40")
+    assert session.laps["LapStartDate"].isna().tolist() == [False] * 4 + [True]
+
+
+def test_start_does_not_need_lap_times() -> None:
+    session = _load("7;1;;1:40.000;16:01:40.000", "7;2;;3:20.000;16:03:20.000")
+    assert session.start == pd.Timestamp("2024-06-15 16:00")
+    assert session.laps["LapStartDate"].isna().all()
+    again = _session()
+    again.load()
+    assert again.start == session.start
+
+
+# -- resolution of the time of day ------------------------------------------
+def test_minute_clock_through_a_red_flag() -> None:
+    cars = {"7": [97.313] * 9 + [7300.4] + [97.313] * 30, "8": [101.77] * 8}
+    data, truth = _race("2013-04-13 14:59:17", cars, stop=(880, 7212.9), clock="%H:%M")
+    session = _session()
+    session.load(source=data, date="2013-04-13")
+    dates = _dates(session.laps)
+    late = pd.Series([dates[key] - truth[key] for key in truth])
+    assert late.nunique() == 1 and abs(late[0]) < pd.Timedelta("1min")
+    assert session.observed_duration == pd.Timedelta(seconds=97.313 * 39 + 7300.4)
+
+
+@pytest.mark.parametrize("lap", [1, 2, 9])
+def test_wrong_value_in_a_minute_clock(lap: int) -> None:
+    data, truth = _race("2013-04-13 14:59:17", {"7": [97.313] * 30}, clock="%H:%M")
+    right = ep.read_analysis(data, date="2013-04-13")
+    lines = data.decode().splitlines()
+    lines[lap] = lines[lap].rsplit(";", 1)[0] + ";15:59"
+    wrong = ep.read_analysis("\n".join(lines).encode(), date="2013-04-13")
+    assert _dates(wrong) == _dates(right)
+
+
+def test_wrong_values_that_agree_by_chance() -> None:
+    data, truth = _race("2013-04-13 14:59:17", {"7": [97.313] * 30}, clock="%H:%M")
+    lines = data.decode().splitlines()
+    for lap, hour in ((5, "09:30"), (12, "09:42")):
+        lines[lap] = lines[lap].rsplit(";", 1)[0] + f";{hour}"
+    session = _session()
+    session.load(source="\n".join(lines).encode(), date="2013-04-13")
+    assert abs(session.start - truth["7", 1]) < pd.Timedelta("1min")
+    assert session.observed_duration == pd.Timedelta(seconds=97.313 * 30)
+
+
+def test_clock_jitter_with_an_early_wrong_value() -> None:
+    rows = [
+        f"7;{n};1:40.000;{_clock(100 * n)};{_clock(57600 + 100 * n + n % 3 / 10)}"
+        for n in range(1, 21)
+    ]
+    rows[1] = "7;2;1:40.000;3:20.000;17:44:44.000"
+    session = _load(*rows)
+    late = session.start - pd.Timestamp("2024-06-15 16:00")
+    assert pd.Timedelta(0) <= late < pd.Timedelta("1s")
+    assert session.observed_duration == pd.Timedelta(seconds=2000)
+
+
+def test_precise_clock_on_whole_minutes_is_not_a_minute_clock() -> None:
+    # The session clock lost 30 s: a minute clock would hide it.
+    session = _load(
+        "7;1;1:00.000;1:00.000;16:01:00.000",
+        "7;2;1:00.000;2:00.000;16:02:00.000",
+        "7;3;2:00.000;3:30.000;16:04:00.000",
+        "7;4;1:00.000;4:30.000;16:05:00.000",
+        "8;4;;4:30.000;16:05:00.000",
+    )
+    assert session.observed_duration == pd.Timedelta("5min")
+
+
+def test_hour_of_the_files_up_to_2015() -> None:
+    laps = ep.read_analysis(
+        _csv("7;1;1:40.000;1:40.000;12:01", "7;2;1:40.000;3:20.000;0:03")
+    )
+    assert laps["Hour"].tolist() == pytest.approx([12 + 1 / 60, 3 / 60])
+
+
+@pytest.mark.parametrize(
+    "hour",
+    ["99:01:40", "25:05:00", "12:60", "12:05:61", "43200", "1:30.5", "-1:00"],
+)
+def test_impossible_time_of_day_is_missing(hour: str) -> None:
+    laps = _load(*EARLY_FLAG[:1], f"7;2;1:40.000;3:20.000;{hour}").laps
+    assert laps["Hour"].isna().tolist() == [False, True]
+    assert laps["LapStartDate"].isna().tolist() == [False, True]
+
+
+# -- midnight ---------------------------------------------------------------
+@pytest.mark.parametrize(
+    "date",
+    ["2024-06-15 00:00", dt.datetime(2024, 6, 15), pd.Timestamp("2024-06-15")],
+)
+@pytest.mark.parametrize("start", ["2024-06-15 00:00:26.602", "2024-06-14 23:59:58"])
+def test_explicit_midnight_is_a_time(date: Any, start: str) -> None:
+    data, truth = _race(start, {"7": [100.0] * 3})
+    assert _dates(ep.read_analysis(data, date=date)) == truth
+
+
+def test_archive_session_scheduled_at_midnight(
+    mock_manifests: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    data, truth = _race("2018-06-16 00:00:26.602", {"7": [100.0] * 3})
+    folder = "Results/13_2024/04_LE MANS/267_FIA WEC/201806160000_Race"
+    mock_manifests([f"{folder}/23_Analysis_Race.CSV"], seasons=("13_2024",))
+    monkeypatch.setattr("endurancepy.alkamel.client.download", lambda url: data)
+    session = _session()
+    session.load()
+    assert _dates(session.laps) == truth

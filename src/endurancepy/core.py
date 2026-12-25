@@ -19,6 +19,7 @@ from urllib.parse import quote
 
 import pandas as pd
 
+from endurancepy.alkamel.clock import SessionClock, approximate_start
 from endurancepy.cache import Cache
 from endurancepy.exceptions import DataNotLoadedError, SessionNotAvailableError
 from endurancepy.logger import LOGGER
@@ -294,11 +295,8 @@ class CarResult(_Metadata, pd.Series):
         return SessionResults
 
 
-def _is_settled(file: ResultFile) -> bool:
-    """Whether the session of a file is old enough for the file to be final."""
-    from endurancepy.alkamel.discovery import session_datetime
-
-    start = session_datetime(file.session)
+def _is_settled(start: dt.datetime | None) -> bool:
+    """Whether a session is old enough for its files to be final."""
     return start is None or dt.datetime.now() - start > _SETTLED_AFTER
 
 
@@ -328,6 +326,7 @@ class Session:
         self._results: SessionResults | None = None
         self._weather_data: pd.DataFrame | None = None
         self._track_status: pd.DataFrame | None = None
+        self._clock = SessionClock()
         # Whether weather was looked for, as opposed to left out by weather=False.
         self._weather_checked = False
 
@@ -384,20 +383,22 @@ class Session:
             files are discovered from the portal and downloaded automatically
             (the event/session are matched against this session's names).
         date:
-            Only with ``source``: the day the session started (``"2024-06-15"``),
-            or its local start time to within 12 hours. A file does not contain
-            it, and ``LapStartDate`` and ``start`` are ``NaT`` without it.
-            Sessions found in the archive are dated automatically.
+            Only for the laps of ``source``: the day the session started
+            (``"2024-06-15"``), or its local start time to within 12 hours. A
+            ``datetime`` at 00:00 means midnight, not the whole day. A file does not
+            contain its date, and ``LapStartDate`` and ``start`` are ``NaT`` without
+            it. Sessions found in the archive are dated automatically.
 
         Raises
         ------
         ValueError
-            If ``date`` is invalid, has a time zone, or comes without ``source``.
+            If ``date`` is invalid, has a time zone, or comes without the laps of
+            a ``source``.
         SessionNotAvailableError
             If no public archive is available, access is restricted, or the
             upstream request/manifest is invalid.
         """
-        if date is not None and source is None:
+        if date is not None and (source is None or season is not None or not laps):
             raise ValueError("date only applies to the laps of a given source.")
         explicit = any(x is not None for x in (source, weather_source, results_source))
         if season is not None:
@@ -422,6 +423,7 @@ class Session:
             replace_weather=weather and laps and source is not None,
             # Given files stand for the whole session: there is nothing to search.
             weather_checked=self._weather_checked or source is not None,
+            keep=_is_settled(approximate_start(date)),
             date=date,
         )
 
@@ -493,6 +495,8 @@ class Session:
             ", ".join(f"{kind}={rf.filename}" for kind, rf in files.items()) or "none",
         )
 
+        starts = {kind: session_datetime(rf.session) for kind, rf in files.items()}
+
         def url(kind: str) -> str | None:
             return files[kind].url(self.series.host) if kind in files else None
 
@@ -505,12 +509,8 @@ class Session:
             replace_weather=weather,
             weather_checked=weather,
             season=next((file.season for file in files.values()), None),
-            keep=all(_is_settled(file) for file in files.values()),
-            date=(
-                session_datetime(files["analysis"].session)
-                if "analysis" in files
-                else None
-            ),
+            keep=all(_is_settled(start) for start in starts.values()),
+            date=starts.get("analysis"),
         )
 
     def _load_sources(
@@ -528,14 +528,17 @@ class Session:
         date: str | dt.date | None = None,
     ) -> None:
         """Parse all requested files before publishing or caching a new snapshot."""
-        from endurancepy.alkamel.analysis import read_analysis
+        from endurancepy.alkamel.analysis import parse_laps
         from endurancepy.alkamel.classification import read_classification
+        from endurancepy.alkamel.headers import read_alkamel_csv
         from endurancepy.alkamel.weather import read_weather
 
         results = None if replace_laps else self._results
         weather = None if replace_weather else self._weather_data
+        clock = SessionClock() if loaded is None else self._clock
         if source is not None:
-            loaded = read_analysis(self._read_source(source), session=self, date=date)
+            raw = read_alkamel_csv(self._read_source(source))
+            loaded, clock = parse_laps(raw, session=self, date=date)
             LOGGER.info("Parsed %d laps", len(loaded))
         if results_source is not None:
             results = read_classification(
@@ -547,6 +550,7 @@ class Session:
         if loaded is not self._laps:
             self._track_status = None
         self._laps = loaded
+        self._clock = clock
         self._results = results
         self._weather_data = weather
         self._weather_checked = weather is not None or weather_checked
@@ -577,6 +581,7 @@ class Session:
                 "tables": present,
                 "weather_checked": self._weather_checked,
                 "season": season,
+                "clock": [value.value for value in self._clock],  # nanoseconds
             },
         )
 
@@ -599,9 +604,11 @@ class Session:
             if table is None:
                 return False
             tables[name] = table.copy()
-        if "laps" not in tables:
+        if "laps" not in tables or "clock" not in info:
             return False
         self._laps = Laps(tables["laps"], session=self)
+        start, duration = info["clock"]
+        self._clock = SessionClock(pd.Timestamp(start), pd.Timedelta(duration))
         if "results" in tables:
             self._results = SessionResults(tables["results"], session=self)
         if "weather" in tables:
@@ -643,9 +650,8 @@ class Session:
         the scheduled ``StartTime`` of :meth:`Event.get_sessions`. ``NaT`` for a
         local file loaded without a ``date``, or without the time of day.
         """
-        from endurancepy.alkamel.clock import session_start
-
-        return session_start(self.laps)
+        _ = self.laps  # must be loaded
+        return self._clock.start
 
     @property
     def observed_duration(self) -> pd.Timedelta:
@@ -653,13 +659,10 @@ class Session:
 
         It is measured by the clock on the wall, not by the session clock
         (``laps["Time"]``), which can stop during a red flag. Nor is it the
-        scheduled ``Duration`` of :meth:`Event.get_sessions`. Without the time of
-        day in the file, such stoppages are unknown and left out. ``NaT`` without
-        laps.
+        scheduled ``Duration`` of :meth:`Event.get_sessions`. ``NaT`` without laps.
         """
-        from endurancepy.alkamel.clock import observed_duration
-
-        return observed_duration(self.laps)
+        _ = self.laps  # must be loaded
+        return self._clock.observed_duration
 
     @property
     def results(self) -> SessionResults:

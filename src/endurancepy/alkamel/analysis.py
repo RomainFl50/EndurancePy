@@ -28,8 +28,9 @@ import pandas as pd
 
 from endurancepy._types import LAPS_COLUMNS, LAPS_COMPAT_COLUMNS, empty_column
 from endurancepy.alkamel.clock import (
+    SessionClock,
     approximate_start,
-    lap_start_dates,
+    date_laps,
     parse_clock,
 )
 from endurancepy.alkamel.headers import _numeric, read_alkamel_csv
@@ -54,7 +55,8 @@ def read_analysis(
     The file does not say on which day the session took place. Give ``date`` to
     fill ``LapStartDate``, which is otherwise ``NaT``: the day the session started
     (``"2024-06-15"``), or its start time to within 12 hours. Strings are in ISO
-    format, and times are local to the circuit, without a time zone.
+    format, and times are local to the circuit, without a time zone. A ``datetime``
+    or ``Timestamp`` at 00:00 means midnight; pass a ``date`` for the whole day.
     """
     return to_laps(read_alkamel_csv(source), session=session, date=date)
 
@@ -77,6 +79,16 @@ def to_laps(
 
     ``date`` fills LapStartDate, as in :func:`read_analysis`.
     """
+    return parse_laps(raw, session=session, date=date)[0]
+
+
+def parse_laps(
+    raw: pd.DataFrame,
+    *,
+    session: Session | None = None,
+    date: str | dt.date | None = None,
+) -> tuple[Laps, SessionClock]:
+    """:func:`to_laps`, with the start and the real duration of the session."""
     near = approximate_start(date)
     n = len(raw)
     index = pd.RangeIndex(n)
@@ -123,9 +135,8 @@ def to_laps(
     df["Sector3Time"] = sector(3)
     df["Time"] = duration("ELAPSED")
     # Time of day (the CSV HOUR column) as decimal hours -> enables day/night.
-    clock = parse_clock(text("HOUR"))
-    df["_Clock"] = clock.where(clock >= pd.Timedelta(0))
-    df["Hour"] = (df["_Clock"].dt.total_seconds() / 3600.0) % 24
+    df["_Clock"], precision = parse_clock(text("HOUR"))
+    df["Hour"] = df["_Clock"].dt.total_seconds() / 3600.0
     df["SpeedST"] = number("TOP_SPEED").astype("float64")
     df["LapAvgSpeed"] = number("KPH").astype("float64")
     df["TrackStatus"] = text("FLAG_AT_FL")
@@ -160,13 +171,10 @@ def to_laps(
     _derive_positions(df)
     _derive_gaps(df)
     _derive_accuracy(df, out_lap)
-    if near is not None:
-        df["LapStartDate"] = lap_start_dates(
-            df["_Clock"], df["Time"], df["LapTime"], near
-        )
+    df["LapStartDate"], clock = date_laps(df, df["_Clock"], precision, near)
 
     df = df.drop(columns=["_Pitted", "_Clock"])
-    return _finalize(df, session=session)
+    return _finalize(df, session=session), clock
 
 
 def _derive_stints_and_pits(df: pd.DataFrame, *, has_crossings: bool) -> pd.Series:
