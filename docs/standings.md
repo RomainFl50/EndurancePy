@@ -93,6 +93,13 @@ use the base table.
   keep their existing output columns unless round names or source mode
   are requested.
 
+## Round by round
+
+`plotting.plot_standings_evolution(season, points="wec_2024", per_class=True)`
+draws the points, or the position with `metric="position"`, after each round. It
+takes the options above and computes the standings again for every round, so its
+last point equals the table. See [Plotting](plotting.md#championship-round-by-round).
+
 ## Check against the 2024 FIA Endurance Trophy for LMGT3 Teams
 
 Run `python examples/season_example.py` and compare against the
