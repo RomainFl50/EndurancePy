@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `undercuts()` compares same-class rivals across staggered pit stops, showing
+  the gaps, who gained time, order changes and recorded neutralisations.
+
 ## [0.5.0] - 2026-12-25
 
 0.4.0 was tagged but never reached PyPI, because its deployment was not approved in

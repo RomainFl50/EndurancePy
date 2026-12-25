@@ -149,6 +149,27 @@ Pace figures use laps that started and ended under green, without the opening la
 Pass `green_only=False` to `stint_summary` or `driver_summary` to include laps under
 safety car or full-course yellow, which can dominate the figures.
 
+### Undercuts and overcuts
+
+```python
+exchanges = ep.undercuts(session, max_laps=3, max_gap="30s")
+swaps = exchanges[exchanges["OrderChanged"]]
+```
+
+By default, same-class rivals must be on the same lap, less than 30 seconds
+apart before the first stop, and pit one to three laps apart. Same-lap stops,
+incomplete windows and windows with another stop by either car are excluded.
+Each visit counts once per rival.
+
+`GapBefore` and `GapAfter` subtract `SecondCar`'s elapsed time from `FirstCar`'s
+on laps `FirstLap - 1` and `SecondLap + 1`. A positive gap means the first
+stopper trails. A change from +4 s to −2 s gives that car 6 s in `TimeGained`
+and reverses the order. `GainedBy` is missing for an unchanged gap.
+
+Traffic, stop length and neutralisations also affect the gap. `Neutralised`
+marks a neutralisation recorded at the line by any car during the exchange.
+It is missing without flags. Use the full session to include all observations.
+
 ## Seasons, charts and data limits
 
 - [Season loading and championship standings](standings.md)

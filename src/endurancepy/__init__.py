@@ -52,6 +52,7 @@ from endurancepy.strategy import (
     stint_summary,
     time_lost,
 )
+from endurancepy.undercut import undercuts
 from endurancepy.utils import format_laptime, format_timedelta
 
 try:
@@ -90,4 +91,5 @@ __all__ = [
     "set_log_level",
     "stint_summary",
     "time_lost",
+    "undercuts",
 ]
