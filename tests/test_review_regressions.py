@@ -396,8 +396,53 @@ def test_manufacturers_can_count_their_best_car_only() -> None:
         [race, race], points="wec_2024", by="Manufacturer", best_only=True
     )
     assert title["Manufacturer"].tolist() == ["Toyota", "Ferrari", "Porsche"]
-    assert title["Points"].tolist() == [50, 36, 24]
+    assert title["Points"].tolist() == [50, 38, 24]  # Ferrari: 18 + pole
     assert title["Events"].tolist() == [2, 2, 2]
+
+
+def test_best_only_counts_each_bonus_of_an_entrant_once() -> None:
+    race = pd.DataFrame(
+        {
+            "Manufacturer": ["A", "A", "A", "B", "B", None],
+            "Class": ["P", "P", "P", "P", "GT", "GT"],
+            "PositionInClass": [1, 3, 4, 2, 1, 2],
+            "Status": ["Classified", "Classified", "Retired", "Classified", *[""] * 2],
+            "QualifyingPositionInClass": [3, 2, 1, 4, 2, 1],
+            "BestLapTime": pd.to_timedelta([99, 90, 95, 91, 100, 101], unit="s"),
+        }
+    )
+
+    def points(scheme: ep.PointsScheme) -> dict[tuple[str, str], float]:
+        table = ep.compute_standings(
+            [race], points=scheme, by="Manufacturer", per_class=True, best_only=True
+        )
+        return table.set_index(["Class", "Manufacturer"])["Points"].to_dict()
+
+    # The pole of the retired car and the fastest lap of the third both count. A
+    # bonus stays in its class, and an entry without a manufacturer earns nothing.
+    assert points(ep.PointsScheme([25, 18], pole_bonus=1, fastest_lap_bonus=2)) == {
+        ("P", "A"): 28,
+        ("P", "B"): 18,
+        ("GT", "B"): 27,
+    }
+    # Qualifying points: the best car of each, not the sum.
+    scheme = ep.PointsScheme([100, 80, 60, 40], qualifying_fraction=0.1)
+    assert points(scheme) == {("P", "A"): 110, ("P", "B"): 84, ("GT", "B"): 108}
+
+
+@pytest.mark.parametrize("per_class", [False, True])
+def test_best_only_skips_a_round_without_any_entrant(per_class: bool) -> None:
+    race = pd.DataFrame(
+        {"Manufacturer": ["A"], "Class": ["P"], "Position": [1], "PositionInClass": [1]}
+    )
+    table = ep.compute_standings(
+        [race.assign(Manufacturer=None), race],
+        points="wec_2024",
+        by="Manufacturer",
+        per_class=per_class,
+        best_only=True,
+    )
+    assert table["Points"].tolist() == [25] and table["Events"].tolist() == [1]
 
 
 _ELMS = "Results/08_2013/02_IMOLA/18_European Le Mans Series/201305181600_Race"

@@ -33,6 +33,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `compute_standings(best_only=True)` no longer loses the pole point, or another
+  bonus, earned by a car other than the best placed one. In the 2024 WEC
+  manufacturers' title, Toyota, Porsche and Ferrari were one or two points short.
 - `VSC` is now mapped to `VirtualSafetyCar` in `FLAG_STATUS` and handled
   consistently across `Session.track_status`, `pit_stop_cost()`, `undercuts()`
   and `plotting.add_track_status()`.
