@@ -283,6 +283,10 @@ def plot_standings_evolution(
         xaxis_title="Round",
         yaxis_title=column,
         legend_title="Class" if per_class else None,
+        # With a single class, hiding the class would empty the chart.
+        legend_groupclick=(
+            "togglegroup" if len({klass for _, klass in shown}) > 1 else "toggleitem"
+        ),
     )
     labels = rounds.labels()
     fig.update_xaxes(

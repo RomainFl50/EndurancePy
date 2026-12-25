@@ -136,7 +136,8 @@ last point always equals the final `Points` or `Position`.
 - **`top=5`** keeps the first five of the final standings, of each class with
   `per_class=True`.
 - **Several classes** share one axis. Click a class in the legend to hide it, or
-  double-click to see it alone. For positions, plotting one class is clearer.
+  double-click to see it alone. For positions, plotting one class is clearer: a
+  click then acts on a single entrant.
 - **Colours** follow the manufacturer with `by="Manufacturer"`, the team with
   `by="TeamName"`, and the class otherwise. The dash and marker tell apart
   entrants that share a colour.
