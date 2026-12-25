@@ -9,28 +9,13 @@ from __future__ import annotations
 import re
 from typing import TYPE_CHECKING
 
-import numpy as np
 import pandas as pd
 
-from endurancepy._types import RESULTS_COLUMNS
+from endurancepy._types import RESULTS_COLUMNS, empty_column
 from endurancepy.core import Laps, SessionResults, _best_lap_times, _name_key
 
 if TYPE_CHECKING:
     from endurancepy.core import Session
-
-
-def _empty_column(dtype: str, index: pd.Index) -> pd.Series:
-    if dtype.startswith("timedelta"):
-        return pd.Series(pd.NaT, index=index, dtype="timedelta64[ns]")
-    if dtype.startswith("datetime"):
-        return pd.Series(pd.NaT, index=index, dtype="datetime64[ns]")
-    if dtype == "float64":
-        return pd.Series(np.nan, index=index, dtype="float64")
-    if dtype == "Int64":
-        return pd.Series(pd.NA, index=index, dtype="Int64")
-    if dtype == "boolean":
-        return pd.Series(pd.NA, index=index, dtype="boolean")
-    return pd.Series(pd.NA, index=index, dtype="string")
 
 
 def from_laps(laps: Laps, *, session: Session | None = None) -> SessionResults:
@@ -64,7 +49,7 @@ def from_laps(laps: Laps, *, session: Session | None = None) -> SessionResults:
 
     if frame.empty:
         empty = {
-            name: _empty_column(dtype, pd.RangeIndex(0))
+            name: empty_column(dtype, pd.RangeIndex(0))
             for name, dtype in RESULTS_COLUMNS.items()
         }
         return SessionResults(empty, session=session)
@@ -107,5 +92,5 @@ def from_laps(laps: Laps, *, session: Session | None = None) -> SessionResults:
         if name in summary.columns:
             columns[name] = summary[name].reset_index(drop=True).astype(dtype)
         else:
-            columns[name] = _empty_column(dtype, index)
+            columns[name] = empty_column(dtype, index)
     return SessionResults(columns, session=session)

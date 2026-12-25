@@ -10,6 +10,8 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
+from endurancepy._types import is_unclassified
+
 __all__ = [
     "POINTS_PRESETS",
     "POINTS_SYSTEMS",
@@ -129,24 +131,6 @@ def _event_name(result: pd.DataFrame) -> str:
     if len(names) > 1:
         raise ValueError("Expected one EventName per round")
     return str(names[0]) if len(names) else ""
-
-
-_UNCLASSIFIED = {
-    "retired",
-    "not classified",
-    "disqualified",
-    "excluded",
-    "dnf",
-    "dsq",
-    "nc",
-    "dns",
-    "did not start",
-    "not started",
-    "did not finish",
-    "dnc",
-    "dnr",
-    "dis",
-}
 
 
 def _positions(frame: pd.DataFrame, column: str) -> pd.Series:
@@ -286,8 +270,7 @@ def compute_standings(
         if per_class and "Position" in result:
             positions = positions.where(_positions(result, "Position").notna())
         if "Status" in result:
-            status = result["Status"].astype("string").str.strip().str.casefold()
-            positions = positions.mask(status.isin(_UNCLASSIFIED))
+            positions = positions.mask(is_unclassified(result["Status"]))
         classes = result["Class"] if per_class else [None] * len(result)
         entries = []
         for entrant, class_name, position, score in zip(

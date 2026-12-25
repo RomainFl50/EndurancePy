@@ -27,7 +27,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 import pandas as pd
 
-from endurancepy._types import LAPS_COLUMNS, LAPS_COMPAT_COLUMNS
+from endurancepy._types import LAPS_COLUMNS, LAPS_COMPAT_COLUMNS, empty_column
 from endurancepy.alkamel.headers import _numeric, read_alkamel_csv
 from endurancepy.alkamel.timeparse import _durations
 from endurancepy.core import Laps
@@ -245,23 +245,11 @@ def _derive_accuracy(df: pd.DataFrame, out_lap: pd.Series) -> None:
     df["IsAccurate"] = accurate
 
 
-def _empty_column(dtype: str, index: pd.Index) -> pd.Series:
-    if dtype.startswith("timedelta"):
-        return pd.Series(pd.NaT, index=index, dtype="timedelta64[ns]")
-    if dtype.startswith("datetime"):
-        return pd.Series(pd.NaT, index=index, dtype="datetime64[ns]")
-    if dtype == "float64":
-        return pd.Series(np.nan, index=index, dtype="float64")
-    if dtype == "boolean":
-        return pd.Series(pd.NA, index=index, dtype="boolean")
-    return pd.Series(pd.NA, index=index, dtype="string")
-
-
 def _finalize(df: pd.DataFrame, *, session: Session | None) -> Laps:
     schema = {**LAPS_COLUMNS, **LAPS_COMPAT_COLUMNS}
     df["Generated"] = False
     columns: dict[str, pd.Series] = {}
     for name, dtype in schema.items():
-        series = df[name] if name in df.columns else _empty_column(dtype, df.index)
+        series = df[name] if name in df.columns else empty_column(dtype, df.index)
         columns[name] = series.astype(dtype)
     return Laps(columns, session=session)

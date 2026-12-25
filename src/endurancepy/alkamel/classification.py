@@ -19,10 +19,9 @@ from __future__ import annotations
 import os
 from typing import TYPE_CHECKING
 
-import numpy as np
 import pandas as pd
 
-from endurancepy._types import RESULTS_COLUMNS
+from endurancepy._types import RESULTS_COLUMNS, empty_column, is_unclassified
 from endurancepy.alkamel.headers import _numeric, read_alkamel_csv
 from endurancepy.alkamel.timeparse import _durations
 from endurancepy.core import SessionResults
@@ -30,32 +29,7 @@ from endurancepy.core import SessionResults
 if TYPE_CHECKING:
     from endurancepy.core import Session
 
-_UNCLASSIFIED = {
-    "RETIRED",
-    "NOT CLASSIFIED",
-    "EXCLUDED",
-    "NOT STARTED",
-    "DISQUALIFIED",
-    "DNF",
-    "DNS",
-    "DSQ",
-    "NC",
-}
 _DRIVER_COLUMNS = ["DRIVER_1", "DRIVER_2", "DRIVER_3", "DRIVER_4", "DRIVER_5"]
-
-
-def _empty_column(dtype: str, index: pd.Index) -> pd.Series:
-    if dtype.startswith("timedelta"):
-        return pd.Series(pd.NaT, index=index, dtype="timedelta64[ns]")
-    if dtype.startswith("datetime"):
-        return pd.Series(pd.NaT, index=index, dtype="datetime64[ns]")
-    if dtype == "float64":
-        return pd.Series(np.nan, index=index, dtype="float64")
-    if dtype == "Int64":
-        return pd.Series(pd.NA, index=index, dtype=dtype)
-    if dtype == "boolean":
-        return pd.Series(pd.NA, index=index, dtype="boolean")
-    return pd.Series(pd.NA, index=index, dtype="string")
 
 
 def read_classification(
@@ -77,7 +51,7 @@ def to_results(raw: pd.DataFrame, *, session: Session | None = None) -> SessionR
 
     if len(raw) == 0:
         empty = {
-            name: _empty_column(dtype, pd.RangeIndex(0))
+            name: empty_column(dtype, pd.RangeIndex(0))
             for name, dtype in RESULTS_COLUMNS.items()
         }
         return SessionResults(empty, session=session)
@@ -96,7 +70,7 @@ def to_results(raw: pd.DataFrame, *, session: Session | None = None) -> SessionR
 
     def counter(series: pd.Series | None, minimum: int) -> pd.Series:
         if series is None:
-            return _empty_column("Int64", index)
+            return empty_column("Int64", index)
         values = _numeric(series)
         valid = (values >= minimum) & (values < 2**63) & (values % 1 == 0)
         return values.where(valid).astype("Int64")
@@ -152,8 +126,7 @@ def to_results(raw: pd.DataFrame, *, session: Session | None = None) -> SessionR
     # Race files can give even retired cars a numeric result order. Preserve
     # that order, but only rank classified cars within a class. A missing
     # STATUS (e.g. qualifying) does not disqualify an entry.
-    unclassified = summary["Status"].str.upper().isin(_UNCLASSIFIED)
-    ranked = summary["Position"].mask(unclassified)
+    ranked = summary["Position"].mask(is_unclassified(summary["Status"]))
     summary["PositionInClass"] = (
         ranked.groupby(summary["Class"], sort=False).rank(method="min").astype("Int64")
     )
@@ -165,5 +138,5 @@ def to_results(raw: pd.DataFrame, *, session: Session | None = None) -> SessionR
         if name in summary.columns:
             columns[name] = summary[name].reset_index(drop=True).astype(dtype)
         else:
-            columns[name] = _empty_column(dtype, pd.RangeIndex(len(summary)))
+            columns[name] = empty_column(dtype, pd.RangeIndex(len(summary)))
     return SessionResults(columns, session=session)
