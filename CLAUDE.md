@@ -58,6 +58,8 @@ examples/            network-based scripts, executed offline in CI via the faked
                      linted there, so run them by hand
 docs/                design notes (analyse_fastf1.md), plotting gallery,
                      per-milestone manual test plans (test_plan_<version>.md)
+.claude/agents/      race-analyst.md: agent for users of the package; update it
+                     when the public API changes (checked by test_agent.py)
 ROADMAP.md           milestone planning; CHANGELOG.md follows Keep a Changelog
 ```
 
