@@ -26,6 +26,7 @@ TABLES: dict[str, Callable[[Any], pd.DataFrame]] = {
     "lead_changes_class": lambda laps: ep.lead_changes(laps, in_class=True),
     "battles": ep.battles,
     "battles_overall": lambda laps: ep.battles(laps, in_class=False),
+    "track_intervals": ep.track_intervals,
     "time_lost": ep.time_lost,
     "driver_pace": lambda laps: ep.driver_pace([laps]),
 }

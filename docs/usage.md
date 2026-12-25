@@ -155,7 +155,7 @@ safety car or full-course yellow, which can dominate the figures.
 traffic = ep.track_intervals(session, cars="7")  # keep all traffic ahead of #7
 same_class = ep.track_intervals(session, in_class=True)
 pair = ep.track_intervals(session, pair=("7", "8"))  # ignore intervening cars
-pair[pair["Line"] == "Finish"]
+pair[(pair["Line"] == "Finish") & (pair["LapDifference"] == 0)]
 ```
 
 At S1, S2 and Finish, `CarAhead` is the previous car recorded at that line.
@@ -163,7 +163,16 @@ At S1, S2 and Finish, `CarAhead` is the previous car recorded at that line.
 of `CarAhead` minus the following car's lap. If a car on lap 98 crosses just
 before one on lap 100, the difference is −2. Missing crossings are skipped.
 `PitCrossing` and `AheadPitCrossing` flag finish-line crossings in the pits.
-Use `pair` to compare same-lap finishers when lapped traffic came between them.
+The pair includes both directions, so filter for zero lap difference to
+compare finishers on the same lap even when other cars crossed between them.
+The intervals use recorded crossings and exclude any time adjustments in
+the official classification.
+
+Intervals around a stoppage can be unreliable. The table skips both sector
+crossings if the elapsed time between consecutive finishes differs from
+`LapTime` by more than one second. It also skips finish comparisons that
+disagree with the time of day by more than one second. Missing timing data
+can prevent these checks.
 
 ## Seasons, charts and data limits
 
