@@ -51,7 +51,9 @@ Lone Star Le Mans uses the six-hour scale. Unnamed and unmatched rounds
 use the base table.
 
 - Provide the eligible qualifying order in `QualifyingPositionInClass`
-  (overall mode uses `QualifyingPosition`). For pole only, the calculator
+  (overall mode uses `QualifyingPosition`).
+  [`qualifying_order`](qualifying.md#pole-and-qualifying-points) builds it from the
+  sessions of a round. For pole only, the calculator
   falls back to `GridPositionInClass` or the best grid spot in each class,
   and to `GridPosition` overall. A grid can differ from qualifying. Absent
   data awards no bonus. The current race parser leaves grid and points empty.

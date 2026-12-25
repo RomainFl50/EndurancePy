@@ -39,6 +39,11 @@ from endurancepy.intervals import track_intervals
 from endurancepy.logger import enable_console_logging, set_log_level
 from endurancepy.pace import driver_pace
 from endurancepy.pit_cost import pit_stop_cost
+from endurancepy.qualifying import (
+    QualifyingOrder,
+    QualifyingSession,
+    qualifying_order,
+)
 from endurancepy.season import Season, get_season
 from endurancepy.standings import (
     POINTS_PRESETS,
@@ -69,6 +74,8 @@ __all__ = [
     "Event",
     "EventSchedule",
     "PointsScheme",
+    "QualifyingOrder",
+    "QualifyingSession",
     "Season",
     "Series",
     "Standings",
@@ -91,6 +98,7 @@ __all__ = [
     "list_seasons",
     "pit_stop_cost",
     "pit_stops",
+    "qualifying_order",
     "read_analysis",
     "read_classification",
     "read_weather",

@@ -310,6 +310,21 @@ driver has only one eligible stint. Neither table corrects for weather or
 traffic, so check `BestLaps` / `WorstLaps` (and `DayLaps` / `NightLaps`) when
 interpreting the figures.
 
+## Qualifying order
+
+`qualifying_order` combines the qualifying and Hyperpole sessions of a round, often
+split by class, into one order per class.
+
+```python
+event = ep.get_event(2024, "WEC", "Bahrain")
+order = ep.qualifying_order(event)
+order[order.QualifyingPositionInClass == 1]  # the poles
+order.issues  # missing or contradictory sessions, () if none
+```
+
+A round with two races needs `race=1` or `race=2`. See the
+[rules, the inputs and the checks](qualifying.md).
+
 ## Seasons, charts and data limits
 
 - [Season loading and championship standings](standings.md)
