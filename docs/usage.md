@@ -164,8 +164,13 @@ car of their class between them at the opening line at equal lap count.
 Same-lap stops, incomplete windows and windows with another stop by either
 car are excluded. At both the opening and closing lines, a pair is excluded
 if one car has already completed the next lap when the other crosses.
-If the earlier car has no recorded lap after the closing line, this check
-is inconclusive and the pair is kept.
+When the earlier finisher's next crossing is missing, lapping cannot be
+confirmed there and the exchange is kept.
+
+If a car's `LapTime` exceeds the elapsed time between consecutive crossings
+by more than one second, that difference is added back to its clock from
+then on. Missing laps or lap times can hide a reset. Pairs are excluded
+when the two crossings used for either gap straddle a shared clock reset.
 
 `GapBefore` and `GapAfter` subtract `SecondCar`'s elapsed time from `FirstCar`'s
 on laps `FirstLap - 1` and `SecondLap + 1`. A positive gap means the first

@@ -157,6 +157,12 @@ def test_flags_from_any_car_by_elapsed_time(time, flag, expected):
     assert ep.undercuts(pd.concat([other, _race()])).Neutralised.iloc[0] == expected
 
 
+@pytest.mark.parametrize("number", [float("nan"), 0, 3.5])
+def test_flag_needs_time_but_no_valid_lap_number(number):
+    other = _car("1", [], [450]).assign(LapNumber=number, TrackStatus="SC")
+    assert ep.undercuts(pd.concat([_race(), other])).Neutralised.iloc[0]
+
+
 def test_no_flags():
     for laps in [
         _race().drop(columns="TrackStatus"),
@@ -174,9 +180,10 @@ def test_flags_only_outside_the_window(flag):
     assert pd.isna(ep.undercuts(laps).Neutralised.iloc[0])
 
 
-def test_unknown_code_is_neither_green_nor_a_substring_match():
+@pytest.mark.parametrize("flag", ["GF/SCX", "???"])
+def test_unknown_code_is_neither_green_nor_a_substring_match(flag):
     laps = _race()
-    laps.loc[laps.LapNumber == 4, "TrackStatus"] = "GF/SCX"
+    laps.loc[laps.LapNumber == 4, "TrackStatus"] = flag
     assert pd.isna(ep.undercuts(laps).Neutralised.iloc[0])
     laps.loc[laps.LapNumber == 3, "TrackStatus"] = "SC"
     assert ep.undercuts(laps).Neutralised.iloc[0]
@@ -193,6 +200,68 @@ def test_lapped_at_the_closing_line(leader):
     for seconds in (750, 800, 801):
         extra = _car(leader, [], [seconds]).assign(LapNumber=7)
         assert len(ep.undercuts(pd.concat([laps, extra]))) == int(seconds > 800)
+
+
+def test_clock_reset_splits_closing_crossings_despite_overlapping_laps():
+    # Car 7 finishes lap 6 before the stoppage, car 8 after it. Car 7's
+    # lap 7 finishes later than both crossings, even on the corrected clock.
+    a = _car("7", [3], [100, 200, 320, 440, 540, 650, 750])
+    b = _car("8", [5], [104, 204, 304, 404, 510, 640])
+    a["LapTime"] = a.Time.diff()
+    b["LapTime"] = b.Time.diff()
+    a.loc[6, "LapTime"] += pd.Timedelta("1h")
+    b.loc[5, "LapTime"] += pd.Timedelta("1h")
+    laps = pd.concat([a, b])
+    assert ep.undercuts(laps).empty
+    assert ep.undercuts(laps.drop(columns="LapTime")).OrderChanged.iloc[0]
+
+
+def test_clock_correction_accumulates_and_moves_flags_and_rivals():
+    # Both cars have already seen two clock resets on their opening lap.
+    laps = _race()
+    laps["LapNumber"] += 1
+    laps = pd.concat([_car("7", [], [5]), _car("8", [], [4]), laps])
+    laps["LapTime"] = laps.groupby("CarNumber").Time.diff()
+    laps.loc[laps.LapNumber.isin([2, 3]), "LapTime"] += pd.Timedelta("100s")
+    # A crossing on the old clock no longer sits between them or in the window.
+    other = _car("9", [], [50, 100, 202, 350]).assign(TrackStatus="SC")
+    row = ep.undercuts(pd.concat([laps, other])).iloc[0]
+    assert row.Adjacent
+    assert not row.Neutralised
+    assert row.GapBefore == pd.Timedelta("4s")
+    assert row.GapAfter == pd.Timedelta("-2s")
+
+
+def test_corrected_flag_time_and_one_second_tolerance():
+    other = _car("9", [], [10, 190]).assign(TrackStatus="SC")
+    for lost, expected in [(1, False), (10, True)]:
+        other["LapTime"] = other.Time.diff() + pd.Timedelta(seconds=lost)
+        assert ep.undercuts(pd.concat([_race(), other])).Neutralised.iloc[0] == expected
+    other.loc[1, "LapNumber"] = 3  # missing previous lap hides the correction
+    assert not ep.undercuts(pd.concat([_race(), other])).Neutralised.iloc[0]
+
+
+def test_reset_during_visit_restores_the_gap_and_checks_for_lapping():
+    laps = _race()
+    laps["LapTime"] = laps.groupby("CarNumber").Time.diff()
+    laps.loc[(laps.CarNumber == "7") & (laps.LapNumber == 4), "LapTime"] += (
+        pd.Timedelta("10s")
+    )
+    row = ep.undercuts(laps).iloc[0]
+    assert row.GapAfter == pd.Timedelta("8s")
+    assert not row.OrderChanged
+    following = _car("8", [], [647]).assign(LapNumber=7)
+    assert ep.undercuts(pd.concat([laps, following])).empty
+
+
+def test_lap_zero_cannot_shift_a_cars_clock():
+    laps = _race()
+    laps["LapTime"] = laps.groupby("CarNumber").Time.diff()
+    laps.loc[laps.LapNumber == 1, "LapTime"] = pd.Timedelta("150s")
+    zero = _car("8", [], [0]).assign(LapNumber=0)
+    pd.testing.assert_frame_equal(
+        ep.undercuts(pd.concat([laps, zero])), ep.undercuts(laps)
+    )
 
 
 @pytest.mark.parametrize(
@@ -259,6 +328,11 @@ def test_adjacency_uses_only_opening_lap_in_class():
     assert table.Adjacent.dtype == "boolean"
     assert not table.loc["7", "Adjacent"]
     assert table.loc["9", "Adjacent"]
+
+
+def test_tie_with_leader_does_not_break_adjacency():
+    tied = _car("9", [], [102, 200])  # tied with 8, behind neither rival
+    assert ep.undercuts(pd.concat([_race(), tied])).Adjacent.iloc[0]
 
 
 def test_interleaved_classes_and_second_stopper_against_a_new_rival():

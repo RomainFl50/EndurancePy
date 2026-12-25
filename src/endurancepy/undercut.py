@@ -39,16 +39,25 @@ _NEUTRAL = (FLAG_STATUS.keys() - _CLEAR) | {"VSC"}
 
 def _neutralised(flags: pd.Series) -> bool | None:
     """Interpret whole finish-line codes in one window, including compound flags."""
-    codes = {
-        code
-        for flag in flags.unique()
-        for code in re.findall(r"[A-Z0-9]+", flag.upper())
-    }
+    codes: set[str] = set()
+    for flag in flags.unique():
+        if flag.strip():
+            codes.update(re.findall(r"[A-Z0-9]+", flag.upper()) or [flag])
     if codes & _NEUTRAL:
         return True
     if codes and codes <= _CLEAR:
         return False
     return None
+
+
+def _clock_offsets(laps: pd.DataFrame) -> pd.Series:
+    """Accumulate time omitted by the session clock on consecutive laps."""
+    car = laps["CarNumber"]
+    previous = laps.groupby(car)[["LapNumber", "Time"]].shift()
+    consecutive = (laps["LapNumber"] - previous["LapNumber"]).eq(1)
+    lost = laps["LapTime"] - (laps["Time"] - previous["Time"])
+    lost = lost.where(consecutive & (lost > pd.Timedelta("1s")), pd.Timedelta(0))
+    return lost.groupby(car).cumsum()
 
 
 def _gap_limit(value: str | float | pd.Timedelta) -> pd.Timedelta:
@@ -103,6 +112,11 @@ def undercuts(
     When the earlier finisher's next crossing is missing, lapping cannot be
     confirmed there and the exchange is kept.
 
+    On consecutive laps, any excess of ``LapTime`` over the elapsed increment
+    above one second is added back to this and later crossings of that car.
+    A missing lap or lap time can hide a clock reset. A gap across a shared
+    reset is excluded even if neither car completed another lap during it.
+
     ``GapBefore`` and ``GapAfter`` are elapsed ``Time`` of ``FirstCar`` minus that
     of ``SecondCar`` at equal lap count, on ``FirstLap - 1`` and ``SecondLap + 1``
     respectively. Positive means the first stopper is behind. ``TimeGained`` is
@@ -129,22 +143,34 @@ def undercuts(
         raise ValueError("max_laps must be a positive integer")
     limit = _gap_limit(max_gap)
     laps = _typed_laps(
-        source, required=("Time",), optional=("Class", "PitInTime", "TrackStatus")
+        source,
+        required=("Time",),
+        optional=("Class", "PitInTime", "TrackStatus", "LapTime"),
     )
     if laps is None or laps["PitInTime"].isna().all():
         return _empty(_DTYPES)
 
     number = laps["LapNumber"]
-    laps = laps[number.ge(1) & number.mod(1).eq(0)].astype({"LapNumber": "int64"})
+    valid = laps["CarNumber"].notna() & number.ge(1) & number.mod(1).eq(0)
+    if not valid.any():
+        return _empty(_DTYPES)
+    # Even crossings without a usable lap number can record a flag.
+    laps["_Offset"] = _clock_offsets(laps[valid]).reindex(
+        laps.index, fill_value=pd.Timedelta(0)
+    )
+    laps["Time"] += laps["_Offset"]
     flags = laps.set_index("Time")["TrackStatus"].dropna().sort_index()
-    laps = laps.dropna(subset=["CarNumber", "LapNumber", "Class"])
+    laps = laps[valid & laps["Class"].notna()].astype({"LapNumber": "int64"})
     laps = laps.drop_duplicates(["CarNumber", "LapNumber"], keep=False)
     zero = pd.Timedelta(0)
     rows = []
     for klass, group in laps.groupby("Class"):
-        crossings = group.set_index(["CarNumber", "LapNumber"])["Time"]
-        times = crossings.to_dict()
-        ranks = crossings.groupby(level="LapNumber").rank(method="dense").to_dict()
+        crossings = group.set_index(["CarNumber", "LapNumber"])
+        times = crossings["Time"].to_dict()
+        offsets = crossings["_Offset"].to_dict()
+        ranks = (
+            crossings["Time"].groupby(level="LapNumber").rank(method="dense").to_dict()
+        )
         visits = group.loc[group["PitInTime"].notna(), ["CarNumber", "LapNumber"]]
         stops = set(visits.itertuples(index=False, name=None))
         # A later stop could otherwise become the first stop in a second
@@ -154,6 +180,14 @@ def undercuts(
             if (a, first, b) in used:
                 continue
             start, end = first - 1, second + 1
+            # A stopped clock can separate two crossings by hours even though
+            # the earlier car only sees the same reset on its following lap.
+            if any(
+                offsets[x, lap] != offsets[y, lap] == offsets.get((x, lap + 1))
+                for lap in (start, end)
+                for x, y in ((a, b), (b, a))
+            ):
+                continue
             opening = times[a, start], times[b, start]
             before = opening[0] - opening[1]
             if abs(before) >= limit or max(opening) >= min(
