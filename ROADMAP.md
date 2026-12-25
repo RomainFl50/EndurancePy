@@ -120,6 +120,8 @@ Let people use the result without a notebook.
   restores them.
 - **Documentation site** — API reference, guides and gallery, built offline in CI.
   *Progress: guides, API reference and release notes are ready. The gallery follows.*
+- **Readable class charts** (done) — `highlight` on the race trace, gap and strategy
+  charts, for the report to draw one chart per class.
 
 Done when: after `pip install "endurancepy[interactive]"` in a clean environment,
 the command writes a report whose charts work without a network; without Plotly it

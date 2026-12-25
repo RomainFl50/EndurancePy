@@ -25,6 +25,13 @@ __all__ = [
 _DASHES = ("solid", "dash", "dot", "dashdot")
 _SYMBOLS = ("circle", "square", "diamond", "triangle-up", "x", "star", "hexagon")
 
+#: Colours of the cars that stand out in a class, in order. Every pair stays apart
+#: with normal and red-green deficient vision (OKLab distance x 100 >= 9.9), and each
+#: has >= 3:1 contrast on white, on #111418 and on the backgrounds of the default and
+#: dark Plotly templates. No yellow or orange: the flag bands of ``add_track_status``
+#: use them.
+_HIGHLIGHT_COLORS = ("#2F8ADC", "#FD2E1C", "#269143", "#7332FD", "#F81CB7", "#376C79")
+
 #: Fallback colour for unknown classes/manufacturers (readable on light & dark).
 DEFAULT_COLOR = "#777777"
 
