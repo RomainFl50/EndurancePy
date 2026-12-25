@@ -220,8 +220,9 @@ time. PyPI users go straight from 0.2.0 to this release.
 
 ## [0.4.0] - 2026-07-04
 
-First version published since 0.2.0 — it also delivers everything under
-[0.3.0](#030---2026-06-19) below, which was never tagged or published separately.
+First version tagged since 0.2.0, but never uploaded to PyPI (see 0.5.0). It also
+delivers everything under [0.3.0](#030---2026-06-19) below, which was never tagged or
+published separately.
 
 ### Added
 

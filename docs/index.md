@@ -26,6 +26,7 @@ pip install "endurancepy[interactive,plot]"
 from pathlib import Path
 
 import endurancepy as ep
+from endurancepy import plotting
 
 Path("endurancepy-cache").mkdir(exist_ok=True)
 ep.Cache.enable_cache("endurancepy-cache")
@@ -36,7 +37,7 @@ session.load()
 session.results.pick_classes("HYPERCAR")
 session.laps.pick_cars("7").pick_fastest()
 ep.pit_stops(session)
-ep.plotting.plot_strategy(session).show()
+plotting.plot_strategy(session).show()
 ```
 
 ## Guides

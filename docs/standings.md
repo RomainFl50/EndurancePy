@@ -40,7 +40,7 @@ The following full-distance presets are in `ep.POINTS_PRESETS`.
 
 | Preset | Official sporting regulations | Scope |
 | --- | --- | --- |
-| `wec_2024`, `wec_2025` | FIA WEC [2024](https://www.fia.com/sites/default/files/2024_fia_world_endurance_championship_sporting_regulations_marked-v1.9.pdf) and [2025](https://api.fia.com/sites/default/files/2025_fia_world_endurance_championship_sporting_regulations_clean_v1.1.pdf), arts. 15.3 and 15.4.2 | Six-hour base, separate table for Qatar and Bahrain, double finish points at Le Mans, one point for pole. Count back finishes, then earliest best result. |
+| `wec_2024`, `wec_2025` | FIA WEC [2024](https://www.fia.com/sites/default/files/2024_fia_world_endurance_championship_sporting_regulations_marked-v1.9.pdf) and 2025 (V1.1, no longer online at its original address), arts. 15.3 and 15.4.2 | Six-hour base, separate table for Qatar and Bahrain, double finish points at Le Mans, one point for pole. Count back finishes, then earliest best result. |
 | `elms_2026` | [ELMS 2026 V2](https://storage.googleapis.com/doc-prod/2URVPfEJu1jCNtykAhLdeKde.pdf#page=102), arts. 15.3.1–2 | Top ten and one point for pole. Count back finishes on ties. |
 | `imsa_2024` | [IMSA WeatherTech 2024](https://www.imsa.com/wp-content/uploads/sites/32/2024/09/16/2024-IMSA-SPORTING-REGULATIONS-and-SSR-IWSC-Blackline-091624.pdf), arts. 12.20 and 40.6 | Class finish points including 10 from P30 onward, plus 10% of the scale for qualifying. |
 

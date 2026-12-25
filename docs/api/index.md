@@ -1,6 +1,6 @@
 # API reference
 
-Everything public, from the docstrings. The [usage guide](../usage.md) shows how the
+The public functions and classes, from their docstrings. The [usage guide](../usage.md) shows how the
 parts work together.
 
 - [Loading and data objects](data.md): sessions, laps, results, calendars, cache, errors

@@ -107,7 +107,7 @@ laps = session.laps
 laps.pick_cars(["7", "8"])  # by car number
 laps.pick_classes("HYPERCAR")  # by class
 laps.pick_manufacturers("Toyota")  # by manufacturer
-laps.pick_drivers("Kamui KOBAYASHI")  # by driver (name or number)
+laps.pick_drivers("Jane DOE")  # by driver (name or number)
 laps.pick_stints(2)  # by stint
 laps.pick_wo_box()  # exclude in/out laps
 laps.pick_accurate()  # only clean, green-flag laps

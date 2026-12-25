@@ -35,7 +35,8 @@ required reviewers.
    publishing — the publish step only runs for `v*` tags.)
 6. The **docs** workflow publishes the documentation site for the same tag. Check that
    <https://romainfl50.github.io/EndurancePy/> shows the new version, its release notes
-   and the data notice. For a trial before a release, dispatch the workflow from `main`.
+   and the data notice. The two workflows are independent: if the PyPI upload fails or
+   waits for approval, the site is already ahead of the package. For a trial before a release, dispatch the workflow from `main`.
    The `github-pages` environment must accept `v*` tags as well as `main` (*Settings →
    Environments → github-pages → Deployment branches and tags*).
 
