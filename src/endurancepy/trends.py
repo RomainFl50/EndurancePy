@@ -193,6 +193,18 @@ def _group_form(cars: pd.DataFrame, by: str) -> pd.DataFrame:
     return best.join(medians, on=keys)
 
 
+def _form_schema(by: str) -> dict[str, str]:
+    return {
+        **_ROUND,
+        **(_ENTRANTS if by == "CarNumber" else {by: "string"}),
+        "Cars": "Int64",
+        **_RESULT,
+        "ClassPaceGap": "timedelta64[ns]",
+        "ClassPaceGapPct": "Float64",
+        "FinishChangeInClass": "Int64",
+    }
+
+
 def season_form(
     races: _Races,
     *,
@@ -216,15 +228,7 @@ def season_form(
     if not isinstance(by, str) or by not in _ENTRANTS:
         raise ValueError("by must be CarNumber, Crew or Manufacturer")
     green = _validate_green_only(green_only)
-    schema = {
-        **_ROUND,
-        **(_ENTRANTS if by == "CarNumber" else {by: "string"}),
-        "Cars": "Int64",
-        **_RESULT,
-        "ClassPaceGap": "timedelta64[ns]",
-        "ClassPaceGapPct": "Float64",
-        "FinishChangeInClass": "Int64",
-    }
+    schema = _form_schema(by)
     frames = [
         _race_table(race, green).assign(RoundNumber=n, EventName=name)
         for n, (name, race) in _rounds(races, round_names).items()

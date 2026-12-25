@@ -1,0 +1,469 @@
+"""Local CSV and Parquet interchange for complete EndurancePy tables."""
+
+from __future__ import annotations
+
+import csv
+import json
+import os
+import re
+import shutil
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Any, TextIO
+from uuid import uuid4
+
+import pandas as pd
+
+from endurancepy import (
+    comparison,
+    drivers,
+    entries,
+    intervals,
+    pace,
+    pit_cost,
+    season,
+    strategy,
+    trends,
+    undercut,
+)
+from endurancepy._types import (
+    LAPS_COLUMNS,
+    LAPS_COMPAT_COLUMNS,
+    RESULTS_COLUMNS,
+    TRACK_STATUS_COLUMNS,
+    WEATHER_COLUMNS,
+)
+from endurancepy.core import Session, SessionResults
+from endurancepy.exceptions import DataNotLoadedError
+from endurancepy.logger import LOGGER
+from endurancepy.qualifying import QUALIFYING_COLUMNS
+
+__all__ = ["export", "read_export"]
+
+_SCHEMAS = {
+    "laps": {**LAPS_COLUMNS, **LAPS_COMPAT_COLUMNS},
+    "results": RESULTS_COLUMNS,
+    "weather": WEATHER_COLUMNS,
+    "track_status": TRACK_STATUS_COLUMNS,
+    "pit_stops": strategy._PIT_STOP_DTYPES,
+    "stint_summary": strategy._STINT_DTYPES,
+    "driver_summary": strategy._DRIVER_DTYPES,
+    "lead_changes": strategy._LEAD_DTYPES,
+    "battles": strategy._BATTLE_DTYPES,
+    "time_lost": strategy._TIME_LOST_DTYPES,
+    "track_intervals": intervals._INTERVAL_DTYPES,
+    "pit_stop_cost": pit_cost._PIT_COST_DTYPES,
+    "undercuts": undercut._DTYPES,
+    "day_night_pace": drivers._DAY_NIGHT_DTYPES,
+    "best_worst_stints": drivers._BEST_WORST_DTYPES,
+    "driver_pace": pace._PACE_DTYPES,
+    "manufacturer_pace": comparison._ROUND_DTYPES,
+    "manufacturer_summary": comparison._SUMMARY_DTYPES,
+    "qualifying_order": QUALIFYING_COLUMNS,
+    "entry_cars": entries._CAR_COLUMNS,
+    "entry_drivers": entries._DRIVER_COLUMNS,
+    "season_results": season._SEASON_RESULTS,
+    "season_form": trends._form_schema("CarNumber"),
+    "season_form_crew": trends._form_schema("Crew"),
+    "season_form_manufacturer": trends._form_schema("Manufacturer"),
+    "qualifying_vs_race": trends._COMPARISON,
+}
+_CATEGORIES = "DriverCategories"
+_EMPTY = r"\E"
+_DATE = re.compile(r"\d{4}-\d\d-\d\d \d\d:\d\d:\d\d(\.\d{1,9})?", re.ASCII)
+_DURATION = re.compile(r"(-?)([0-9]+):([0-5][0-9]):([0-5][0-9])\.([0-9]{3,9})")
+_NOTICE = """EndurancePy {version}
+Data from Al Kamel Systems for personal and research use only.
+Do not redistribute without permission from Al Kamel Systems.
+EndurancePy is unofficial and unaffiliated with Al Kamel Systems, the FIA,
+the ACO or the championships.
+
+Tables in the latest export: {files}
+"""
+
+
+def _schema(columns: list[str], kind: str | None) -> dict[str, str]:
+    if kind is not None and kind not in _SCHEMAS:
+        raise ValueError(f"Unknown table kind {kind!r}. See docs/exports.md.")
+    names = set(columns)
+    matches = [
+        schema
+        for key, schema in _SCHEMAS.items()
+        if (kind is None or kind == key) and names == schema.keys()
+    ]
+    if len(names) != len(columns):
+        raise ValueError("Duplicate columns in table schema")
+    if not matches:
+        if len(columns) == 1:
+            raise ValueError(
+                "Unknown schema with one column. Check the CSV separator (comma)."
+            )
+        # A nearby schema is only a diagnostic, never a reason to accept a table.
+        closest = kind or min(_SCHEMAS, key=lambda k: len(names ^ _SCHEMAS[k].keys()))
+        expected = _SCHEMAS[closest].keys()
+        if names.isdisjoint(expected) and kind is None:
+            raise ValueError("Unsupported table schema. See docs/exports.md.")
+        raise ValueError(
+            f"Expected a complete schema (closest: {closest}). "
+            f"Missing columns {sorted(expected - names)}, "
+            f"unexpected columns {sorted(names - expected, key=str)}. "
+            "See docs/exports.md."
+        )
+    if len(matches) > 1:
+        raise ValueError("Ambiguous table schema. Specify kind= explicitly.")
+    return matches[0]
+
+
+def _check_dtypes(data: pd.DataFrame, schema: dict[str, str]) -> None:
+    for column, dtype in schema.items():
+        actual = data[column].dtype
+        if (
+            dtype == "string"
+            and isinstance(actual, pd.StringDtype)
+            and actual.na_value is pd.NA
+        ):
+            continue
+        if actual != pd.api.types.pandas_dtype(dtype):
+            raise ValueError(
+                f"Expected schema dtype {dtype} for {column}, got {data[column].dtype}"
+            )
+
+
+def _licences(value: Any) -> dict[str, str]:
+    if not isinstance(value, dict) or not all(
+        isinstance(k, str) and isinstance(v, str) for k, v in value.items()
+    ):
+        raise ValueError("DriverCategories must map text names to text codes")
+    return value
+
+
+def _prepare(data: pd.DataFrame, kind: str | None) -> pd.DataFrame:
+    schema = _schema(list(data.columns), kind)
+    if isinstance(data, SessionResults) and schema is not RESULTS_COLUMNS:
+        raise ValueError("A SessionResults table requires the complete results schema")
+    _check_dtypes(data, schema)
+    table = pd.DataFrame(data).reset_index(drop=True)
+    table.attrs = {}
+    if schema is RESULTS_COLUMNS:
+        categories = (
+            data._categories
+            if isinstance(data, SessionResults)
+            else data.attrs.get("driver_categories")
+        )
+        if categories:
+            table[_CATEGORIES] = pd.array(
+                [
+                    json.dumps(_licences(categories[car]), ensure_ascii=False)
+                    if car in categories
+                    else None
+                    for car in table["CarNumber"]
+                ],
+                dtype="string",
+            )
+    return table
+
+
+def _encode(value: Any) -> str:
+    if pd.isna(value):
+        return ""
+    if isinstance(value, pd.Timedelta):
+        # Integer arithmetic keeps negative sub-millisecond times exact.
+        seconds, ns = divmod(abs(value.value), 1_000_000_000)
+        minutes, seconds = divmod(seconds, 60)
+        hours, minutes = divmod(minutes, 60)
+        sign = "-" if value.value < 0 else ""
+        fraction = f"{ns:09d}".rstrip("0").ljust(3, "0")
+        return f"{sign}{hours}:{minutes:02d}:{seconds:02d}.{fraction}"
+    if isinstance(value, str):
+        if not value:
+            return _EMPTY
+        # Escape our own marker as well as possible spreadsheet formulas.
+        if value.startswith(("\\", "\t", "\r", "\n")) or value.lstrip().startswith(
+            ("=", "+", "-", "@")
+        ):
+            return "\\" + value
+    return str(value)
+
+
+def _decode(text: str, dtype: str) -> Any:
+    if not text:
+        if dtype == "int64":
+            raise ValueError("Missing non-nullable integer")
+        return None
+    if dtype == "string":
+        return "" if text == _EMPTY else text.removeprefix("\\")
+    if dtype == "timedelta64[ns]":
+        match = _DURATION.fullmatch(text)
+        if not match:
+            raise ValueError("Expected H:MM:SS.mmm with up to nine fractional digits")
+        sign, hours, minutes, seconds, fraction = match.groups()
+        total = (int(hours) * 60 + int(minutes)) * 60 + int(seconds)
+        ns = total * 1_000_000_000 + int(fraction.ljust(9, "0"))
+        if ns > pd.Timedelta.max.value:
+            raise ValueError("Duration out of range")
+        return pd.Timedelta(-ns if sign else ns, unit="ns")
+    if dtype == "datetime64[ns]":
+        if not _DATE.fullmatch(text):  # Timestamp also accepts "now" or "12:30".
+            raise ValueError("Expected YYYY-MM-DD HH:MM:SS")
+        return pd.Timestamp(text)
+    if dtype == "boolean":
+        if text not in ("True", "False"):
+            raise ValueError(f"Invalid boolean {text!r}")
+        return text == "True"
+    if dtype in ("Int64", "int64"):
+        number = int(text)
+        if not -(2**63) <= number < 2**63:
+            raise ValueError("Integer out of range")
+        return number
+    return float(text)
+
+
+def _write_table(table: pd.DataFrame, target: Path) -> None:
+    if target.suffix.lower() == ".parquet":
+        table.to_parquet(target, engine="pyarrow", index=False, version="2.6")
+        return
+    with target.open("w", encoding="utf-8-sig", newline="") as stream:
+        writer = csv.writer(stream)
+        writer.writerow(table.columns)
+        for row in table.itertuples(index=False, name=None):
+            writer.writerow(map(_encode, row))
+
+
+def _file_schema(columns: list[str], kind: str | None) -> dict[str, str]:
+    if _CATEGORIES in columns:
+        names = columns.copy()
+        names.remove(_CATEGORIES)
+        if _schema(names, kind) is not RESULTS_COLUMNS:
+            raise ValueError("DriverCategories requires the results schema")
+        return {**RESULTS_COLUMNS, _CATEGORIES: "string"}
+    return _schema(columns, kind)
+
+
+def _lines(stream: TextIO) -> Iterator[str]:
+    for number, line in enumerate(stream, 1):
+        if not line.endswith(("\n", "\r")):
+            raise ValueError(
+                f"{stream.name}, line {number}: truncated CSV (missing newline)"
+            )
+        yield line
+
+
+def _read_csv(path: Path, kind: str | None) -> pd.DataFrame:
+    with path.open(encoding="utf-8-sig", newline="") as stream:
+        reader = csv.reader(_lines(stream), strict=True)
+        try:
+            columns = next(reader, [])
+            if not columns:
+                raise ValueError(f"{path}: empty file or first line")
+            schema = _file_schema(columns, kind)
+            values: dict[str, list[Any]] = {name: [] for name in columns}
+            for row in reader:
+                if len(row) != len(columns):
+                    column = (
+                        columns[len(row)]
+                        if len(row) < len(columns)
+                        else str(len(columns) + 1)
+                    )
+                    raise ValueError(
+                        f"{path}, line {reader.line_num}, column {column}: "
+                        f"expected {len(columns)} fields, got {len(row)}"
+                    )
+                for name, text in zip(columns, row, strict=True):
+                    try:
+                        values[name].append(_decode(text, schema[name]))
+                    except (ValueError, OverflowError) as exc:
+                        raise ValueError(
+                            f"{path}, line {reader.line_num}, column {name}: {exc}"
+                        ) from exc
+        except csv.Error as exc:
+            raise ValueError(f"{path}, line {reader.line_num}: {exc}") from exc
+        except UnicodeDecodeError as exc:
+            raise ValueError(f"{path}: not a UTF-8 file ({exc.reason})") from exc
+    return pd.DataFrame(
+        {name: pd.Series(items, dtype=schema[name]) for name, items in values.items()}
+    )
+
+
+def _check_suffix(path: Path) -> None:
+    if path.suffix.lower() not in (".csv", ".parquet"):
+        raise ValueError("Expected a .csv or .parquet file")
+
+
+def read_export(
+    path: str | os.PathLike[str], *, kind: str | None = None
+) -> pd.DataFrame:
+    """Read one file written by export into a plain DataFrame with a fresh index.
+
+    Set kind to resolve an ambiguous schema. Classification licences, when
+    present, are available in the returned frame's attrs["driver_categories"].
+    """
+    source = Path(path)
+    _check_suffix(source)
+    if source.suffix.lower() == ".csv":
+        table = _read_csv(source, kind)
+    else:
+        table = pd.read_parquet(source, engine="pyarrow")
+        schema = _file_schema(list(table.columns), kind)
+        _check_dtypes(table, schema)
+        table = table.reset_index(drop=True)
+    if _CATEGORIES in table:
+        licences = table.pop(_CATEGORIES)
+        categories = {}
+        for line, (car, value) in enumerate(
+            zip(table["CarNumber"], licences, strict=True), 2
+        ):
+            if pd.notna(value):
+                try:
+                    categories[car] = _licences(json.loads(value))
+                except ValueError as exc:
+                    raise ValueError(
+                        f"{source}, line {line}, column DriverCategories: "
+                        "expected JSON mapping text names to text codes"
+                    ) from exc
+        table.attrs["driver_categories"] = categories
+    return table
+
+
+def _session_tables(session: Session) -> dict[str, pd.DataFrame]:
+    tables = {}
+    for kind in ("laps", "results", "weather", "track_status"):
+        try:
+            data = getattr(session, "weather_data" if kind == "weather" else kind)
+        except DataNotLoadedError:
+            continue
+        tables[kind] = _prepare(data, kind)
+    if not tables:
+        raise ValueError("Session has no loaded tables. Call Session.load() first.")
+    return tables
+
+
+def _link_or_copy(source: Path, target: Path) -> None:
+    try:
+        target.hardlink_to(source)
+    except FileExistsError:
+        raise
+    except OSError:
+        # Some shares have no hard links. Only clean up a file we created.
+        output = target.open("xb")
+        try:
+            with output, source.open("rb") as stream:
+                shutil.copyfileobj(stream, output)
+        except BaseException:
+            target.unlink()
+            raise
+
+
+class _RestoreError(OSError):
+    """Keep the staging directory for manual recovery."""
+
+
+def _publish(staging: Path, names: list[str], overwrite: bool) -> None:
+    folder = staging.parent
+    written: list[Path] = []
+    backups: dict[Path, Path] = {}
+    try:
+        for name in names:
+            source, target = staging / name, folder / name
+            if overwrite:
+                if len(names) > 1 and target.exists():
+                    backup = staging / (name + ".bak")
+                    shutil.copyfile(target, backup, follow_symlinks=False)
+                    backups[target] = backup
+                source.replace(target)
+            elif os.name == "nt":
+                source.rename(target)  # On Windows rename never replaces a file.
+            else:
+                _link_or_copy(source, target)
+            written.append(target)
+    except BaseException as exc:
+        failures = []
+        for target in reversed(written):
+            try:
+                if target in backups:
+                    backups[target].replace(target)
+                else:
+                    target.unlink()
+            except OSError:
+                failures.append(
+                    f"restore {target.name} from {backups[target]}"
+                    if target in backups
+                    else f"remove the new file {target}"
+                )
+        if failures:
+            raise _RestoreError(f"Could not {', or '.join(failures)}") from exc
+        raise
+
+
+def export(
+    data: Session | pd.DataFrame,
+    path: str | os.PathLike[str],
+    *,
+    format: str | None = None,
+    kind: str | None = None,
+    overwrite: bool = False,
+) -> Path:
+    """Save a complete table (.csv or .parquet) or a Session (directory).
+
+    Return the written file or directory path. Session format defaults to
+    "csv". For a table, kind checks the schema. Existing files require
+    overwrite=True. See docs/exports.md for supported schemas and limitations.
+    """
+    from endurancepy import __version__
+
+    if not isinstance(overwrite, bool):
+        raise TypeError("overwrite must be True or False")
+    target = Path(path)
+    if isinstance(data, Session):
+        if target.suffix.lower() in (".csv", ".parquet"):
+            raise ValueError(
+                "A session needs a directory path without .csv or .parquet"
+            )
+        if format is not None and not isinstance(format, str):
+            raise TypeError("Session format must be a string (csv or parquet)")
+        if kind is not None:
+            raise ValueError("kind is only for a single table")
+        suffix = "csv" if format is None else format.lower()
+        if suffix not in ("csv", "parquet"):
+            raise ValueError("Session format must be csv or parquet")
+        files = {
+            f"{key}.{suffix}": table for key, table in _session_tables(data).items()
+        }
+        folder = target
+    elif isinstance(data, pd.DataFrame):
+        if format is not None:
+            raise ValueError("Use the file suffix to select the format for a table")
+        _check_suffix(target)
+        files = {target.name: _prepare(data, kind)}
+        folder = target.parent
+    else:
+        raise TypeError("Expected a Session or a supported EndurancePy DataFrame")
+
+    names = list(files)
+    if isinstance(data, Session):
+        names.append("NOTICE.txt")
+    folder.mkdir(parents=True, exist_ok=True)
+    for name in names:
+        if not overwrite and (folder / name).exists():
+            raise FileExistsError(folder / name)
+
+    # Inherit the destination's permissions, including shared Windows ACLs.
+    staging = folder / f".endurancepy-{uuid4().hex}"
+    staging.mkdir()
+    cleanup = True
+    try:
+        for name, table in files.items():
+            _write_table(table, staging / name)
+        if isinstance(data, Session):
+            notice = _NOTICE.format(version=__version__, files=", ".join(files))
+            (staging / "NOTICE.txt").write_text(notice, encoding="utf-8")
+        _publish(staging, names, overwrite)
+    except _RestoreError:
+        cleanup = False
+        raise
+    finally:
+        if cleanup:
+            try:
+                shutil.rmtree(staging)
+            except OSError as exc:  # The export itself is done, or already failed.
+                LOGGER.warning("Could not remove temporary directory: %s", exc)
+    return target

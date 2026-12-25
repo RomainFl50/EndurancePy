@@ -49,6 +49,7 @@ src/endurancepy/
   standings.py       compute_standings, PointsScheme, POINTS_PRESETS
   _types.py          column schemas, empty columns, unclassified statuses
   track_status.py    flag timeline from the laps
+  exports.py         export / read_export and the fixed table schema registry
   cache.py           two-stage cache: raw HTTP (requests-cache/SQLite) +
                      parsed DataFrames (Parquet), namespaced by PARSER_VERSION
 tests/               offline suite + synthetic fixtures;

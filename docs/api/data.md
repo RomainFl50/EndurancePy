@@ -34,6 +34,13 @@
 .. autofunction:: endurancepy.read_weather
 ```
 
+## Exports
+
+```{eval-rst}
+.. autofunction:: endurancepy.export
+.. autofunction:: endurancepy.read_export
+```
+
 ## Cache
 
 ```{eval-rst}

@@ -16,6 +16,8 @@ from endurancepy.standings import PointsInput, Standings, compute_standings
 
 __all__ = ["Season", "get_season"]
 
+_SEASON_RESULTS = {"RoundNumber": "Int64", "EventName": "string", **RESULTS_COLUMNS}
+
 
 class Season:
     """A discovered schedule and its successfully loaded sessions."""
@@ -113,7 +115,7 @@ class Season:
             frame.insert(0, "RoundNumber", number)
             frame.insert(1, "EventName", event["EventName"])
             frames.append(frame)
-        types = {"RoundNumber": "Int64", "EventName": "string", **RESULTS_COLUMNS}
+        types = _SEASON_RESULTS
         if not frames:
             return pd.DataFrame(columns=list(types)).astype(types)
         return pd.concat(frames, ignore_index=True).astype(types)

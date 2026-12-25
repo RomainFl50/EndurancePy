@@ -37,6 +37,7 @@ from endurancepy.events import (
     get_session,
     list_seasons,
 )
+from endurancepy.exports import export, read_export
 from endurancepy.intervals import track_intervals
 from endurancepy.logger import enable_console_logging, set_log_level
 from endurancepy.pace import driver_pace
@@ -91,6 +92,7 @@ __all__ = [
     "driver_summary",
     "enable_console_logging",
     "entry_metadata",
+    "export",
     "format_laptime",
     "format_timedelta",
     "fuel_corrected",
@@ -107,6 +109,7 @@ __all__ = [
     "qualifying_vs_race",
     "read_analysis",
     "read_classification",
+    "read_export",
     "read_weather",
     "season_form",
     "set_log_level",

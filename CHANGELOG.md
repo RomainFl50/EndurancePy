@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- [CSV and Parquet exports](docs/exports.md) for sessions and fixed-schema
+  analyses, with `read_export` to restore values and pandas dtypes.
 - `race-analyst`, a Claude Code agent that answers questions about a race or a season
   with the package (`.claude/agents/race-analyst.md`). See the
   [README](README.md#ask-an-agent).
@@ -18,6 +20,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   [the guide](docs/plotting.md#one-class-of-a-large-field).
 - A [documentation site](https://romainfl50.github.io/EndurancePy/) with the guides, the
   API reference and these release notes, published with each version.
+
+### Security
+
+- Require PyArrow 14.0.1 or later for the [Parquet reader security fix
+  (CVE-2023-47248)](https://arrow.apache.org/blog/2023/11/09/14.0.1-release/).
 
 ## [0.7.0] - 2026-12-25
 

@@ -46,6 +46,7 @@ plotting.plot_strategy(session).show()
 - [Plotting](plotting.md): interactive charts, colours and styles
 - [Qualifying order](qualifying.md): one order per class from several sessions
 - [Season standings](standings.md): load a season and score it
+- [Save and reload tables](exports.md): CSV and Parquet files
 
 ## Reference
 
@@ -61,6 +62,7 @@ usage
 plotting
 qualifying
 standings
+exports
 ```
 
 ```{toctree}

@@ -114,6 +114,9 @@ session.weather_data
 session.track_status  # green / FCY / SC / code 60 / red
 ```
 
+Use [`export` and `read_export`](docs/exports.md) to save and reload session
+and analysis tables locally as CSV or Parquet for personal and research use.
+
 See the **[usage guide](docs/usage.md)**, the **[plotting gallery](docs/plotting.md)**
 and runnable **[examples/](examples/)** (scripts + a Jupyter notebook) for more.
 

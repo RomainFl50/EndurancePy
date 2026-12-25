@@ -115,9 +115,8 @@ Let people use the result without a notebook.
   HTML file that opens offline: strategy, race trace, gaps, pit stops, results.
   The CLI only wraps a `report(session)` function. The report holds charts and
   summary tables, not the full lap table, and credits the source.
-- **Exports** — CSV and Parquet for laps, results and strategy tables, for personal
-  and research use. Parquet keeps the types exactly; CSV comes with a reader that
-  restores them.
+- **[Exports](docs/exports.md) implemented** — CSV and Parquet for session and
+  fixed-schema analysis tables. Both formats have round-trip tests.
 - **Documentation site** — API reference, guides and gallery, built offline in CI.
   *Progress: guides, API reference and release notes are ready. The gallery follows.*
 - **Readable class charts** (done) — `highlight` on the race trace, gap and strategy
