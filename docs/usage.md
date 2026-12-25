@@ -172,6 +172,7 @@ session.track_status  # green / FCY / SC / code 60 / red timeline
 
 ```python
 ep.pit_stops(session)  # one row per visit to the pits
+ep.pit_stop_cost(session)  # estimated time lost per visit
 ep.stint_summary(session)  # pace and degradation per stint
 ep.driver_summary(session)  # pace and consistency per driver
 ep.lead_changes(session)
@@ -210,6 +211,34 @@ elapsed time between consecutive finishes by more than one second, the
 table adds the difference to that lap's crossings and all later ones.
 Lap 1 uses session time zero as its start. A missing lap or lap time at the
 stoppage can hide the shift and leave later comparisons unreliable.
+
+### Cost of a pit stop
+
+`PitTime` is the time spent in the pits, not the time lost. `pit_stop_cost`
+estimates the loss: in-lap plus out-lap, minus two reference laps of the same car.
+
+```python
+costs = ep.pit_stop_cost(session, window=5)
+green = costs[costs["Neutralised"].eq(False).fillna(False)]
+green.groupby("Class")["Cost"].median()
+```
+
+- `Reference` is the median of the car's clean green laps within `window` laps of the
+  visit (`ReferenceScope` is `"near"`). With fewer than 3 of them, it uses all those of
+  the race (`"race"`), whatever the weather then. `ReferenceLaps` counts them.
+- `Cost` covers everything that happened on the two laps: repairs, penalties, traffic
+  and mistakes too. Prefer a median over several stops to a single figure.
+- `Cost` is missing for an incomplete visit: retirement in the pits, unknown lap time,
+  in-lap on lap 1, or two in-laps in a row. It is also missing when the race was
+  stopped during the two laps (red flag, or a lap time that disagrees with the session
+  clock). A long repair keeps its cost.
+- The laps need `Time` and `TrackStatus` to recognise a stopped race (older seasons have
+  no flags). Without them, a visit during a stoppage can keep a cost that contains all of
+  it, and a valid visit after it can lose its own.
+- `Neutralised` tells whether any car recorded a neutralisation during the two laps, so
+  pass the whole field. It is missing, not false, when the source has no flags. Flags
+  are only sampled at the finish line, so the start of a neutralisation can still read
+  as green.
 
 ### Undercuts and overcuts
 

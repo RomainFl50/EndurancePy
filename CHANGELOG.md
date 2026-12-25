@@ -18,6 +18,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `track_intervals()` reports the time and signed lap difference to the car
   ahead at each sector end and the finish, with filters for cars, pairs and
   same-class traffic.
+- `pit_stop_cost`: an estimate of the time each pit visit cost, as in-lap plus
+  out-lap minus two representative clean laps of the same car. The reference lap is
+  part of the table. Visits under a recorded neutralisation are marked. Incomplete
+  visits, and those during which the race was stopped, get no estimate.
 - `undercuts()` compares same-class rivals across staggered pit stops, showing
   who was adjacent, the gaps, who gained time, order changes and recorded
   neutralisations.
