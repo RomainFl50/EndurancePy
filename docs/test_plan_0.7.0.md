@@ -210,10 +210,8 @@ avant de compter :
   Cadillac sont dans des rouges voisins ; Alpine, BMW et Peugeot dans des bleus voisins.
   Tirets et symboles suffisent-ils ?
 - **Le survol** : points, points de la manche, rang et victoires.
-- **La légende** : elle agit sur la **classe entière**. Ici, un clic sur une marque cache les
-  neuf lignes, un second les remontre, et un double clic ne change rien puisqu'il n'y a
-  qu'une classe. On ne peut donc pas isoler une marque ainsi ; `top=` réduit le nombre de
-  lignes. Est-ce gênant ?
+- **La légende** : ici, avec une seule classe, un clic cache la marque choisie et un double
+  clic l'isole. Avec plusieurs classes, le clic agit sur la classe entière.
 - **Le récit** : la forme des n° 6 et 8 et les gains de la n° 7 collent-ils au souvenir de
   la saison ?
 - **Le rythme** : les écarts entre marques sont plausibles, sans y lire la Balance of
