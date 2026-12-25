@@ -18,6 +18,7 @@ from endurancepy.alkamel.analysis import read_analysis
 
 TABLES: dict[str, Callable[[Any], pd.DataFrame]] = {
     "pit_stops": ep.pit_stops,
+    "undercuts": ep.undercuts,
     "stint_summary": ep.stint_summary,
     "stint_summary_all": lambda laps: ep.stint_summary(laps, green_only=False),
     "driver_summary": ep.driver_summary,
@@ -29,6 +30,8 @@ TABLES: dict[str, Callable[[Any], pd.DataFrame]] = {
     "track_intervals": ep.track_intervals,
     "time_lost": ep.time_lost,
     "driver_pace": lambda laps: ep.driver_pace([laps]),
+    "day_night_pace": ep.day_night_pace,
+    "best_worst_stints": ep.best_worst_stints,
 }
 
 RACE = reference.synthetic_race(1, cars=6, laps=30)

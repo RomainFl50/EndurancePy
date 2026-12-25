@@ -45,7 +45,8 @@ CACHE_ENV_VAR = "ENDURANCEPY_CACHE"
 
 #: Bumped whenever the parsed data changes (schema, or which file a session name
 #: resolves to), to invalidate stage-2 files. 2: ``FP2`` could hold ``FP1``.
-PARSER_VERSION = 2
+#: 3: ``LapStartDate`` was empty, and ``Hour`` wrong up to 2015.
+PARSER_VERSION = 3
 
 _HTTP_CACHE_NAME = "endurancepy_http_cache"
 #: SQLite's own temporary files, next to the database.
@@ -86,6 +87,19 @@ def _patiently(action: Callable[[], _T]) -> _T:
         except PermissionError:
             time.sleep(0.02 * 2**attempt)
     return action()
+
+
+def _read_table(path: Path) -> pd.DataFrame:
+    """Read a Parquet file that PyArrow opens itself.
+
+    Given a path, pandas before 3.1 passes PyArrow a Python file. PyArrow's I/O
+    threads then release Python buffers, possibly after the read has returned; if
+    the interpreter is exiting by then, Python before 3.14 ends the thread inside a
+    C++ destructor, which aborts the process ("terminate called without an active
+    exception").
+    """
+    with pa.OSFile(str(path)) as file:
+        return pd.read_parquet(file)
 
 
 def _is_damaged(exc: sqlite3.Error) -> bool:
@@ -377,7 +391,7 @@ class Cache:
     @classmethod
     def load_dataframe(cls, key: str) -> pd.DataFrame | None:
         """Load a parsed ``DataFrame`` for ``key``, or ``None`` if absent/disabled."""
-        return cls._load(cls._entry_path(key, ".parquet"), pd.read_parquet)
+        return cls._load(cls._entry_path(key, ".parquet"), _read_table)
 
     @classmethod
     def save_metadata(cls, key: str, metadata: dict[str, Any]) -> Path | None:

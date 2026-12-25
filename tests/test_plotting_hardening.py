@@ -287,6 +287,10 @@ def test_all_charts_survive_hostile_inputs_without_mutating() -> None:
     ]
     calls = [
         ("plot_strategy", lambda d: plotting.plot_strategy(d)),
+        (
+            "plot_strategy_stop_durations",
+            lambda d: plotting.plot_strategy(d, show_stop_durations=True),
+        ),
         ("plot_lap_evolution", lambda d: plotting.plot_lap_evolution(d)),
         ("plot_pace", lambda d: plotting.plot_pace(d)),
         ("plot_pace_violin", lambda d: plotting.plot_pace(d, kind="violin")),
@@ -298,6 +302,10 @@ def test_all_charts_survive_hostile_inputs_without_mutating() -> None:
         ("plot_gap", lambda d: plotting.plot_gap(d)),
         ("plot_gap_in_class", lambda d: plotting.plot_gap(d, in_class=True)),
         ("plot_race_trace", lambda d: plotting.plot_race_trace(d)),
+        (
+            "plot_race_trace_undercuts",
+            lambda d: plotting.plot_race_trace(d, undercuts=True),
+        ),
         ("plot_fastest_laps", lambda d: plotting.plot_fastest_laps(d)),
         ("plot_stint_pace", lambda d: plotting.plot_stint_pace(d)),
         ("plot_stint_pace_car", lambda d: plotting.plot_stint_pace(d, car="7")),

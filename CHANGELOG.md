@@ -9,12 +9,41 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Session dates.** `LapStartDate` is filled for sessions found in the archive,
+  also over midnight and through a red flag that stops the session clock. For a
+  local file, give the day: `load(source=..., date="2024-06-15")` or
+  `read_analysis(..., date=...)`. `Session.start` and `Session.observed_duration`
+  give the real start and length of a loaded session, as opposed to the scheduled
+  ones of `Event.get_sessions()`. Parsed sessions in the cache are rebuilt once.
 - `track_intervals()` reports the time and signed lap difference to the car
   ahead at each sector end and the finish, with filters for cars, pairs and
   same-class traffic.
+- `pit_stop_cost`: an estimate of the time each pit visit cost, as in-lap plus
+  out-lap minus two representative clean laps of the same car. The reference lap is
+  part of the table. Visits under a recorded neutralisation are marked. Incomplete
+  visits, and those during which the race was stopped, get no estimate.
+- `undercuts()` compares same-class rivals across staggered pit stops, showing
+  who was adjacent, the gaps, who gained time, order changes and recorded
+  neutralisations.
+- `day_night_pace` and `best_worst_stints` (`endurancepy.drivers`): per-driver
+  day vs night median pace and lap counts (using `Hour` with configurable night
+  hours, matching `plotting.add_day_night`) and each driver's fastest and
+  slowest eligible stints by median pace.
+- `plot_strategy` gives the duration of the stop that ended each stint in its
+  hover, and writes it on the bars with `show_stop_durations=True`.
+- `plot_race_trace(undercuts=True)` marks the pit exchanges where two adjacent
+  cars of a class swapped places. A filtered `undercuts()` table can be passed
+  instead.
 
 ### Fixed
 
+- **`Hour` in files up to 2015**, which give the time of day to the minute: `15:01`
+  was read as 15 minutes past midnight, so `add_day_night` shaded those races
+  as night from start to finish. An impossible time of day (`25:05:00`) is now
+  missing instead of wrapped.
+- On Linux, a script that ended just after loading a session from the cache could
+  abort with `terminate called without an active exception` (exit code -6). It was
+  seen with Python 3.10 and pandas 2.3. The loaded data was not affected.
 - **Breaking label change** — Al Kamel `SF` now yields `SafetyCar` instead of
   `SlowZone` in `Session.track_status["Status"]` and `status_for_flag()`.
   Update filters on the derived status to use `SafetyCar`. The raw lap flags

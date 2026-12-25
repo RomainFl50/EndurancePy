@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
+import pandas as pd
 
 from endurancepy.plotting._common import (
     _car_axis_height,
@@ -14,6 +15,7 @@ from endurancepy.plotting._common import (
     _format_seconds_list,
     _has_columns,
     _import_go,
+    _is_flag,
     _laps_frame,
     _to_timedelta_series,
 )
@@ -25,8 +27,50 @@ if TYPE_CHECKING:
     import plotly.graph_objects as go
 
 
+#: Height in pixels of a car's row that leaves room for text inside the bars.
+_LABELLED_ROW = 28
+
+#: No-break spaces that keep a label clear of the driver-change carets around it.
+_CARET_GAP = "\u00a0\u00a0"
+
+
+def _stint_stops(frame: pd.DataFrame) -> dict[tuple[str, int], tuple[str, str]]:
+    """``(car, stint)`` -> label and hover line of the stop that ended it."""
+    if "PitInTime" not in frame.columns:
+        return {}
+    # A blank text is not a time in the pits, so it is not a stop either.
+    in_lap = _to_timedelta_series(frame["PitInTime"]).notna()
+    stops = frame[in_lap].sort_values("_lap", kind="stable")
+    if "PitTime" in stops.columns:
+        durations = _to_timedelta_series(stops["PitTime"])
+        seconds = durations.dt.total_seconds().to_numpy(dtype="float64")
+    else:
+        seconds = np.full(len(stops), np.nan)
+
+    found: dict[tuple[str, int], tuple[str, str]] = {}
+    for car, stint, lap, short, exact in zip(
+        stops["_car"],
+        stops["_stint"],
+        stops["_lap"],
+        _format_seconds_list(seconds, millis=False),
+        _format_seconds_list(seconds),
+        strict=True,
+    ):
+        # One stop ends a stint, but a hand-made table can hold several.
+        label, hover = found.get((car, stint), ("", ""))
+        found[car, stint] = (
+            " + ".join(filter(None, (label, short))),
+            f"{hover}<br>Pit stop on lap {lap}: {exact or 'N/A'}",
+        )
+    return found
+
+
 def plot_strategy(
-    source: Any, *, title: str = "Race strategy", show_driver_changes: bool = True
+    source: Any,
+    *,
+    title: str = "Race strategy",
+    show_driver_changes: bool = True,
+    show_stop_durations: bool = False,
 ) -> go.Figure:
     """Stint / strategy chart: one bar per stint, per car, coloured by class.
 
@@ -40,13 +84,23 @@ def plot_strategy(
     show_driver_changes:
         Mark each driver change (a stint that starts with a different driver) with
         a caret at the stint's first lap.
+    show_stop_durations:
+        Write the time in the pits (``PitTime``) at the end of the stint that the
+        stop closes. Labels too wide for their bar are hidden until you zoom in.
 
     Each car gets a horizontal bar per stint along the lap axis; the gaps/borders
     between a car's bars mark its pit stops. Bars are coloured by class (one
     legend entry per class, click to toggle) and the hover shows the stint's
-    driver(s) and lap range. Returns a :class:`plotly.graph_objects.Figure`.
+    driver(s), lap range and the stop that ended it (``N/A`` when its duration is
+    unknown). Returns a :class:`plotly.graph_objects.Figure`.
+
+    Raises ``ValueError`` if ``show_stop_durations`` is not a boolean.
     """
     go = _import_go()
+    if not _is_flag(show_stop_durations):
+        raise ValueError(
+            f"show_stop_durations must be True or False, not {show_stop_durations!r}"
+        )
     frame = _laps_frame(source)
     if frame.empty or not _has_columns(frame, "CarNumber", "LapNumber", "Stint"):
         return go.Figure(layout={"title": title})
@@ -95,6 +149,14 @@ def plot_strategy(
             for c, s in zip(stints["_car"], stints["_stint"], strict=True)
         ]
 
+    stops = _stint_stops(frame)
+    ended = [
+        stops.get(key, ("", ""))
+        for key in zip(stints["_car"], stints["_stint"], strict=True)
+    ]
+    stints["label"] = [label for label, _ in ended]
+    stints["hover"] = [hover for _, hover in ended]
+
     # Order the car axis by class, then numeric car number (top-down).
     car_class = stints.groupby("_car")["klass"].last()
     cars = sorted(car_class.index, key=lambda c: (str(car_class[c]), _car_sort_key(c)))
@@ -110,6 +172,7 @@ def plot_strategy(
                 rows["laps"].astype(int).tolist(),
                 first.tolist(),
                 last.tolist(),
+                rows["hover"].tolist(),
                 strict=True,
             )
         )
@@ -131,10 +194,19 @@ def plot_strategy(
                     "Car %{y} · %{fullData.name}<br>"
                     "Stint %{customdata[0]} — laps %{customdata[3]}–%{customdata[4]} "
                     "(%{customdata[2]})<br>"
-                    "%{customdata[1]}<extra></extra>"
+                    "%{customdata[1]}%{customdata[5]}<extra></extra>"
                 ),
             }
         )
+        if show_stop_durations:
+            traces[-1] |= {
+                "text": [
+                    text and f"{_CARET_GAP}{text}{_CARET_GAP}" for text in rows["label"]
+                ],
+                "textposition": "inside",
+                "insidetextanchor": "end",
+                "textangle": 0,
+            }
 
     if show_driver_changes:
         ordered = stints.sort_values(["_car", "_stint"])
@@ -176,6 +248,13 @@ def plot_strategy(
         legend_title="Class",
         height=_car_axis_height(len(cars)),
     )
+    if show_stop_durations:
+        # Plotly fits the text to the bar, so the default bars are too thin for it.
+        fig.update_layout(
+            uniformtext={"mode": "hide", "minsize": 8},
+            bargap=0.1,
+            height=_car_axis_height(len(cars), row=_LABELLED_ROW),
+        )
     fig.update_xaxes(rangemode="tozero")
     fig.update_yaxes(
         type="category",

@@ -25,6 +25,7 @@ from endurancepy.alkamel.analysis import read_analysis
 from endurancepy.alkamel.classification import read_classification
 from endurancepy.alkamel.weather import read_weather
 from endurancepy.cache import Cache
+from endurancepy.drivers import best_worst_stints, day_night_pace
 from endurancepy.events import (
     Event,
     EventSchedule,
@@ -37,6 +38,7 @@ from endurancepy.events import (
 from endurancepy.intervals import track_intervals
 from endurancepy.logger import enable_console_logging, set_log_level
 from endurancepy.pace import driver_pace
+from endurancepy.pit_cost import pit_stop_cost
 from endurancepy.season import Season, get_season
 from endurancepy.standings import (
     POINTS_PRESETS,
@@ -53,6 +55,7 @@ from endurancepy.strategy import (
     stint_summary,
     time_lost,
 )
+from endurancepy.undercut import undercuts
 from endurancepy.utils import format_laptime, format_timedelta
 
 try:
@@ -71,7 +74,9 @@ __all__ = [
     "Standings",
     "__version__",
     "battles",
+    "best_worst_stints",
     "compute_standings",
+    "day_night_pace",
     "driver_pace",
     "driver_summary",
     "enable_console_logging",
@@ -84,6 +89,7 @@ __all__ = [
     "get_session",
     "lead_changes",
     "list_seasons",
+    "pit_stop_cost",
     "pit_stops",
     "read_analysis",
     "read_classification",
@@ -92,4 +98,5 @@ __all__ = [
     "stint_summary",
     "time_lost",
     "track_intervals",
+    "undercuts",
 ]

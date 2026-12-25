@@ -30,14 +30,14 @@ session.load()
 
 | Function | What it shows |
 |---|---|
-| `plot_strategy(session)` | Stint/strategy Gantt — one bar per stint per car; borders mark pit stops; driver changes marked. |
+| `plot_strategy(session, show_stop_durations=False)` | Stint/strategy Gantt — one bar per stint per car; borders mark pit stops; driver changes marked; the hover gives the duration of the stop that ended the stint. |
 | `plot_pit_stops(session)` | A bubble per pit stop (x = in-lap, y = car, size = time in the pits). |
 | `plot_lap_evolution(session)` | Lap time vs lap, one line per car (clock axis; switches to `H:MM:SS` when laps exceed one hour). |
 | `plot_pace(session, kind="box"\|"violin")` | Lap-time distribution per class. |
 | `plot_stint_pace(session, car=...)` | Lap time vs lap-in-stint — tyre/fuel degradation (pass `car` to isolate and distinguish each stint). |
 | `plot_position_evolution(session, in_class=False)` | Position lap-by-lap (P1 on top). |
 | `plot_gap(session, in_class=False)` | Gap to the (class) leader over the laps (leader on top). |
-| `plot_race_trace(session)` | Cumulative delta to a constant reference pace. |
+| `plot_race_trace(session, undercuts=False)` | Cumulative delta to a constant reference pace, with undercuts and overcuts marked on request. |
 | `plot_fastest_laps(session)` | Each car's official best lap as a bar (delta to overall best); a car without one is left out. |
 | `plot_driver_comparison(session, car, kind="box"\|"violin")` | Pace distribution per driver in a crew. |
 | `plot_top_speeds(session)` | Top-speed (km/h) distribution per class. |
@@ -53,6 +53,42 @@ plotting.add_track_status(fig, session)
 plotting.add_day_night(fig, session)
 fig.write_html("race_trace.html")
 ```
+
+### Stop durations on the strategy chart
+
+```python
+plotting.plot_strategy(session, show_stop_durations=True).show()
+```
+
+This writes the time in the pits (`PitTime`) at the end of the stint that the stop
+closes, on taller rows. A label too wide for its bar is hidden rather than
+squeezed: zoom in to see it. The hover always gives the exact time, or `N/A` when
+the source has none.
+
+### Undercuts on the race trace
+
+```python
+plotting.plot_race_trace(session, undercuts=True).show()
+
+# Or choose the exchanges yourself
+exchanges = ep.undercuts(session, max_gap="10s")
+green = exchanges[exchanges["OrderChanged"] & exchanges["Neutralised"].eq(False)]
+gt3 = session.laps.pick_classes("LMGT3")
+plotting.plot_race_trace(gt3, undercuts=green).show()
+```
+
+`True` keeps the [exchanges](usage.md#undercuts-and-overcuts) where two adjacent
+cars of a class swapped places. A triangle means that the first stopper gained
+time (an undercut), a diamond that the second did (an overcut). Each mark is on
+the line of the car that gained, on the lap after the second stop, where the gap
+is measured again. The hover gives both in-laps, the gaps before and after, the
+gain and whether a neutralisation was recorded.
+
+Build the table from the full session, as above, before you plot one class: rivals
+and flags come from every car. An exchange is skipped when the car that gained is
+not plotted on that lap; its rival may be absent. A table with missing or invalid
+values raises `ValueError`. The marks follow the plotted line, which uses the raw session clock. The
+gaps in the hover also correct for time that this clock omits during a stoppage.
 
 ## Colours & styles
 

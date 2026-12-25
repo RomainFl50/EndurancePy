@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from numbers import Real
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
@@ -13,6 +14,7 @@ from endurancepy.plotting._common import (
     _duration_axis_data,
     _has_columns,
     _import_go,
+    _is_flag,
     _lap_array,
     _prep,
     _to_timedelta_series,
@@ -20,6 +22,8 @@ from endurancepy.plotting._common import (
 from endurancepy.plotting.colors import (
     get_car_style,
 )
+from endurancepy.undercut import _DTYPES
+from endurancepy.undercut import undercuts as find_undercuts
 from endurancepy.utils import format_timedelta
 
 if TYPE_CHECKING:
@@ -207,15 +211,190 @@ def plot_gap(
     return fig
 
 
-def plot_race_trace(source: Any, *, title: str = "Race trace") -> go.Figure:
+#: Columns (and dtypes) of :func:`endurancepy.undercuts` that the marks need.
+_UNDERCUT_DTYPES = {k: v for k, v in _DTYPES.items() if k != "Class"}
+
+#: Legend name and symbol of a mark, by the car that gained time. When one point
+#: ends several exchanges, the first of these keys that applies names its mark.
+_UNDERCUT_MARKS = {
+    "first": ("First stopper gained", "triangle-up"),
+    "second": ("Second stopper gained", "diamond"),
+    "none": ("No time gained", "circle"),
+}
+
+
+def _is_bare_number(value: object) -> bool:
+    """Whether ``value`` is a unitless number or numeric string."""
+    if isinstance(value, Real) and not isinstance(value, np.timedelta64):
+        return True
+    if isinstance(value, str):
+        try:
+            float(value)
+        except ValueError:
+            return False
+        return True
+    return False
+
+
+def _durations(values: pd.Series) -> pd.Series:
+    """Durations or their text; a bare number has no unit, so it is refused."""
+    if any(_is_bare_number(v) for v in values):
+        raise TypeError("numbers are not durations")
+    return _to_timedelta_series(values)
+
+
+def _checked_undercuts(table: Any) -> pd.DataFrame:
+    """The columns of an undercut table with their dtypes, or ``ValueError``."""
+    if not isinstance(table, pd.DataFrame):
+        raise ValueError(
+            "undercuts must be True, False or a table from endurancepy.undercuts(), "
+            f"not {table!r}"
+        )
+    absent = [name for name in _UNDERCUT_DTYPES if name not in table.columns]
+    if absent:
+        raise ValueError(f"undercuts has no column {', '.join(absent)}")
+
+    columns = {}
+    for name, dtype in _UNDERCUT_DTYPES.items():
+        values = table[name].astype("object").reset_index(drop=True)
+        values = values.where(values.notna(), None)
+        try:
+            if dtype.startswith("timedelta64"):
+                typed = _durations(values)
+            else:
+                if dtype == "Int64" and any(_is_flag(v) for v in values):
+                    raise TypeError("booleans are not lap numbers")
+                typed = values.astype(dtype)
+        except (TypeError, ValueError, OverflowError) as exc:
+            raise ValueError(f"undercuts has invalid values in {name}") from exc
+        if dtype == "string":
+            typed = typed.str.strip()
+        # No car gains when the gap is unchanged, and flags can be unknown.
+        if name not in ("GainedBy", "Neutralised") and (
+            typed.isna().any() or (dtype == "string" and typed.eq("").any())
+        ):
+            raise ValueError(f"undercuts has missing or invalid values in {name}")
+        columns[name] = typed
+
+    checked = pd.DataFrame(columns)
+    gained = checked["GainedBy"]
+    known = gained.eq(checked["FirstCar"]) | gained.eq(checked["SecondCar"])
+    if not (known | gained.isna()).all():
+        raise ValueError("undercuts has a GainedBy that is not one of its two cars")
+    if (gained.isna() & checked["TimeGained"].ne(pd.Timedelta(0))).any():
+        raise ValueError("undercuts has a missing GainedBy with non-zero TimeGained")
+    return checked
+
+
+def _undercut_hover(row: Any, gained: str) -> str:
+    """Describe one exchange; ``gained`` is a key of ``_UNDERCUT_MARKS``."""
+    first, second = row.FirstCar, row.SecondCar
+    before, after = row.GapBefore.total_seconds(), row.GapAfter.total_seconds()
+    if gained == "none":
+        gain = "No time gained"
+    else:
+        winner = first if gained == "first" else second
+        gain = f"#{winner} gained {row.TimeGained.total_seconds():.3f}s"
+    order = "order changed" if row.OrderChanged else "same order"
+    apart = "" if row.Adjacent else ", not adjacent"
+    if pd.isna(row.Neutralised):
+        flags = "Neutralisation unknown"
+    else:
+        flags = "Neutralised" if row.Neutralised else "Not neutralised"
+    return (
+        f"#{first} (in on lap {row.FirstLap}) vs #{second} (in on lap {row.SecondLap})"
+        f"<br>Gap of #{first}: {before:+.3f}s → {after:+.3f}s (+ is behind)"
+        f"<br>{gain}, {order}{apart}"
+        f"<br>{flags}"
+    )
+
+
+def _add_undercuts(fig: Any, frame: pd.DataFrame, table: pd.DataFrame) -> None:
+    """Mark each exchange on the ``_trace`` line of the car that gained time.
+
+    ``table`` comes from :func:`_checked_undercuts`. The mark is on the lap after the
+    second stop, where the gap is measured again. An exchange is skipped when that
+    point is not drawn; the rival need not be.
+    """
+    points = dict(
+        zip(
+            zip(frame["_car"], frame["LapNumber"], strict=True),
+            frame["_trace"],
+            strict=True,
+        )
+    )
+    klass = frame.groupby("_car")["_klass"].last()
+    # Several exchanges can end at one point: a single mark tells them all.
+    texts: dict[tuple[str, int, float], list[str]] = {}
+    outcomes: dict[tuple[str, int, float], set[str]] = {}
+    for row in table.itertuples(index=False):
+        if pd.isna(row.GainedBy):
+            car, gained = row.FirstCar, "none"
+        else:
+            car = row.GainedBy
+            gained = "first" if car == row.FirstCar else "second"
+        lap = row.SecondLap + 1
+        if (car, lap) not in points:
+            continue
+        point = (klass[car], lap, points[car, lap])
+        texts.setdefault(point, []).append(_undercut_hover(row, gained))
+        outcomes.setdefault(point, set()).add(gained)
+
+    marks: dict[tuple[str, str], list[tuple[str, int, float]]] = {}
+    for point, found in outcomes.items():
+        gained = next(key for key in _UNDERCUT_MARKS if key in found)
+        marks.setdefault((point[0], gained), []).append(point)
+
+    traces = []
+    for (group, gained), at in sorted(marks.items()):
+        name, symbol = _UNDERCUT_MARKS[gained]
+        traces.append(
+            {
+                "type": "scatter",
+                "x": np.array([lap for _, lap, _ in at], dtype=np.int32),
+                "y": [y for _, _, y in at],
+                "mode": "markers",
+                "name": name,
+                "legendgroup": group,
+                "marker": {
+                    "symbol": symbol,
+                    "color": "#111111",
+                    "size": 10,
+                    "line": {"color": "#FFFFFF", "width": 1.2},
+                },
+                "customdata": ["<br><br>".join(texts[point]) for point in at],
+                "hovertemplate": "%{customdata}<extra></extra>",
+            }
+        )
+    fig.add_traces(traces)
+
+
+def plot_race_trace(
+    source: Any,
+    *,
+    title: str = "Race trace",
+    undercuts: bool | pd.DataFrame = False,
+) -> go.Figure:
     """Cumulative delta to a constant reference pace, one line per car.
 
     The reference is the field's median lap time; the y value is
     ``lap × reference − elapsed`` (seconds), so a rising line is gaining on the
     reference pace and a falling line is losing — isolating pace from the leader's
     own drift.
+
+    ``undercuts=True`` marks the pit exchanges where two adjacent cars of a class
+    swapped places (see :func:`endurancepy.undercuts`). Pass a table from that
+    function, filtered as you like, to choose the exchanges. Each mark is on the
+    line of the car that gained time, on the lap after the second stop, and its
+    hover gives both in-laps, the gaps, the gain and any neutralisation. An
+    exchange is skipped when ``source`` does not have that car on that lap; the
+    rival may be absent.
+
+    Raises ``ValueError`` if ``undercuts`` is neither a boolean nor such a table,
+    or if the table has missing or invalid values.
     """
     go = _import_go()
+    chosen = None if _is_flag(undercuts) else _checked_undercuts(undercuts)
     fig = go.Figure(layout={"title": title})
     frame = _prep(source)
     if frame.empty or not _has_columns(frame, "Time", "LapTime"):
@@ -239,6 +418,11 @@ def plot_race_trace(source: Any, *, title: str = "Race trace") -> go.Figure:
         mode="lines",
         hovertemplate="Car %{fullData.name}<br>Lap %{x} · Δ%{y:+.1f}s<extra></extra>",
     )
+    if chosen is None and undercuts:
+        table = find_undercuts(source)
+        chosen = _checked_undercuts(table[table["Adjacent"] & table["OrderChanged"]])
+    if chosen is not None:
+        _add_undercuts(fig, frame, chosen)
     fig.update_layout(
         xaxis_title="Lap",
         yaxis_title=f"Δ to {format_timedelta(reference)} ref pace (s)",

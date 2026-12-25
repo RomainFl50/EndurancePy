@@ -149,9 +149,14 @@ def _validate_dist_kind(kind: str) -> None:
         raise ValueError(f"Unknown kind {kind!r}; expected 'box' or 'violin'.")
 
 
-def _car_axis_height(n_cars: int) -> int:
+def _is_flag(value: Any) -> bool:
+    """``True`` for a real boolean, numpy's included."""
+    return isinstance(value, (bool, np.bool_))
+
+
+def _car_axis_height(n_cars: int, *, row: int = 22) -> int:
     """Sensible figure height so horizontal car-axis labels stay readable."""
-    return max(320, 22 * n_cars + 140)
+    return max(320, row * n_cars + 140)
 
 
 def _lap_array(series: pd.Series) -> np.ndarray:
