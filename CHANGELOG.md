@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `season_form()` tracks finishes and race pace by car, crew or manufacturer.
+  `qualifying_vs_race()` compares qualifying order with finish and qualifying
+  time with median race pace. Both preserve calendar gaps and work with
+  classifications alone. See [season trends](docs/usage.md#season-trends).
 - `qualifying_order()` combines the qualifying and Hyperpole sessions of a round into
   one order per class, from an event or from loaded results. It handles classes that
   qualify separately, two Hyperpole stages and rounds with two races (`race=`).

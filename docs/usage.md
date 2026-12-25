@@ -426,6 +426,83 @@ order.issues  # missing or contradictory sessions, () if none
 A round with two races needs `race=1` or `race=2`. See the
 [rules, the inputs and the checks](qualifying.md).
 
+## Season trends
+
+Follow a car through the loaded races, keeping the original calendar numbers.
+
+```python
+season = ep.get_season(2024, "WEC")
+season.load()
+cars = ep.season_form(season)
+cars.loc[cars.CarNumber == "6", [
+    "RoundNumber", "EventName", "FinishPositionInClass",
+    "FinishChangeInClass", "RaceMedianLap", "ClassPaceGapPct",
+]]
+
+makes = ep.season_form(season, by="Manufacturer")
+crews = ep.season_form(season, by="Crew")
+comparison = ep.qualifying_vs_race(season)  # downloads qualifying orders
+comparison.loc[comparison.CarNumber == "7", [
+    "EventName", "QualifyingPositionInClass", "FinishPositionInClass",
+    "PlacesGainedInClass", "QualifyingBestLap", "RaceToQualifyingDelta",
+    "RaceToQualifyingPct",
+]]
+```
+
+In `season_form`, a positive `FinishChangeInClass` means a better class finish
+than in the previous calendar round. A missing round breaks the comparison.
+Classes and manufacturers ignore case, accents and surrounding whitespace.
+Crews also ignore driver order and word order within each driver's name.
+The latest spelling is used throughout. Entries without the
+requested name are omitted. `Cars` counts all entries in the group. The best
+classified car supplies the finish and status. When none finishes, the first
+entry supplies the status. Pace gives each timed car one vote, taking the
+median of car medians, including cars that retired. `ClassPaceGap` measures
+the difference to the fastest **car median** in that round and class.
+`ClassPaceGapPct` expresses it as a percentage of that median.
+
+In `qualifying_vs_race`, `PlacesGainedInClass` subtracts the class finish from
+the qualifying place. The overall equivalent, `PlacesGained`, needs a published
+overall qualifying position. Grid drops and penalties can change the starting
+order. A missing qualifying position leaves the gain unknown. Retired and
+other unclassified cars have no finish or gain, even with a numeric result
+order. Results derived from laps alone cannot identify retirements.
+
+Both tables use timed laps without pit entries or exits that started and ended
+under green, excluding lap one. With no flags, all clean laps after lap one
+count. `green_only=False` includes the opening lap and neutralisations and
+falls back to timed laps for cars with no clean laps. `RaceBestLap` is the
+minimum of the selected laps, which may include deleted times. Loading with
+`laps=False` keeps the results and leaves race pace missing.
+
+`RaceToQualifyingDelta` is `RaceMedianLap - QualifyingBestLap`, using the
+time from [the qualifying order](qualifying.md). `RaceToQualifyingPct` divides
+that gap by the qualifying time and multiplies by 100. At Imola in 2024,
+car 7 qualified sixth in class and won (+5). Its median of 1:34.073 was
+3.663 seconds (+4.05%) slower than its qualifying time of 1:30.410.
+Weather, traffic, safety cars and strategy can all affect this comparison.
+
+### Offline and double-header comparisons
+
+Both functions also accept a sequence of loaded sessions or results tables
+(numbered from one), or a mapping keyed by round number or event name.
+Use numeric keys to preserve gaps and supply optional `round_names` in
+increasing round order. A named mapping is numbered from one in insertion
+order. A plain results table supplies finishes only.
+For these inputs, pass one qualifying order per round, keyed the same way
+or in the same order. Use `None` for a missing order. Supplying orders also
+prevents downloads for a `Season`. Otherwise unavailable orders are logged
+and their race rows kept.
+
+```python
+event = ep.get_event(2025, "ASLMS", "Sepang")
+# race1 and race2 are loaded sessions from this event
+orders = [ep.qualifying_order(event, race=i) for i in (1, 2)]
+weekend = ep.qualifying_vs_race(
+    [race1, race2], orders, round_names=["Race 1", "Race 2"]
+)
+```
+
 ## Seasons, charts and data limits
 
 - [Season loading and championship standings](standings.md)

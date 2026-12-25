@@ -62,6 +62,7 @@ from endurancepy.strategy import (
     stint_summary,
     time_lost,
 )
+from endurancepy.trends import qualifying_vs_race, season_form
 from endurancepy.undercut import undercuts
 from endurancepy.utils import format_laptime, format_timedelta
 
@@ -103,9 +104,11 @@ __all__ = [
     "pit_stop_cost",
     "pit_stops",
     "qualifying_order",
+    "qualifying_vs_race",
     "read_analysis",
     "read_classification",
     "read_weather",
+    "season_form",
     "set_log_level",
     "stint_summary",
     "time_lost",
