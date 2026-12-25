@@ -132,8 +132,9 @@ Available today:
 Next:
 
 - [ ] 0.6.0: pit-stop cost, undercuts, on-track intervals, day and night pace
-- [ ] 0.7.0: season trends, race report and CLI, exports, documentation site
-- [ ] 0.8.0: coverage checks and API freeze, then 1.0.0
+- [ ] 0.7.0: season trends, qualifying order, driver categories and entry metadata
+- [ ] 0.8.0: race report and CLI, exports, documentation site
+- [ ] 0.9.0: coverage checks and API freeze, then 1.0.0
 - [ ] Live timing, if a public stream can be used
 
 See **[ROADMAP.md](ROADMAP.md)** for the detailed plan and the plotting library

@@ -126,11 +126,12 @@ Every change, however small, goes through the same pipeline — never commit to
    create the branch: `X.Y.Z-<slug>` for a milestone (e.g. `0.4.0-strategy`),
    `<type>/<slug>` (`feat/…`, `fix/…`, `docs/…`, `chore/…`) for anything
    smaller. One branch = one purpose; don't mix a milestone with drive-by fixes.
-2. **Test-first.** Extend the offline suite (synthetic fixtures) with the
-   failing test, then implement. The suite stays green throughout.
-3. **Local gate before every push** (mirrors CI):
+2. **Test-first.** For a change of behaviour, extend the offline suite (synthetic
+   fixtures) with the failing test, then implement. Pushed commits stay green.
+3. **Local gate before every push** (CI also runs other Python and dependency
+   versions, and the wheel without extras):
    `python -m ruff format . && python -m ruff check . && python -m mypy src &&
-   python -m pytest -q -n auto`.
+   python -m pytest -q -n auto --cov=endurancepy --cov-fail-under=90`.
 4. **Docs ride in the same branch**: `CHANGELOG.md` (`## [Unreleased]`),
    `ROADMAP.md`, and — for a feature milestone — the manual test plan
    (`docs/test_plan_<version>.md`) plus its notebook in `examples/`.

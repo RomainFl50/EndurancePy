@@ -110,9 +110,7 @@ selection without a marked lap, such as one stint, gives `None`. Use
 You can also parse a file directly, without a `Session`:
 
 ```python
-from endurancepy.alkamel.analysis import read_analysis
-
-laps = read_analysis("path/to/23_Analysis_Race.CSV")
+laps = ep.read_analysis("path/to/23_Analysis_Race.CSV")
 ```
 
 ## Classification & track status
