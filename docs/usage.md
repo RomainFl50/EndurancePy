@@ -142,7 +142,8 @@ laps = ep.read_analysis("23_Analysis_Race.CSV", date="2024-05-11")
 ```
 
 A start time to within 12 hours works too, for a session around midnight. A
-`datetime` or `Timestamp` at 00:00 means midnight, not the whole day.
+`datetime` or `Timestamp` at 00:00 is refused, because it can mean the day or
+midnight: pass its `.date()` for the day, or `"2024-06-15 00:00"` for midnight.
 
 Files up to 2015 give the time of day to the minute, so their dates can be off by up
 to a minute. A lap without a lap time, session time or time of day has no date.

@@ -385,15 +385,16 @@ class Session:
         date:
             Only for the laps of ``source``: the day the session started
             (``"2024-06-15"``), or its local start time to within 12 hours. A
-            ``datetime`` at 00:00 means midnight, not the whole day. A file does not
-            contain its date, and ``LapStartDate`` and ``start`` are ``NaT`` without
-            it. Sessions found in the archive are dated automatically.
+            ``datetime`` at 00:00 is refused: pass its ``.date()`` for the day, or
+            ``"2024-06-15 00:00"`` for midnight. A file does not contain its date,
+            and ``LapStartDate`` and ``start`` are ``NaT`` without it. Sessions
+            found in the archive are dated automatically.
 
         Raises
         ------
         ValueError
-            If ``date`` is invalid, has a time zone, or comes without the laps of
-            a ``source``.
+            If ``date`` is invalid or ambiguous, has a time zone, or comes without
+            the laps of a ``source``.
         SessionNotAvailableError
             If no public archive is available, access is restricted, or the
             upstream request/manifest is invalid.
@@ -423,7 +424,6 @@ class Session:
             replace_weather=weather and laps and source is not None,
             # Given files stand for the whole session: there is nothing to search.
             weather_checked=self._weather_checked or source is not None,
-            keep=_is_settled(approximate_start(date)),
             date=date,
         )
 
@@ -495,7 +495,8 @@ class Session:
             ", ".join(f"{kind}={rf.filename}" for kind, rf in files.items()) or "none",
         )
 
-        starts = {kind: session_datetime(rf.session) for kind, rf in files.items()}
+        laps_file = files.get("analysis")
+        start = session_datetime(laps_file.session) if laps_file else None
 
         def url(kind: str) -> str | None:
             return files[kind].url(self.series.host) if kind in files else None
@@ -509,8 +510,8 @@ class Session:
             replace_weather=weather,
             weather_checked=weather,
             season=next((file.season for file in files.values()), None),
-            keep=all(_is_settled(start) for start in starts.values()),
-            date=starts.get("analysis"),
+            # As text, because a folder at 00:00 does mean midnight.
+            date=start.isoformat() if start else None,
         )
 
     def _load_sources(
@@ -524,7 +525,6 @@ class Session:
         replace_weather: bool,
         weather_checked: bool,
         season: str | None = None,
-        keep: bool = True,
         date: str | dt.date | None = None,
     ) -> None:
         """Parse all requested files before publishing or caching a new snapshot."""
@@ -554,8 +554,10 @@ class Session:
         self._results = results
         self._weather_data = weather
         self._weather_checked = weather is not None or weather_checked
-        if source is not None and keep:
-            self._store(season)
+        if source is not None:
+            start = clock.start if pd.notna(clock.start) else approximate_start(date)
+            if _is_settled(start):
+                self._store(season)
 
     def _store(self, season: str | None) -> None:
         """Cache the parsed tables as one snapshot.

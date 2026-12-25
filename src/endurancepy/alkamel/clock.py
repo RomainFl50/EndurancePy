@@ -52,10 +52,12 @@ def approximate_start(date: str | dt.date | None) -> pd.Timestamp | None:
     """Validate a date given by the caller; the real start is within 12 hours.
 
     A date without a time of day means that whole calendar day, hence its noon. A
-    ``datetime`` always has a time: at 00:00, it means midnight.
+    ``datetime`` at 00:00 is refused, as pandas gives one for a plain day. A string
+    with a time says midnight without ambiguity.
     """
     if date is None or date is pd.NaT:
         return None
+    given = date
     if isinstance(date, str):
         date = _parse_date(date.strip())
     elif not isinstance(date, dt.date):
@@ -64,6 +66,12 @@ def approximate_start(date: str | dt.date | None) -> pd.Timestamp | None:
     if start.tzinfo is not None:
         raise ValueError(
             "date must not have a time zone: the archives give local times."
+        )
+    if isinstance(given, dt.datetime) and start == start.normalize():
+        day = f"{start:%Y-%m-%d}"
+        raise ValueError(
+            f"Ambiguous date at 00:00. For the whole day, pass date.date() or "
+            f"'{day}'. For a start at midnight, pass '{day} 00:00'."
         )
     return start if isinstance(date, dt.datetime) else start + _DAY / 2
 
@@ -105,14 +113,16 @@ def date_laps(
     linked = follows & lost.notna() & ~(error >= precision)
     stopped = lost.where(linked & (lost.abs() >= _SECOND), _ZERO).groupby(car).cumsum()
 
-    offset = (hour - time - stopped) % _DAY
+    shift = (hour - time) % _DAY
+    offset = (shift - stopped) % _DAY
     shared = _agreeing(offset, offset, precision) > 1  # itself and another
     # Best evidence first: two laps of a car, two crossings, or a single one.
     evidence = (linked & (error < precision), shared, offset.notna())
     known = next((rows for rows in evidence if rows.any()), shared)
     zero = _earliest(offset[known], precision)
-    # The time of day shows what was lost where a link is broken.
-    reliable = _agreeing(offset, offset[known], precision) > 0
+    # Where a link is broken, the time of day shows what was lost. It must agree
+    # with the start or with a stoppage known from other laps, of any car.
+    reliable = _agreeing(shift, shift[known], precision) > 0
     chain = (~linked).groupby(car).cumsum()
     unseen = _signed(offset - zero).where(reliable).dt.total_seconds()
     unseen = unseen.groupby([car, chain]).transform("median").groupby(car).ffill()

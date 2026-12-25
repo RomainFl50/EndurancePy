@@ -389,6 +389,18 @@ def test_recent_local_file_is_dated_but_not_stored(
     assert bool(searched) is not stored
 
 
+@pytest.mark.parametrize(("limit", "stored"), [("14:00", False), ("18:00", True)])
+def test_freshness_uses_the_parsed_start(
+    monkeypatch: pytest.MonkeyPatch, limit: str, stored: bool
+) -> None:
+    # The race starts at 16:00. Its date alone stands for noon.
+    age = dt.datetime.now() - dt.datetime.fromisoformat(f"2024-06-15 {limit}")
+    monkeypatch.setattr("endurancepy.core._SETTLED_AFTER", age)
+    session = _load(*EARLY_FLAG)
+    assert session.start == pd.Timestamp("2024-06-15 16:00")
+    assert _session()._restore() is stored
+
+
 # -- stoppages of the session clock -----------------------------------------
 #: A two-hour red flag on lap 3.
 EARLY_FLAG = (
@@ -444,6 +456,20 @@ def test_stoppage_hidden_by_missing_laps() -> None:
     rows += [row.replace("7;", "8;", 1) for row in EARLY_FLAG]
     dates = _dates(_load(*rows).laps)
     assert dates["7", 4] == dates["8", 4] == pd.Timestamp("2024-06-15 18:05")
+
+
+@pytest.mark.parametrize("clock", ["%H:%M:%S.%f", "%H:%M"])
+def test_single_crossing_after_a_stoppage_shown_by_others(clock: str) -> None:
+    cars = {"7": [130.0] * 5 + [7300.0, 140.0], "8": [131.0] * 5 + [7295.0, 160.0]}
+    data, truth = _race("2024-05-11 13:01:04", cars, stop=(700, 7000), clock=clock)
+    lines = data.decode().splitlines()
+    alone = "\n".join([*lines[:8], lines[-1]])  # car 8 only has its last lap
+    session = _session()
+    session.load(source=alone.encode(), date="2024-05-11")
+    error = _dates(session.laps)["8", 7] - truth["8", 7]
+    assert abs(error) < pd.Timedelta("1min" if clock == "%H:%M" else "1ms")
+    late = session.observed_duration - pd.Timedelta(seconds=655 + 7295 + 160)
+    assert abs(late) < pd.Timedelta("1min" if clock == "%H:%M" else "1ms")
 
 
 def test_missing_clock_before_a_set_back() -> None:
@@ -550,20 +576,27 @@ def test_impossible_time_of_day_is_missing(hour: str) -> None:
 
 
 # -- midnight ---------------------------------------------------------------
-@pytest.mark.parametrize(
-    "date",
-    ["2024-06-15 00:00", dt.datetime(2024, 6, 15), pd.Timestamp("2024-06-15")],
-)
 @pytest.mark.parametrize("start", ["2024-06-15 00:00:26.602", "2024-06-14 23:59:58"])
-def test_explicit_midnight_is_a_time(date: Any, start: str) -> None:
+def test_explicit_midnight_is_a_time(start: str) -> None:
     data, truth = _race(start, {"7": [100.0] * 3})
-    assert _dates(ep.read_analysis(data, date=date)) == truth
+    assert _dates(ep.read_analysis(data, date="2024-06-15 00:00")) == truth
 
 
+@pytest.mark.parametrize("date", [dt.datetime(2024, 6, 15), pd.Timestamp("2024-06-15")])
+def test_datetime_at_midnight_is_ambiguous(date: dt.datetime) -> None:
+    # pandas has no plain date: this is more often a day than a midnight start.
+    with pytest.raises(ValueError, match=r"\.date\(\).*2024-06-15 00:00"):
+        ep.read_analysis(FIXTURE, date=date)
+    with pytest.raises(ValueError, match=r"\.date\(\)"):
+        _session().load(source=FIXTURE, date=date)
+    assert ep.read_analysis(FIXTURE, date=date.date())["LapStartDate"].notna().all()
+
+
+@pytest.mark.parametrize("start", ["2018-06-16 00:00:26.602", "2018-06-15 23:59:58"])
 def test_archive_session_scheduled_at_midnight(
-    mock_manifests: Any, monkeypatch: pytest.MonkeyPatch
+    mock_manifests: Any, monkeypatch: pytest.MonkeyPatch, start: str
 ) -> None:
-    data, truth = _race("2018-06-16 00:00:26.602", {"7": [100.0] * 3})
+    data, truth = _race(start, {"7": [100.0] * 3})
     folder = "Results/13_2024/04_LE MANS/267_FIA WEC/201806160000_Race"
     mock_manifests([f"{folder}/23_Analysis_Race.CSV"], seasons=("13_2024",))
     monkeypatch.setattr("endurancepy.alkamel.client.download", lambda url: data)

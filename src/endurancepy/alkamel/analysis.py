@@ -56,7 +56,7 @@ def read_analysis(
     fill ``LapStartDate``, which is otherwise ``NaT``: the day the session started
     (``"2024-06-15"``), or its start time to within 12 hours. Strings are in ISO
     format, and times are local to the circuit, without a time zone. A ``datetime``
-    or ``Timestamp`` at 00:00 means midnight; pass a ``date`` for the whole day.
+    or ``Timestamp`` at 00:00 is refused, because it can mean the day or midnight.
     """
     return to_laps(read_alkamel_csv(source), session=session, date=date)
 
