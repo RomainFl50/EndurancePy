@@ -86,6 +86,15 @@ def plot_strategy(
 ) -> go.Figure:
     """Stint / strategy chart: one bar per stint, per car, coloured by class.
 
+    Each car gets a horizontal bar per stint along the lap axis; the gaps/borders
+    between a car's bars mark its pit stops. Bars are coloured by class (one
+    legend entry per class, click to toggle) and the hover shows the stint's
+    driver(s), lap range and the stop that ended it (``N/A`` when its duration is
+    unknown). Returns a :class:`plotly.graph_objects.Figure`.
+
+    Raises ``ValueError`` if ``show_stop_durations`` is not a boolean, or for a
+    ``highlight`` that :func:`plot_race_trace` would refuse.
+
     Parameters
     ----------
     source:
@@ -106,15 +115,6 @@ def plot_strategy(
         grey, and the rows are in finishing order. A highlighted car that has laps
         but no stint is named on the chart. A ``source`` without any lap gives an
         empty figure.
-
-    Each car gets a horizontal bar per stint along the lap axis; the gaps/borders
-    between a car's bars mark its pit stops. Bars are coloured by class (one
-    legend entry per class, click to toggle) and the hover shows the stint's
-    driver(s), lap range and the stop that ended it (``N/A`` when its duration is
-    unknown). Returns a :class:`plotly.graph_objects.Figure`.
-
-    Raises ``ValueError`` if ``show_stop_durations`` is not a boolean, or for a
-    ``highlight`` that :func:`plot_race_trace` would refuse.
     """
     go = _import_go()
     if not _is_flag(show_stop_durations):

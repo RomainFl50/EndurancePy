@@ -212,7 +212,7 @@ def compute_standings(
 ) -> Standings:
     """Aggregate one results frame per round into championship standings.
 
-    Pass a PointsScheme, preset name, POINTS_SYSTEMS key, P1-first sequence
+    Pass a PointsScheme, preset name, "fia_top10", P1-first sequence
     or position-to-points dict. Legacy calls retain their original columns.
     A scheme, round_names or use_source_points adds gross scores R1, R2, ...
     in input order. Missing rounds count as zero when dropping scores.
@@ -228,7 +228,7 @@ def compute_standings(
     the pole of a car that retired. The other cars keep their places, and so the
     points of the cars behind them do not change. The 2025 title counts every
     entered car: keep the default.
-    See docs/standings.md for bonus columns and eligibility assumptions.
+    The season standings guide lists the bonus columns and eligibility assumptions.
     """
     scheme = _resolve_points(points)
     configured = isinstance(points, PointsScheme) or (
