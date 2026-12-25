@@ -141,6 +141,50 @@ def test_cars_without_a_time_only_in_the_published_order(archive: Archive) -> No
     assert not order.issues
 
 
+def test_published_order_without_times_keeps_rows_and_exclusions(
+    archive: Archive,
+) -> None:
+    # A class whose only timed car is disqualified in the published order must
+    # not keep its session pole, and published-only untimed cars are preserved.
+    sessions = {
+        "202404201525_Qualifying HC": csv("1 HC 1:30.0"),
+        "202404201600_Qualifying": (
+            "POSITION;NUMBER;STATUS;TIME;CLASS\n"
+            "1;1;Disqualified;;HC\n"
+            "2;2;Classified;;HC\n"
+        ),
+    }
+    order = ep.qualifying_order(archive(sessions))
+    assert order.CarNumber.tolist() == ["2", "1"]
+    assert order.QualifyingPositionInClass.isna().all()
+    assert order.QualifyingPosition.isna().all()
+    assert order.set_index("CarNumber").Status["1"] == "Disqualified"
+    assert order.issues == (
+        "HC: 'Qualifying' corrects the order of the sessions, and is used.",
+    )
+    standings = ep.compute_standings(
+        [order.assign(Position=None, PositionInClass=None)],
+        points="wec_2024",
+        per_class=True,
+    )
+    assert standings.Points.eq(0).all()
+
+    # When neither the session nor the published order has any times, published-only
+    # cars and exclusions are still preserved.
+    untimed = {
+        "202404201525_Qualifying HC": csv("1 HC -"),
+        "202404201600_Qualifying": (
+            "POSITION;NUMBER;STATUS;TIME;CLASS\n"
+            "1;1;Classified;;HC\n"
+            "2;2;Disqualified;;HC\n"
+        ),
+    }
+    untimed_order = ep.qualifying_order(archive(untimed))
+    assert untimed_order.CarNumber.tolist() == ["1", "2"]
+    assert untimed_order.QualifyingPositionInClass.isna().all()
+    assert untimed_order.set_index("CarNumber").Status["2"] == "Disqualified"
+
+
 @pytest.mark.parametrize("corrected", [False, True])
 def test_cars_absent_from_the_published_order(
     archive: Archive, corrected: bool

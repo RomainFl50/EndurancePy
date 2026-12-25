@@ -373,7 +373,7 @@ def _decide_class(
     ]
     # A stage counts as missing for this class only if another class had it.
     last = max((e.label.stage for e in stages if e not in lost), default=0)
-    if published is not None and published.of_class(name)["_timed"].any():
+    if published is not None and not published.of_class(name).empty:
         combined = _combine_class(name, stages, (), last)
         if combined.rows.empty and not stages:
             return _ClassOrder(_published_rows(name, published))
