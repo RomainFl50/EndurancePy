@@ -182,6 +182,36 @@ def test_day_night_pace_hour_boundaries_and_add_day_night_convention() -> None:
     assert r3["NightLaps"] == 2
     assert r3["DayLaps"] == 1
 
+    # Fractional start and end bounds, including exact equality:
+    # wrapping [20.5, 5.5): 20.49 is day, 20.5 is night, 5.49 is night, 5.5 is day.
+    frac_wrap = _make_laps(
+        "7",
+        "Driver A",
+        [150.0, 100.0, 102.0, 110.0, 114.0],
+        hours=[19.0, 20.5, 5.49, 5.5, 20.49],
+    )
+    rf = ep.day_night_pace(frac_wrap, night_start=20.5, night_end=5.5).iloc[0]
+    assert rf["NightLaps"] == 2
+    assert rf["NightMedianLap"] == pd.Timedelta(seconds=101.0)
+    assert rf["DayLaps"] == 2
+    assert rf["DayMedianLap"] == pd.Timedelta(seconds=112.0)
+    assert rf["NightDelta"] == pd.Timedelta(seconds=-11.0)
+
+    # Non-wrapping fractional window [1.5, 4.5):
+    # 1.49 day, 1.5 night, 4.49 night, 4.5 day.
+    frac_nowrap = _make_laps(
+        "7",
+        "Driver A",
+        [150.0, 100.0, 102.0, 110.0, 114.0],
+        hours=[12.0, 1.5, 4.49, 4.5, 1.49],
+    )
+    rfn = ep.day_night_pace(frac_nowrap, night_start=1.5, night_end=4.5).iloc[0]
+    assert rfn["NightLaps"] == 2
+    assert rfn["NightMedianLap"] == pd.Timedelta(seconds=101.0)
+    assert rfn["DayLaps"] == 2
+    assert rfn["DayMedianLap"] == pd.Timedelta(seconds=112.0)
+    assert rfn["NightDelta"] == pd.Timedelta(seconds=-11.0)
+
     # Equal modulo-24 endpoints ((20, 20) and (0, 24)) -> empty night window,
     # matching plotting.add_day_night which shades nothing in both cases.
     for ns, ne in ((20.0, 20.0), (0.0, 24.0), (24.0, 0.0)):
@@ -274,6 +304,41 @@ def test_day_night_pace_object_hour_with_pd_na_does_not_raise_or_mutate() -> Non
     assert row["NightLaps"] == 1
     assert row["NightMedianLap"] == pd.Timedelta(seconds=102.0)
     assert row["NightDelta"] == pd.Timedelta(seconds=2.0)
+
+
+@pytest.mark.parametrize("nat_dtype", ["datetime64[ns]", "timedelta64[ns]"])
+def test_day_night_pace_all_nat_hour_returns_typed_empty_table(nat_dtype: str) -> None:
+    laps = _make_laps("7", "Driver A", [130.0, 100.0], hours=14.0)
+    laps["Hour"] = pd.Series([pd.NaT, pd.NaT], dtype=nat_dtype)
+    before = laps.copy(deep=True)
+
+    result = ep.day_night_pace(laps)
+    assert result.empty
+    pd.testing.assert_series_equal(result.dtypes, ep.day_night_pace(BASE_RACE).dtypes)
+    pd.testing.assert_frame_equal(laps, before)
+
+
+def test_day_night_pace_keeps_driver_row_when_only_anonymous_lap_has_hour() -> None:
+    # Driver=[None, "A"] and Hour=[15.0, nan]: driver_summary returns "A", and
+    # the session has a finite Hour, so day_night_pace must keep "A" with missing
+    # day/night values rather than dropping it.
+    laps = _make_laps(
+        "7",
+        [None, "A"],
+        [130.0, 100.0],
+        hours=[15.0, np.nan],
+    )
+    ds = ep.driver_summary(laps)
+    assert list(ds["Driver"]) == ["A"]
+
+    dn = ep.day_night_pace(laps)
+    assert list(zip(dn["CarNumber"], dn["Driver"], strict=True)) == [("7", "A")]
+    row = dn.iloc[0]
+    assert pd.isna(row["DayLaps"])
+    assert pd.isna(row["DayMedianLap"])
+    assert pd.isna(row["NightLaps"])
+    assert pd.isna(row["NightMedianLap"])
+    assert pd.isna(row["NightDelta"])
 
 
 def test_day_night_pace_green_only_and_agreement_with_driver_summary() -> None:
@@ -659,8 +724,70 @@ def test_best_worst_stints_shared_stint_fallback_decided_per_car_stint() -> None
     assert ep.best_worst_stints(laps_unnamed, min_laps=1, green_only=False).empty
 
 
+def test_best_worst_stints_fallback_is_scoped_per_car_and_stint() -> None:
+    # Two-car case that distinguishes (CarNumber, Stint) fallback from:
+    # - grouping by CarNumber alone (car 7 has clean stint 1)
+    # - grouping by Stint alone (car 8 has clean stint 2)
+    # - no fallback at all (car 7 stint 2 is pit-only)
+    car7_stint1 = _make_laps(
+        "7",
+        "Driver A",
+        [130.0, 100.0, 101.0, 150.0],
+        stint=1.0,
+        start_lap=1,
+        pit_in_laps={4},
+    )
+    car7_stint2 = _make_laps(
+        "7",
+        "Driver A",
+        [160.0],
+        stint=2.0,
+        start_lap=5,
+        pit_out_laps={5},
+        pit_in_laps={5},
+    )
+    car8_stint1 = _make_laps(
+        "8",
+        "Driver B",
+        [132.0, 102.0, 103.0, 152.0],
+        stint=1.0,
+        start_lap=1,
+        pit_in_laps={4},
+    )
+    car8_stint2 = _make_laps(
+        "8",
+        "Driver B",
+        [155.0, 104.0, 105.0],
+        stint=2.0,
+        start_lap=5,
+        pit_out_laps={5},
+    )
+    laps = pd.concat(
+        [car7_stint1, car7_stint2, car8_stint1, car8_stint2], ignore_index=True
+    )
+
+    bw = ep.best_worst_stints(laps, min_laps=1, green_only=False)
+    car7 = _row(bw, "7", "Driver A")
+    assert car7["Stints"] == 2
+    assert car7["BestStint"] == 1
+    assert car7["WorstStint"] == 2
+    assert car7["WorstLaps"] == 1
+    assert car7["WorstMedianLap"] == pd.Timedelta(seconds=160.0)
+
+
 def test_best_worst_stints_agrees_completely_with_stint_summary() -> None:
     race = reference.synthetic_race(1, cars=6, laps=40)
+    # Add a single-driver all-SC stint so stints without green pace are also exercised.
+    no_pace_stint = _make_laps(
+        "99",
+        "Driver Z",
+        [210.0, 215.0, 220.0],
+        stint=1.0,
+        start_lap=1,
+        track_status="SC",
+    )
+    race = pd.concat([race, no_pace_stint], ignore_index=True)
+
     for green_only in (True, False):
         ss = ep.stint_summary(race, green_only=green_only)
 
@@ -711,14 +838,72 @@ def test_best_worst_stints_agrees_completely_with_stint_summary() -> None:
             .reset_index()
         )
 
-        # Verify every single-driver stint's MedianLap and lap span matches
-        # stint_summary unconditionally.
+        # Check complete key-set equality for single-driver stints with counted laps,
+        # and verify stints without pace separately.
         single_driver_stints = ss[~ss["Driver"].str.contains(";")]
-        assert len(single_driver_stints) > 0
-        merged = single_driver_stints.merge(
-            stint_stats, on=["CarNumber", "Driver", "Stint"], how="inner"
+        ss_with_pace = single_driver_stints[single_driver_stints["MedianLap"].notna()]
+        ss_without_pace = single_driver_stints[single_driver_stints["MedianLap"].isna()]
+        if green_only:
+            assert ("99", "Driver Z", 1) in set(
+                zip(
+                    ss_without_pace["CarNumber"],
+                    ss_without_pace["Driver"],
+                    ss_without_pace["Stint"],
+                    strict=True,
+                )
+            )
+
+        single_car_stints = set(
+            zip(
+                single_driver_stints["CarNumber"],
+                single_driver_stints["Stint"],
+                strict=True,
+            )
         )
-        assert len(merged) > 0
+        stats_single = stint_stats[
+            [
+                (c, int(s)) in single_car_stints
+                for c, s in zip(
+                    stint_stats["CarNumber"], stint_stats["Stint"], strict=True
+                )
+            ]
+        ]
+
+        expected_pace_keys = set(
+            zip(
+                ss_with_pace["CarNumber"],
+                ss_with_pace["Driver"],
+                ss_with_pace["Stint"].astype(int),
+                strict=True,
+            )
+        )
+        actual_pace_keys = set(
+            zip(
+                stats_single["CarNumber"],
+                stats_single["Driver"],
+                stats_single["Stint"].astype(int),
+                strict=True,
+            )
+        )
+        assert actual_pace_keys == expected_pace_keys
+
+        without_pace_keys = set(
+            zip(
+                ss_without_pace["CarNumber"],
+                ss_without_pace["Driver"],
+                ss_without_pace["Stint"].astype(int),
+                strict=True,
+            )
+        )
+        assert actual_pace_keys.isdisjoint(without_pace_keys)
+
+        merged = ss_with_pace.merge(
+            stats_single,
+            on=["CarNumber", "Driver", "Stint"],
+            how="outer",
+            validate="one_to_one",
+        )
+        assert len(merged) == len(ss_with_pace)
         pd.testing.assert_series_equal(
             merged["MedianLap_x"], merged["MedianLap_y"], check_names=False
         )
@@ -765,6 +950,8 @@ def test_best_worst_stints_agrees_completely_with_stint_summary() -> None:
         assert not bw.empty
         assert len(bw) == len(expected)
         pd.testing.assert_frame_equal(bw, expected)
+        if green_only:
+            assert "99" not in set(bw["CarNumber"])
 
 
 def test_best_worst_stints_green_only_false_includes_neutralised_laps() -> None:

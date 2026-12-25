@@ -100,6 +100,7 @@ def _validate_green_only(value: bool) -> bool:
 
 def _numeric_hours(series: pd.Series) -> pd.Series:
     """Coerce ``Hour`` to float64 without mutating the caller's series."""
+    missing = series.isna().to_numpy(dtype=bool)
     if pd.api.types.is_object_dtype(series.dtype):
         cleaned = pd.Series(
             [np.nan if v is pd.NA else v for v in series],
@@ -109,11 +110,9 @@ def _numeric_hours(series: pd.Series) -> pd.Series:
         values = pd.to_numeric(cleaned, errors="coerce")
     else:
         values = pd.to_numeric(series, errors="coerce")
-    return pd.Series(
-        values.to_numpy(dtype="float64", na_value=np.nan),
-        index=series.index,
-        dtype="float64",
-    )
+    result = values.to_numpy(dtype="float64", na_value=np.nan, copy=True)
+    result[missing] = np.nan
+    return pd.Series(result, index=series.index, dtype="float64")
 
 
 def _used_laps(laps: pd.DataFrame, keys: list[str], *, green_only: bool) -> pd.Series:
@@ -224,8 +223,6 @@ def day_night_pace(
     if laps is None or laps.empty:
         return _empty(_DAY_NIGHT_DTYPES)
     valid_hour = np.isfinite(laps["Hour"].to_numpy(dtype="float64"))
-    if not valid_hour.any():
-        return _empty(_DAY_NIGHT_DTYPES)
 
     keys = ["CarNumber", "Driver"]
     table = laps.groupby(keys, sort=True).agg(Class=("Class", "last"))
