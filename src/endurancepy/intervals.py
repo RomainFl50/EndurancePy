@@ -33,26 +33,33 @@ _INTERVAL_DTYPES = {
 }
 
 
-def _crossings(laps: pd.DataFrame) -> pd.DataFrame:
-    """Stack recorded crossings, discarding unreliable derived sector times."""
-    # A stoppage can count towards LapTime and sectors but not elapsed Time.
-    # Only consecutive lap numbers give us a full lap to check against.
+def _clock_offset(laps: pd.DataFrame) -> pd.Series:
+    """Accumulate each car's time lost to pauses or resets of the session clock."""
     previous = laps.groupby("CarNumber", sort=False)[["LapNumber", "Time"]].shift()
-    adjacent = (laps["LapNumber"] - previous["LapNumber"]).eq(1)
-    error = laps["Time"] - previous["Time"] - laps["LapTime"]
-    mismatch = adjacent & (error.abs() > _CLOCK_TOLERANCE)
+    adjacent = laps["LapNumber"].eq(previous["LapNumber"] + 1)
+    elapsed = (laps["Time"] - previous["Time"]).where(adjacent)
+    # Only lap 1 has a known starting point without a previous finish.
+    opening = laps["LapNumber"].eq(1) & previous["LapNumber"].isna()
+    elapsed = elapsed.mask(opening, laps["Time"])
+    lost = laps["LapTime"] - elapsed
+    lost = lost.where(lost > _CLOCK_TOLERANCE, pd.Timedelta(0))
+    return lost.groupby(laps["CarNumber"], sort=False).cumsum()
 
+
+def _crossings(laps: pd.DataFrame) -> pd.DataFrame:
+    """Keep the original timestamp alongside the clock used to order crossings."""
+    offset = _clock_offset(laps)
     crossings = []
     for column, line in _LINES.items():
-        time = laps[column]
-        valid = time.notna()
-        if line != "Finish":
-            valid &= ~(mismatch | (time < pd.Timedelta(0)) | (time <= previous["Time"]))
-        timed = laps.loc[valid]
+        timed = laps.dropna(subset=[column])
+        # Both sector timestamps are derived backwards from the finish. The
+        # durations already subtract any stoppage in a later sector, so the
+        # current lap's full offset applies to all three timestamps.
         crossings.append(
-            timed[["CarNumber", "Class", "LapNumber", "Hour"]].assign(
+            timed[["CarNumber", "Class", "LapNumber"]].assign(
                 Line=line,
                 Time=timed[column],
+                _Clock=timed[column] + offset.loc[timed.index],
                 PitCrossing=timed["PitInTime"].notna() & (line == "Finish"),
             )
         )
@@ -68,7 +75,7 @@ def track_intervals(
 ) -> pd.DataFrame:
     """Measure the interval to the car immediately ahead at each timing line.
 
-    Return one row per comparison in session time order. At each line, the
+    Return one row per comparison in corrected clock order. At each line, the
     previous recorded crossing defines 'ahead', regardless of race position.
     Skip the first crossing and consecutive crossings by the same car (no
     intervening evidence of another car). Lap 1 counts, with no synthetic
@@ -83,19 +90,18 @@ def track_intervals(
     collection of two distinct car numbers for ``pair`` or it raises
     ValueError. An unloaded Session raises DataNotLoadedError.
 
-    ``Line`` is S1, S2 or Finish. ``Time`` is the car's crossing time there
-    (Sector1SessionTime, Sector2SessionTime or Time respectively). Missing
-    times omit only that crossing, so an unrecorded car may be skipped.
-    ``Interval`` is Time minus the crossing time of CarAhead. ``LapDifference``
+    ``Line`` is S1, S2 or Finish. ``Time`` preserves the source session time
+    (Sector1SessionTime, Sector2SessionTime or Time respectively) for joining
+    back to the laps. Missing times omit only that crossing. ``LapDifference``
     is LapAhead minus LapNumber. Positive means CarAhead is on a higher
     numbered lap, negative a lower one and zero the same lap.
 
-    Stoppages can make intervals unreliable. Omit negative sector times and
-    those at or before the previous finish. Omit both sectors if elapsed time
-    between consecutive laps differs from LapTime by more than one second.
-    At Finish, omit comparisons where the time-of-day difference (Hour)
-    disagrees with the interval by more than one second, allowing for midnight.
-    Missing clock data can leave restart overlaps undetected.
+    Ordering and ``Interval`` use a corrected clock. For each car, when
+    LapTime exceeds the elapsed time between consecutive finishes by more
+    than one second, the excess is added to all timestamps on that lap and
+    subsequent laps. Lap 1 uses session time zero as its start. An interval
+    spanning a stoppage includes it. A missing lap or lap time at the
+    stoppage can hide the clock shift and affect later comparisons.
 
     ``PitCrossing`` and ``AheadPitCrossing`` flag recorded finish-line
     crossings in the pits (PitInTime present) for each side. They remain in
@@ -113,7 +119,7 @@ def track_intervals(
     laps = _typed_laps(
         source,
         required=("CarNumber", "LapNumber"),
-        optional=("Class", "PitInTime", "LapTime", "Hour", *_LINES),
+        optional=("Class", "PitInTime", "LapTime", *_LINES),
     )
     if laps is None:
         return _empty(_INTERVAL_DTYPES)
@@ -130,21 +136,12 @@ def track_intervals(
         rows = rows.dropna(subset=["Class"])
     order = sorted(rows["CarNumber"].unique(), key=_car_key)
     rows["_Rank"] = rows["CarNumber"].map({car: i for i, car in enumerate(order)})
-    rows = rows.sort_values(["Time", "_Rank"])
+    rows = rows.sort_values(["_Clock", "_Rank"])
     keys = ["Line", "Class"] if in_class else ["Line"]
     ahead = rows.groupby(keys, sort=False)[
-        ["CarNumber", "LapNumber", "Time", "Hour", "PitCrossing"]
+        ["CarNumber", "LapNumber", "_Clock", "PitCrossing"]
     ].shift()
     keep = rows["CarNumber"].ne(ahead["CarNumber"])
-    interval = rows["Time"] - ahead["Time"]
-    # A restart can overlap earlier finish crossings in elapsed time. Reject
-    # only the comparison across clocks, keeping each crossing in the order.
-    finish = rows["Line"].eq("Finish")
-    hours = (rows.loc[finish, "Hour"] - ahead.loc[finish, "Hour"]).dropna()
-    wall = pd.to_timedelta(hours, unit="h").dt.round("ms")
-    drift = wall - interval.loc[hours.index]
-    drift = drift - drift.dt.round("D")  # Hour wraps at midnight
-    keep.loc[drift.index[drift.abs() > _CLOCK_TOLERANCE]] = False
     if cars is not None:
         keep &= rows["CarNumber"].isin([str(car) for car in _to_list(cars)])
     if not keep.any():
@@ -153,7 +150,7 @@ def track_intervals(
     result = rows.loc[keep].assign(
         CarAhead=ahead["CarNumber"],
         LapAhead=ahead["LapNumber"],
-        Interval=interval,
+        Interval=rows["_Clock"] - ahead["_Clock"],
         LapDifference=ahead["LapNumber"] - rows["LapNumber"],
         AheadPitCrossing=ahead["PitCrossing"],
     )

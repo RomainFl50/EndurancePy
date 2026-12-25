@@ -168,11 +168,13 @@ compare finishers on the same lap even when other cars crossed between them.
 The intervals use recorded crossings and exclude any time adjustments in
 the official classification.
 
-Intervals around a stoppage can be unreliable. The table skips both sector
-crossings if the elapsed time between consecutive finishes differs from
-`LapTime` by more than one second. It also skips finish comparisons that
-disagree with the time of day by more than one second. Missing timing data
-can prevent these checks.
+`Time` keeps the original session timestamp for joining back to the laps.
+The row order and `Interval` use a corrected clock, so an interval spanning
+a stoppage includes the pause. For each car, when `LapTime` exceeds the
+elapsed time between consecutive finishes by more than one second, the
+table adds the difference to that lap's crossings and all later ones.
+Lap 1 uses session time zero as its start. A missing lap or lap time at the
+stoppage can hide the shift and leave later comparisons unreliable.
 
 ## Seasons, charts and data limits
 

@@ -135,83 +135,109 @@ def test_missing_lines_and_ties() -> None:
     assert rows["Interval"].tolist() == pd.to_timedelta([0, 0, 2], unit="s").tolist()
 
 
-def test_stoppage_in_sector_three_does_not_change_earlier_neighbours() -> None:
-    # Elapsed time excludes the stoppage, while S3 and the lap time include it.
+def test_stoppage_on_different_laps_keeps_the_neighbour_after_restart() -> None:
     laps = ep.read_analysis(
-        b"NUMBER;LAP_NUMBER;LAP_TIME;ELAPSED;S2_SECONDS;S3_SECONDS\n"
-        b"1;1;90;90;30;30\n1;2;90;180;30;30\n1;3;90;270;30;30\n"
-        b"2;1;91;91;30;30\n2;2;90;181;30;30\n2;3;1090;271;30;1030\n"
+        b"NUMBER;LAP_NUMBER;LAP_TIME;ELAPSED;S1_SECONDS;S2_SECONDS;S3_SECONDS\n"
+        b"1;1;100;100;40;30;30\n1;2;1100;200;1040;30;30\n"
+        b"3;1;1101;101;41;30;1030\n3;2;100;201;40;30;30\n"
     )
-    rows = ep.track_intervals(laps)
-    assert rows["Time"].min() == pd.Timedelta("31s")
-    assert rows.loc[rows["CarNumber"] == "2", "Interval"].eq(pd.Timedelta("1s")).all()
-    assert rows.loc[rows["LapNumber"] == 3, "Line"].tolist() == [
-        "S1",
-        "S2",
-        "Finish",
-        "Finish",
+    rows = ep.track_intervals(laps, cars="3")
+    assert rows["Line"].tolist() == ["S1", "S2", "Finish"] * 2
+    assert rows["CarAhead"].eq("1").all()
+    assert rows["LapDifference"].eq(0).all()
+    assert (
+        rows["Interval"].tolist()
+        == pd.to_timedelta([1, 1, 1001, 1, 1, 1], unit="s").tolist()
+    )
+    assert (
+        rows["Time"].tolist()
+        == pd.to_timedelta([-959, -929, 101, 141, 171, 201], unit="s").tolist()
+    )
+
+
+@pytest.mark.parametrize("sector", [1, 2, 3])
+def test_stoppage_only_lengthens_intervals_after_its_sector(sector: int) -> None:
+    sectors = [30, 30, 30]
+    sectors[sector - 1] += 1000
+    durations = ";".join(map(str, sectors))
+    laps = ep.read_analysis(
+        b"NUMBER;LAP_NUMBER;LAP_TIME;ELAPSED;S1_SECONDS;S2_SECONDS;S3_SECONDS\n"
+        b"1;1;90;90;30;30;30\n1;2;90;180;30;30;30\n"
+        b"2;1;91;91;31;30;30\n" + f"2;2;1090;181;{durations}\n".encode()
+    )
+    rows = ep.track_intervals(laps, cars=2)
+    second = rows[rows["LapNumber"] == 2]
+    assert second["Line"].tolist() == ["S1", "S2", "Finish"]
+    assert second["Interval"].dt.total_seconds().tolist() == [
+        1 if line < sector else 1001 for line in (1, 2, 3)
+    ]
+    source = laps[(laps["CarNumber"] == "2") & (laps["LapNumber"] == 2)].iloc[0]
+    assert second["Time"].tolist() == [
+        source["Sector1SessionTime"],
+        source["Sector2SessionTime"],
+        source["Time"],
     ]
 
 
-def test_clock_mismatch_only_on_adjacent_laps_and_over_one_second() -> None:
-    # Even plausible positive sector times are suspect on a stopped clock.
+def test_clock_set_back_orders_finishes_by_corrected_time() -> None:
+    # The first restart crossing at 80s really follows the pre-stop 101s.
+    laps = pd.DataFrame(
+        {
+            "CarNumber": [1, 2, 1, 2],
+            "LapNumber": [1, 1, 2, 2],
+            "Time": pd.to_timedelta([100, 101, 80, 82], unit="s"),
+            "LapTime": pd.to_timedelta([100, 101, 1080, 1081], unit="s"),
+        }
+    )
+    rows = ep.track_intervals(laps.iloc[::-1])
+    assert rows["Time"].dt.total_seconds().tolist() == [101, 80, 82]
+    assert rows["CarAhead"].tolist() == ["1", "2", "1"]
+    assert rows["Interval"].dt.total_seconds().tolist() == [1, 1079, 2]
+
+
+def test_two_stoppages_accumulate_per_car_and_carry_to_later_laps() -> None:
+    laps = pd.DataFrame(
+        {
+            "CarNumber": [1, 2] * 4,
+            "LapNumber": [1, 1, 2, 2, 3, 3, 4, 4],
+            "Time": pd.to_timedelta([90, 91, 180, 181, 270, 271, 360, 361], unit="s"),
+            "LapTime": pd.to_timedelta([90, 91, 90, 100, 90, 110, 90, 90], unit="s"),
+        }
+    )
+    rows = ep.track_intervals(laps, cars=2)
+    assert rows["Interval"].dt.total_seconds().tolist() == [1, 11, 31, 31]
+
+
+def test_no_shift_for_missing_laps_small_or_negative_discrepancies() -> None:
     laps = pd.DataFrame(
         {
             "CarNumber": [1, 2, 3, 4] * 2,
             "LapNumber": [1, 1, 1, 1, 2, 2, 2, 3],
             "Time": pd.to_timedelta([90, 91, 92, 93, 180, 181, 182, 273], unit="s"),
-            "LapTime": pd.to_timedelta([90, 91, 92, 93, 90, 92, 89, 90], unit="s"),
-            "Sector1SessionTime": pd.to_timedelta(
-                [None] * 4 + [120, 121, 122, 213], unit="s"
-            ),
-            "Sector2SessionTime": pd.to_timedelta(
-                [None] * 4 + [150, 151, 152, 243], unit="s"
-            ),
+            "LapTime": pd.to_timedelta([90, 91, 92, 93, 90, 91, 88, 1000], unit="s"),
         }
     )
-    rows = ep.track_intervals(laps)
-    for line in ["S1", "S2"]:
-        sectors = rows[rows["Line"] == line]
-        assert sectors["CarNumber"].tolist() == ["3", "4"]
-        assert sectors["CarAhead"].tolist() == ["1", "3"]
+    pd.testing.assert_frame_equal(
+        ep.track_intervals(laps), ep.track_intervals(laps.drop(columns="LapTime"))
+    )
 
 
-def test_invalid_sector_before_previous_finish_without_lap_times() -> None:
-    laps = pd.DataFrame(
-        {
-            "CarNumber": [1, 2, 1, 2],
-            "LapNumber": [1, 1, 2, 2],
-            "Time": pd.to_timedelta([90, 91, 180, 181], unit="s"),
-            "Sector1SessionTime": pd.to_timedelta([30, -1, 120, 91], unit="s"),
-            "Sector2SessionTime": pd.to_timedelta([60, 61, 150, 89], unit="s"),
-        }
+def test_minute_only_hour_does_not_remove_crossings() -> None:
+    laps = ep.read_analysis(
+        b"NUMBER;LAP_NUMBER;LAP_TIME;ELAPSED;HOUR\n"
+        b"1;1;90;90;12:01\n1;2;90;180;12:03\n"
+        b"2;1;95;95;12:01\n2;2;90;185;12:03\n"
     )
     rows = ep.track_intervals(laps)
-    assert rows.loc[rows["Line"] != "Finish", "Time"].tolist() == [
-        pd.Timedelta("61s"),
-        pd.Timedelta("150s"),
-    ]
+    assert rows["Interval"].dt.total_seconds().tolist() == [5, 85, 5]
+    pd.testing.assert_frame_equal(rows, ep.track_intervals(laps.drop(columns="Hour")))
 
 
-def test_finish_skips_clock_jumps_but_keeps_midnight_and_unknown_hours() -> None:
-    laps = pd.DataFrame(
-        {
-            "CarNumber": [1, 2, 3, 4, 5, 6],
-            "LapNumber": 1,
-            "Time": pd.to_timedelta([90, 92, 93, 94, 95, 96], unit="s"),
-            "Hour": [
-                23 + 3599 / 3600,
-                1 / 3600,
-                1 + 2 / 3600,
-                3 / 3600,
-                4 / 3600,
-                None,
-            ],
-        }
+def test_uninterrupted_race_uses_original_crossing_times() -> None:
+    laps = ep.read_analysis(Path(__file__).parent / "fixtures" / "analysis_sample.csv")
+    pd.testing.assert_frame_equal(
+        ep.track_intervals(laps), ep.track_intervals(laps.drop(columns="LapTime"))
     )
-    rows = ep.track_intervals(laps)
-    assert rows["CarNumber"].tolist() == ["2", "5", "6"]
-    assert rows["CarAhead"].tolist() == ["1", "4", "5"]
 
 
 def test_pit_crossing_on_either_side_and_session_input(tmp_path: Path) -> None:
