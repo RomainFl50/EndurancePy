@@ -110,6 +110,8 @@ RESULTS_COLUMNS: dict[str, str] = {
     "CarNumber": "string",
     "Class": "string",
     "Manufacturer": "string",
+    "Vehicle": "string",
+    "Tyres": "string",
     "TeamName": "string",
     "Crew": "string",  # the car's drivers, "; "-joined
     "Position": "Int64",

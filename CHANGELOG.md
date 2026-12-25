@@ -9,6 +9,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `qualifying_order()` combines the qualifying and Hyperpole sessions of a round into
+  one order per class, from an event or from loaded results. It handles classes that
+  qualify separately, two Hyperpole stages and rounds with two races (`race=`).
+  Missing, empty or contradictory sessions are listed in `.issues` and never filled
+  in. The columns feed the pole and qualifying points of `compute_standings()`. See
+  [`docs/qualifying.md`](docs/qualifying.md).
+- `Session.results` includes the vehicle model and tyre supplier code.
+  `entry_metadata()` combines classifications into a car or driver table,
+  including published FIA categories. Caller overrides take precedence.
+- `manufacturer_pace()` compares manufacturers within each class by round,
+  with time and percentage gaps to the fastest pace. Pass `by_round=False`
+  for a season summary. Uncontested rounds count towards both `Rounds`
+  and `FastestRounds` and contribute 0% to `MeanGapPct`.
 - `plotting.plot_standings_evolution`: championship points or position after each
   round, for a `Season` or a list of results. The standings are computed again
   after every round, so dropped scores and ties are right at each point and the
