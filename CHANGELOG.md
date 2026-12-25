@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-25
+
 ### Added
 
 - `season_form()` tracks finishes and race pace by car, crew or manufacturer.
@@ -42,6 +44,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `compute_standings(best_only=True)` no longer loses the pole point, or another
   bonus, earned by a car other than the best placed one. In the 2024 WEC
   manufacturers' title, Toyota, Porsche and Ferrari were one or two points short.
+- The documentation presented `best_only=True` as the rule of the WEC manufacturers'
+  title in every season. It is the 2024 rule: for 2025, keep the default.
 - `VSC` is now mapped to `VirtualSafetyCar` in `FLAG_STATUS` and handled
   consistently across `Session.track_status`, `pit_stop_cost()`, `undercuts()`
   and `plotting.add_track_status()`.
@@ -484,7 +488,8 @@ Le Mans Cup, IMSA) from the Al Kamel archives, with a FastF1-style API.
     `list_classes`/`list_manufacturers` and `setup_mpl` (needs the `plot`
     extra). Colours are organised by class and manufacturer rather than driver.
 
-[Unreleased]: https://github.com/RomainFl50/EndurancePy/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/RomainFl50/EndurancePy/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/RomainFl50/EndurancePy/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/RomainFl50/EndurancePy/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/RomainFl50/EndurancePy/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/RomainFl50/EndurancePy/compare/36c36a0...v0.4.0

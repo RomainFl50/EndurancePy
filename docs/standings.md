@@ -72,9 +72,10 @@ use the base table.
   `Events` counts result rows. Missing grouping columns, missing classes
   in class mode and fractional positions raise `ValueError`.
 - **Manufacturers.** Every row of an entrant scores, so `by="Manufacturer"` adds
-  up all its cars, with every preset. That is not the FIA WEC manufacturers'
-  title: art. 15.2.2 (2024) counts "the best placed car of that Manufacturer" in
-  each round, among the cars entered for it. Pass `best_only=True` for that rule:
+  up all its cars, with every preset. The rule of the FIA WEC manufacturers'
+  title depends on the season. **In 2024**, art. 15.2.2 counts "the best placed car
+  of that Manufacturer" in each round, among the cars entered for it. Pass
+  `best_only=True` for that rule:
 
   ```python
   season.standings(points="wec_2024", by="Manufacturer", per_class=True, best_only=True)
@@ -83,8 +84,15 @@ use the base table.
   With Toyota first and Ferrari second and third, the default gives Ferrari 33
   points to Toyota's 25, and `best_only=True` gives Toyota 25 to 18. Each bonus
   still counts once, whichever car earned it: art. 15.3.2 gives the pole point
-  whatever the result of the race. Cars that are not entered for the title must
-  still be filtered out first.
+  whatever the result of the race.
+
+  **For 2025, keep the default**: the published totals (Ferrari 245, Toyota 171)
+  are those of all the entered cars, and `best_only=True` gives 171 and 115. The
+  2026 documents also show more points per round than one car can score.
+
+  In every season, cars that are not entered for the title must be filtered out
+  first, and the finishers ranked again. Do not rank the qualifying order again in
+  2025: the pole of the private No. 83 at COTA gave no point to Ferrari.
 - For custom rules try `ep.PointsScheme([10, 6, 4], fastest_lap_bonus=1,
   round_multipliers={"Final": 2}, drop=1)`. The fastest timed rows share
   the distinction and each earns the bonus. Multipliers affect finish points
