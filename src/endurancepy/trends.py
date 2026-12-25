@@ -138,8 +138,13 @@ def _race_table(race: _Race, green_only: bool) -> pd.DataFrame:
 
     session = race.session if isinstance(race, SessionResults) else race
     if isinstance(session, Session) and session._laps is not None:
-        laps = _typed_laps(session, required=("CarNumber",), optional=_PACE_COLUMNS)
+        # Match the results' car numbers before pairing green crossings.
+        source = session.laps.copy(deep=False)
+        if "CarNumber" in source:
+            source["CarNumber"] = source["CarNumber"].astype("string").str.strip()
+        laps = _typed_laps(source, required=("CarNumber",), optional=_PACE_COLUMNS)
         if laps is not None and not laps.empty:
+            laps = laps[laps["LapTime"] > pd.Timedelta(0)]
             used = _used_laps(laps, ["CarNumber"], green_only=green_only)
             times = (
                 laps.loc[used]
@@ -276,7 +281,9 @@ def _orders(
     return dict(zip(numbers, items, strict=True))
 
 
-def _compare(table: pd.DataFrame, order: pd.DataFrame | None) -> pd.DataFrame:
+def _compare(
+    table: pd.DataFrame, order: pd.DataFrame | None, round_label: str
+) -> pd.DataFrame:
     if order is not None and not isinstance(order, pd.DataFrame):
         raise ValueError("Expected a qualifying table or None")
     raw = _cars(order if order is not None else pd.DataFrame(), "qualifying")
@@ -288,7 +295,9 @@ def _compare(table: pd.DataFrame, order: pd.DataFrame | None) -> pd.DataFrame:
         conflict = classes.ne("") & race_classes.ne("") & classes.ne(race_classes)
         if conflict.any():
             cars = ", ".join(table.loc[conflict, "CarNumber"])
-            raise ValueError(f"Different qualifying and race Class for cars {cars}")
+            raise ValueError(
+                f"{round_label}: different qualifying and race Class for cars {cars}"
+            )
     for suffix in ("", "InClass"):
         key = "QualifyingPosition" + suffix
         rank = (
@@ -336,9 +345,11 @@ def qualifying_vs_race(
     rounds = _rounds(races, round_names)
     orders = _orders(races, list(rounds), qualifying)
     frames = [
-        _compare(_race_table(race, green), orders[n]).assign(
-            RoundNumber=n, EventName=name
-        )
+        _compare(
+            _race_table(race, green),
+            orders[n],
+            f"Round {n} ({name})" if name else f"Round {n}",
+        ).assign(RoundNumber=n, EventName=name)
         for n, (name, race) in rounds.items()
     ]
     if not frames:

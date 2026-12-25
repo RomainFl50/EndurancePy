@@ -94,6 +94,73 @@ def test_lap_selection(race, order):
     assert ep.season_form([race], green_only=False).iloc[1].RaceMedianLap == td("130s")
 
 
+def test_nonpositive_times_do_not_count_as_clean_laps(race, order):
+    race._laps = Laps(
+        {
+            "CarNumber": ["2"] * 4 + ["3"] * 2,
+            "LapNumber": [1, 2, 3, 4, 1, 2],
+            "TrackStatus": ["GF"] * 6,
+            "LapTime": pd.to_timedelta([None, 0, -1, 102, 0, -1], unit="s"),
+        }
+    )
+    cars = ep.qualifying_vs_race([race], [order]).set_index("CarNumber")
+    assert cars.loc["2", "RaceBestLap"] == cars.loc["2", "RaceMedianLap"] == td("102s")
+    assert cars.loc["2", "RaceToQualifyingDelta"] == td("2s")
+    assert pd.isna(cars.loc["3", "RaceMedianLap"])
+    # Invalid clean times must not suppress the fallback to a valid pit lap.
+    race.laps["PitInTime"] = [None, None, None, td("1s"), None, None]
+    form = ep.season_form([race], green_only=False).set_index("CarNumber")
+    assert form.loc["2", "RaceMedianLap"] == td("102s")
+    assert pd.isna(form.loc["3", "RaceBestLap"])
+
+
+def test_group_pace_and_form_stay_within_round_and_class():
+    def session(numbers, positions, medians):
+        race = Session(2024, ep.Series.WEC, "Test", "Race")
+        race._results = SessionResults(
+            {
+                "CarNumber": numbers,
+                "Class": ["P"] * 3 + ["GT"] * 2,
+                "Manufacturer": ["A"] * 3 + ["B", "C"],
+                "PositionInClass": positions,
+            }
+        )
+        race._laps = Laps(
+            {
+                "CarNumber": [n for car in numbers for n in (car.strip(), car)],
+                "LapNumber": [2, 3] * 5,
+                "LapTime": pd.to_timedelta(
+                    [t + offset for t in medians for offset in (-1, 1)], unit="s"
+                ),
+            }
+        )
+        return race
+
+    races = {
+        3: session(
+            ["1", "2", "4", "3", "5"], [1, 3, 2, 1, 2], [120, 100, 110, 150, 125]
+        ),
+        2: session(
+            [" 1 ", "2", "3", "4", "5"], [3, 1, 2, 2, 1], [95, 90, 80, 110, 100]
+        ),
+    }
+    cars = ep.season_form(races, by="CarNumber")
+    assert cars.RoundNumber.tolist() == [2] * 5 + [3] * 5
+    assert cars.CarNumber.iloc[0] == "1"
+    assert cars.ClassPaceGapPct.tolist() == [18.75, 12.5, 0, 10, 0, 20, 0, 10, 20, 0]
+    changes = cars[cars.RoundNumber == 3].set_index("CarNumber").FinishChangeInClass
+    assert changes["1"] == 2 and changes["2"] == -2
+    assert changes.loc[["3", "4"]].isna().all()  # changed class
+
+    makes = ep.season_form(races, by="Manufacturer")
+    first = makes[(makes.RoundNumber == 2) & (makes.Manufacturer == "A")].iloc[0]
+    assert first.Cars == 3 and first.Classified
+    assert pd.isna(first.FinishPosition) and first.FinishPositionInClass == 1
+    assert first.RaceBestLap == td("79s")
+    assert first.RaceMedianLap == td("90s")
+    assert first.ClassPaceGapPct == 12.5
+
+
 @pytest.mark.parametrize("by", ["Manufacturer", "Crew"])
 def test_grouped_form_by_class(race, by):
     later = pd.DataFrame(race.results.iloc[[1, 2]]).assign(
@@ -174,8 +241,10 @@ def test_missing_pace_in_group(race):
 
 
 def test_conflicting_qualifying_class(race, order):
-    with pytest.raises(ValueError, match="Class"):
-        ep.qualifying_vs_race([race], [order.assign(Class="P")])
+    with pytest.raises(ValueError, match=r"Round 4 .*Le Mans.*Class.*2, 3, 4"):
+        ep.qualifying_vs_race(
+            {4: race}, {4: order.assign(Class="P")}, round_names=["Le Mans"]
+        )
 
 
 def test_season(mock_manifests, monkeypatch, race, order):
@@ -216,6 +285,10 @@ def test_partial_results_and_generator():
     assert len(table) == 1 and row.RoundNumber == 2 and row.EventName == "Spa"
     assert row.PlacesGainedInClass == 1 and pd.isna(row.PlacesGained)
     assert pd.isna(row.QualifyingBestLap)
+    # Unlike a class-only table, an explicitly empty overall place withholds
+    # the finish even if the source still gives an ordinal within the class.
+    withheld = ep.season_form([results.assign(Position=pd.NA)]).iloc[0]
+    assert not withheld.Classified and pd.isna(withheld.FinishPositionInClass)
     assert ep.season_form([results], by="Crew").empty
     assert ep.season_form([pd.DataFrame({"Position": [1]})]).empty
 

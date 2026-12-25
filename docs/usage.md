@@ -434,19 +434,33 @@ Follow a car through the loaded races, keeping the original calendar numbers.
 season = ep.get_season(2024, "WEC")
 season.load()
 cars = ep.season_form(season)
-cars.loc[cars.CarNumber == "6", [
-    "RoundNumber", "EventName", "FinishPositionInClass",
-    "FinishChangeInClass", "RaceMedianLap", "ClassPaceGapPct",
-]]
+cars.loc[
+    cars.CarNumber == "6",
+    [
+        "RoundNumber",
+        "EventName",
+        "FinishPositionInClass",
+        "FinishChangeInClass",
+        "RaceMedianLap",
+        "ClassPaceGapPct",
+    ],
+]
 
 makes = ep.season_form(season, by="Manufacturer")
 crews = ep.season_form(season, by="Crew")
 comparison = ep.qualifying_vs_race(season)  # downloads qualifying orders
-comparison.loc[comparison.CarNumber == "7", [
-    "EventName", "QualifyingPositionInClass", "FinishPositionInClass",
-    "PlacesGainedInClass", "QualifyingBestLap", "RaceToQualifyingDelta",
-    "RaceToQualifyingPct",
-]]
+comparison.loc[
+    comparison.CarNumber == "7",
+    [
+        "EventName",
+        "QualifyingPositionInClass",
+        "FinishPositionInClass",
+        "PlacesGainedInClass",
+        "QualifyingBestLap",
+        "RaceToQualifyingDelta",
+        "RaceToQualifyingPct",
+    ],
+]
 ```
 
 In `season_form`, a positive `FinishChangeInClass` means a better class finish
@@ -461,6 +475,9 @@ median of car medians, including cars that retired. `ClassPaceGap` measures
 the difference to the fastest **car median** in that round and class.
 `ClassPaceGapPct` expresses it as a percentage of that median.
 
+`season_form(by="Manufacturer")` uses the results' `Manufacturer` column.
+It can give a shorter name than the laps, such as `Aston` for `Aston Martin`.
+
 In `qualifying_vs_race`, `PlacesGainedInClass` subtracts the class finish from
 the qualifying place. The overall equivalent, `PlacesGained`, needs a published
 overall qualifying position. Grid drops and penalties can change the starting
@@ -468,9 +485,10 @@ order. A missing qualifying position leaves the gain unknown. Retired and
 other unclassified cars have no finish or gain, even with a numeric result
 order. Results derived from laps alone cannot identify retirements.
 
-Both tables use timed laps without pit entries or exits that started and ended
-under green, excluding lap one. With no flags, all clean laps after lap one
-count. `green_only=False` includes the opening lap and neutralisations and
+Both tables use positive lap times and exclude pit entries and exits.
+By default, laps must start and end under green, excluding lap one.
+With no flags, all clean laps after lap one count.
+`green_only=False` includes the opening lap and neutralisations and
 falls back to timed laps for cars with no clean laps. `RaceBestLap` is the
 minimum of the selected laps, which may include deleted times. Loading with
 `laps=False` keeps the results and leaves race pace missing.
