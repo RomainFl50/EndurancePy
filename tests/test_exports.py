@@ -3,13 +3,17 @@
 from __future__ import annotations
 
 import csv
+import shutil
+from codecs import BOM_UTF8
 from pathlib import Path
 
 import pandas as pd
 import pytest
 
 import endurancepy as ep
+import reference
 from endurancepy import exports
+from endurancepy.core import SessionResults
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
@@ -62,13 +66,23 @@ def test_round_trip(kind, empty, path):
     assert not restored.attrs
 
 
-def test_registry_matches_public_tables(tmp_path, mock_manifests):
+def test_registry_matches_public_tables(path, mock_manifests, monkeypatch):
     session = ep.get_session(2024, "WEC", "Test", "Race")
     session.load(
         source=FIXTURES / "analysis_sample.csv",
         weather_source=FIXTURES / "weather_sample.csv",
     )
-    mock_manifests([])
+    mock_manifests(
+        ["Results/13_2024/01_TEST/267_FIA WEC/202405041330_Race/01_Classification.CSV"],
+        seasons=("13_2024",),
+    )
+    monkeypatch.setattr(
+        "endurancepy.alkamel.client.download",
+        lambda url: (FIXTURES / "classification_race_sample.csv").read_bytes(),
+    )
+    season = ep.get_season(2024, "WEC")
+    season.load(laps=False)
+    race = reference.synthetic_race(10)
     order = ep.qualifying_order({"Qualifying": session.results})
     tables = {
         "laps": session.laps,
@@ -79,20 +93,20 @@ def test_registry_matches_public_tables(tmp_path, mock_manifests):
         "stint_summary": ep.stint_summary(session),
         "driver_summary": ep.driver_summary(session),
         "lead_changes": ep.lead_changes(session),
-        "battles": ep.battles(session),
+        "battles": ep.battles(race),
         "time_lost": ep.time_lost(session),
         "track_intervals": ep.track_intervals(session),
         "pit_stop_cost": ep.pit_stop_cost(session),
-        "undercuts": ep.undercuts(session),
+        "undercuts": ep.undercuts(race),
         "day_night_pace": ep.day_night_pace(session),
-        "best_worst_stints": ep.best_worst_stints(session),
+        "best_worst_stints": ep.best_worst_stints(race),
         "driver_pace": ep.driver_pace([session], min_laps=1),
         "manufacturer_pace": ep.manufacturer_pace(session),
         "manufacturer_summary": ep.manufacturer_pace(session, by_round=False),
         "qualifying_order": order,
         "entry_cars": ep.entry_metadata(session),
         "entry_drivers": ep.entry_metadata(session, level="driver"),
-        "season_results": ep.get_season(2018, "WEC").results(),
+        "season_results": season.results(),
         "season_form": ep.season_form([session]),
         "season_form_crew": ep.season_form([session], by="Crew"),
         "season_form_manufacturer": ep.season_form([session], by="Manufacturer"),
@@ -100,10 +114,11 @@ def test_registry_matches_public_tables(tmp_path, mock_manifests):
     }
     assert tables.keys() == exports._SCHEMAS.keys()
     for kind, table in tables.items():
-        path = tmp_path / (kind + ".csv")
-        ep.export(table, path, kind=kind)
+        assert not table.empty, kind
+        target = path.with_stem(kind)
+        ep.export(table, target, kind=kind)
         pd.testing.assert_frame_equal(
-            ep.read_export(path),
+            ep.read_export(target),
             pd.DataFrame(table).reset_index(drop=True),
             check_exact=True,
         )
@@ -134,9 +149,10 @@ def test_filtered_laps_and_csv_text(path):
         result, pd.DataFrame(subset).reset_index(drop=True), check_exact=True
     )
     if path.suffix == ".csv":
+        assert path.read_bytes().startswith(BOM_UTF8)
         with path.open(encoding="utf-8-sig", newline="") as stream:
             drivers = [row["Driver"] for row in csv.DictReader(stream)]
-        assert drivers[0] == "NA"
+        assert drivers[:5] == ["NA", r"\E", "", r"\\N", r"\\\N"]
         assert all(value.startswith("\\") for value in drivers[6:11])
 
 
@@ -156,8 +172,10 @@ def test_categories_survive_filter_and_second_export(path):
     )
     expected = {"007": results._categories["007"]}
     assert restored.attrs["driver_categories"] == expected
-    ep.export(restored, path, overwrite=True)
-    assert ep.read_export(path).attrs["driver_categories"] == expected
+    for source in [restored, SessionResults(restored)]:
+        assert ep.entry_metadata(source, level="driver").Category.tolist() == ["P"]
+        ep.export(source, path, overwrite=True)
+        assert ep.read_export(path).attrs["driver_categories"] == expected
     assert "DriverCategories" not in results
 
 
@@ -168,7 +186,7 @@ def test_session(path):
         weather_source=FIXTURES / "weather_sample.csv",
     )
     folder = path.with_suffix("")
-    ep.export(session, folder, format=path.suffix[1:])
+    assert ep.export(session, str(folder), format=path.suffix[1:]) == folder
     for kind, table in [
         ("laps", session.laps),
         ("results", session.results),
@@ -235,16 +253,18 @@ def test_refuse_incomplete_ambiguous_or_unknown_tables(path, monkeypatch):
 def test_write_failure_leaves_original_intact(path, monkeypatch):
     path.write_bytes(b"original")
     frame = _sample("weather")
-    with pytest.raises(FileExistsError):
-        ep.export(frame, path)
-    with pytest.raises(TypeError, match="overwrite"):
-        ep.export(frame, path, overwrite="False")
 
     def broken(table, target):
+        assert target.parent.parent == path.parent
+        assert target.parent != path.parent
         target.write_bytes(b"partial")
         raise OSError("disk full")
 
     monkeypatch.setattr(exports, "_write_table", broken)
+    with pytest.raises(FileExistsError):
+        ep.export(frame, path)
+    with pytest.raises(TypeError, match="overwrite"):
+        ep.export(frame, path, overwrite="False")
     with pytest.raises(OSError, match="disk full"):
         ep.export(frame, path, overwrite=True)
     assert path.read_bytes() == b"original"
@@ -283,3 +303,197 @@ def test_session_stages_all_tables_before_publishing(tmp_path, monkeypatch):
         ep.export(session, tmp_path, overwrite=True)
     assert original.read_bytes() == b"earlier export"
     assert list(tmp_path.iterdir()) == [original]
+
+
+def test_csv_display_and_pandas_recipe(tmp_path):
+    laps = _sample("laps")
+    laps["LapTime"] = pd.Series(
+        [
+            pd.Timedelta("118.056s"),
+            pd.Timedelta(-1),
+            pd.Timedelta("29h") + pd.Timedelta(1200),
+            None,
+        ],
+        dtype="timedelta64[ns]",
+    )
+    laps["Driver"] = pd.array(["NA", "", r"\E", None], dtype="string")
+    path = tmp_path / "car.csv"
+    assert ep.export(laps, str(path)) == path
+    raw = pd.read_csv(path, dtype="string", keep_default_na=False)
+    assert raw.CarNumber.tolist() == ["007", "7", r"\E", ""]
+    assert raw.Driver.tolist() == ["NA", r"\E", r"\\E", ""]
+    assert raw.LapTime.tolist() == [
+        "0:01:58.056",
+        "-0:00:00.000000001",
+        "29:00:00.0000012",
+        "",
+    ]
+    assert raw.SpeedST.iloc[1].startswith("-")
+    assert raw.iloc[-1].eq("").all()
+    pd.testing.assert_frame_equal(laps, ep.read_export(path), check_exact=True)
+
+
+def test_one_column_blank_rows(tmp_path, monkeypatch):
+    monkeypatch.setitem(exports._SCHEMAS, "single", {"Driver": "string"})
+    frame = pd.DataFrame({"Driver": pd.array([None, "", None], dtype="string")})
+    path = tmp_path / "one.csv"
+    ep.export(frame, path)
+    assert path.read_text(encoding="utf-8-sig").splitlines() == [
+        "Driver",
+        '""',
+        r"\E",
+        '""',
+    ]
+    pd.testing.assert_frame_equal(frame, ep.read_export(path))
+
+
+@pytest.mark.parametrize("storage", ["python", "pyarrow"])
+def test_nullable_string_storage(path, storage):
+    frame = _sample("results").astype({"Crew": pd.StringDtype(storage=storage)})
+    ep.export(frame, path)
+    frame["Crew"] = frame["Crew"].astype("string")
+    pd.testing.assert_frame_equal(ep.read_export(path), frame)
+
+
+@pytest.mark.parametrize("bad", ['["P"]', '{"x":1}', "not JSON", "null"])
+def test_bad_categories(path, bad):
+    frame = _sample("results")
+    frame["DriverCategories"] = pd.array([bad, None, None, None], dtype="string")
+    exports._write_table(frame, path)
+    with pytest.raises(ValueError, match="DriverCategories.*text"):
+        ep.read_export(path)
+
+
+def test_schema_diagnostics(path):
+    frame = _sample("laps").rename(columns={"Driver": "Name"})
+    with pytest.raises(ValueError, match="laps.*Driver.*Name"):
+        ep.export(frame, path)
+    if path.suffix == ".csv":
+        path.write_text("Time;Status;Message\n", encoding="utf-8")
+        with pytest.raises(ValueError, match="separator"):
+            ep.read_export(path)
+
+
+@pytest.mark.parametrize(
+    ("cell", "error"),
+    [
+        ("0:99:00.123", "Time"),
+        ("?", "Rainfall"),
+        ("false", "Rainfall"),
+        ("1..0", "AirTemp"),
+        ("short", "WindDirection"),
+        ("long", "9"),
+    ],
+)
+def test_bad_csv_row(tmp_path, cell, error):
+    path = tmp_path / "weather.csv"
+    row = [""] * 8
+    if cell == "short":
+        row.pop()
+    elif cell == "long":
+        row.append("")
+    else:
+        row[list(exports._SCHEMAS["weather"]).index(error)] = cell
+    path.write_text(
+        ",".join(exports._SCHEMAS["weather"]) + "\n" + ",".join(row) + "\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match=rf"weather.csv.*line 2.*column.*{error}"):
+        ep.read_export(path)
+
+
+def test_truncated_csv(tmp_path):
+    path = tmp_path / "weather.csv"
+    path.write_text(
+        ",".join(exports._SCHEMAS["weather"]) + "\n,,,,,,,18", encoding="utf-8"
+    )
+    with pytest.raises(ValueError, match="weather.csv.*line 2.*truncated"):
+        ep.read_export(path)
+
+
+def test_session_arguments_and_second_format(path):
+    session = ep.get_session(2024, "WEC", "Test", "Race")
+    session.load(source=FIXTURES / "analysis_sample.csv")
+    with pytest.raises(ValueError, match="directory"):
+        ep.export(session, path)
+    folder = path.with_suffix("")
+    with pytest.raises(TypeError, match="format"):
+        ep.export(session, folder, format=1)
+    ep.export(session, folder)
+    with pytest.raises(FileExistsError, match="NOTICE"):
+        ep.export(session, folder, format="parquet")
+    assert not list(folder.glob("*.parquet"))
+    ep.export(session, folder, format="parquet", overwrite=True)
+    notice = (folder / "NOTICE.txt").read_text(encoding="utf-8")
+    assert "latest" in notice.lower() and "laps.parquet" in notice
+    assert "laps.csv" not in notice and (folder / "laps.csv").exists()
+
+
+def test_concurrent_writer_wins(path, monkeypatch):
+    write = exports._write_table
+
+    def concurrent(table, target):
+        write(table, target)
+        path.write_bytes(b"winner")
+
+    monkeypatch.setattr(exports, "_write_table", concurrent)
+    with pytest.raises(FileExistsError):
+        ep.export(_sample("weather"), path)
+    assert path.read_bytes() == b"winner"
+
+
+def test_copy_fallback(path, monkeypatch):
+    def unsupported(*args, **kwargs):
+        raise OSError("no hard links")
+
+    def interrupted(source, dest):
+        dest.write(b"partial")
+        raise OSError("full")
+
+    monkeypatch.setattr(Path, "hardlink_to", unsupported)
+    staged = path.with_name("staged")
+    staged.write_bytes(b"complete")
+    exports._link_or_copy(staged, path)
+    with pytest.raises(FileExistsError):
+        exports._link_or_copy(staged, path)
+    assert path.read_bytes() == b"complete"
+    path.unlink()
+    monkeypatch.setattr(shutil, "copyfileobj", interrupted)
+    with pytest.raises(OSError, match="full"):
+        exports._link_or_copy(staged, path)
+    assert not path.exists()
+
+
+@pytest.mark.parametrize("restore_fails", [False, True])
+def test_session_rollback(tmp_path, monkeypatch, restore_fails):
+    session = ep.get_session(2024, "WEC", "Test", "Race")
+    session.load(source=FIXTURES / "analysis_sample.csv")
+    original = tmp_path / "laps.csv"
+    original.write_bytes(b"old")
+    locked = tmp_path / "track_status.csv"
+    locked.write_bytes(b"locked")
+    replace = Path.replace
+
+    def fail(source, target, *args, **kwargs):
+        if Path(target) == locked:
+            assert original.read_bytes() != b"old"
+            assert (tmp_path / "results.csv").exists()
+            raise PermissionError("open in Excel")
+        if (
+            restore_fails
+            and Path(target) == original
+            and original.read_bytes() != b"old"
+        ):
+            raise PermissionError("restore failed")
+        return replace(source, target, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "replace", fail)
+    with pytest.raises(OSError, match="laps.csv" if restore_fails else "Excel"):
+        ep.export(session, tmp_path, overwrite=True)
+    assert not (tmp_path / "results.csv").exists()
+    assert locked.read_bytes() == b"locked"
+    if restore_fails:
+        assert [p.read_bytes() for p in tmp_path.rglob("laps.csv.bak")] == [b"old"]
+    else:
+        assert original.read_bytes() == b"old"
+        assert set(tmp_path.iterdir()) == {original, locked}

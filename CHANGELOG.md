@@ -15,6 +15,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   with the package (`.claude/agents/race-analyst.md`). See the
   [README](README.md#ask-an-agent).
 
+### Security
+
+- Require PyArrow 14.0.1 or later for the [Parquet reader security fix
+  (CVE-2023-47248)](https://arrow.apache.org/blog/2023/11/09/14.0.1-release/).
+
 ## [0.7.0] - 2026-12-25
 
 ### Added

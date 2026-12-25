@@ -268,7 +268,12 @@ class SessionResults(_Metadata, pd.DataFrame):
         super().__init__(*args, **kwargs)
         self.session = session
         # Published licences by car and driver, independent of row/crew order.
-        self._categories: dict[str, dict[str, str]] = {}
+        source = args[0] if args else kwargs.get("data")
+        self._categories: dict[str, dict[str, str]] = (
+            source.attrs.get("driver_categories", {})
+            if isinstance(source, pd.DataFrame)
+            else {}
+        )
 
     @property
     def _constructor(self) -> type[SessionResults]:
