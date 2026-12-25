@@ -120,26 +120,30 @@ summary = ep.manufacturer_pace(season, classes="HYPERCAR", by_round=False)
 - Plus gros gain : la n° 7 au Mans, de la 23e à la 2e place.
 - Une voiture non classée n'a pas de gain. Une qualification absente (`None`) garde les
   lignes, avec des gains inconnus.
-- Écart moyen sur la saison, en % du meilleur :
+- Écart moyen sur la saison, en % de la pôle ou de la marque la plus rapide en course :
 
 | | Qualification | Course |
 |---|---|---|
-| Toyota | 0,37 | 0,17 |
-| Ferrari | 0,25 | 0,22 |
-| Porsche | 0,32 | 0,29 |
-| Cadillac | 0,70 | 0,35 |
-| BMW | 0,87 | 0,46 |
-| Alpine | 1,03 | 0,55 |
-| Lamborghini | 1,65 | 0,79 |
-| Peugeot | 1,28 | 0,81 |
-| Isotta Fraschini (5 manches) | 3,16 | 2,71 |
+| Toyota | 0,32 | 0,17 |
+| Ferrari | 0,24 | 0,22 |
+| Porsche | 0,27 | 0,29 |
+| Cadillac | 0,65 | 0,35 |
+| BMW | 0,82 | 0,46 |
+| Alpine | 0,97 | 0,55 |
+| Lamborghini | 1,60 | 0,79 |
+| Peugeot | 1,23 | 0,81 |
+| Isotta Fraschini (5 manches) | 3,08 | 2,71 |
 
 À lire avec prudence :
 
-- La colonne « Qualification » vient du notebook : c'est la meilleure voiture de la
-  marque, face à la pôle. « Course » est `MeanGapPct`, la médiane de toutes ses voitures.
+- La colonne « Qualification » vient du notebook : c'est le meilleur temps de la marque,
+  face à celui de la pôle. « Course » est `MeanGapPct`, la médiane de toutes ses voitures.
+- Une voiture sans place ne compte pas. À Spa, la référence est donc la n° 5 (2:03.107), et
+  non la n° 50 (2:02.600), dont le temps a été retiré.
+- La pôle se joue en Hyperpole : à Spa, la n° 51, éliminée en qualification, y avait fait
+  mieux (2:03.002). L'écart de Ferrari y est donc négatif (−0,09 %).
 - `QualifyingBestLap` est le temps de la **dernière** séance disputée. La n° 20 à Bahreïn
-  a ainsi un écart négatif (−0,09 %) : son temps en Hyperpole a sept secondes de retard.
+  a ainsi un écart négatif (−0,09 %) : son temps en Hyperpole a près de huit secondes de retard.
 - En LMGT3, seul un pilote Bronze peut qualifier la voiture (règlement 2024). L'écart à
   la course y est souvent proche de zéro, voire négatif : ce n'est pas une erreur.
 
@@ -205,8 +209,11 @@ avant de compter :
   Austin, Porsche reprendre la tête à Fuji et Toyota gagner à Bahreïn. Toyota, Ferrari et
   Cadillac sont dans des rouges voisins ; Alpine, BMW et Peugeot dans des bleus voisins.
   Tirets et symboles suffisent-ils ?
-- **Le survol** : points, points de la manche, rang et victoires. Un clic sur la légende
-  isole une marque.
+- **Le survol** : points, points de la manche, rang et victoires.
+- **La légende** : elle agit sur la **classe entière**. Ici, un clic sur une marque cache les
+  neuf lignes, un second les remontre, et un double clic ne change rien puisqu'il n'y a
+  qu'une classe. On ne peut donc pas isoler une marque ainsi ; `top=` réduit le nombre de
+  lignes. Est-ce gênant ?
 - **Le récit** : la forme des n° 6 et 8 et les gains de la n° 7 collent-ils au souvenir de
   la saison ?
 - **Le rythme** : les écarts entre marques sont plausibles, sans y lire la Balance of
