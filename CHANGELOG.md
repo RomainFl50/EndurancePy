@@ -41,6 +41,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   was read as 15 minutes past midnight, so `add_day_night` shaded those races
   as night from start to finish. An impossible time of day (`25:05:00`) is now
   missing instead of wrapped.
+- On Linux, a script that ended just after loading a session from the cache could
+  abort with `terminate called without an active exception` (exit code -6). It was
+  seen with Python 3.10 and pandas 2.3. The loaded data was not affected.
 
 ## [0.5.0] - 2026-12-25
 
