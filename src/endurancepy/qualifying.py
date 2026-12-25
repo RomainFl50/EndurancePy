@@ -380,6 +380,12 @@ def _decide_class(
         incomplete = bool(lost) or combined.rows.empty
         return _apply_published(combined, name, published, incomplete)
     combined = _combine_class(name, stages, lost, last)
+    if published is not None and names_class(published.label, name, known):
+        text = (
+            f"{name}: {published.label.name!r} does not list this class. "
+            "The order of its sessions is used."
+        )
+        combined = replace(combined, issues=(*combined.issues, text))
     if not combined.hidden_by:
         return combined
     sessions = discovery._listing(combined.hidden_by)

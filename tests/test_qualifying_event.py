@@ -202,6 +202,22 @@ def test_cars_absent_from_the_published_order(
     assert order.issues[-1] == "HC: 'Qualifying' does not list the cars 3."
 
 
+def test_class_absent_from_the_published_order(archive: Archive) -> None:
+    final = (
+        "POSITION;NUMBER;STATUS;TIME;CLASS\n1;2;Classified;1:28.0;HC\n"
+        "2;1;Classified;1:28.5;HC\n3;3;Classified;1:32.0;HC\n"
+    )
+    alone = ep.qualifying_order(archive(SPLIT))
+    order = ep.qualifying_order(archive({**SPLIT, "202404201600_Qualifying": final}))
+    # The sessions of the class still decide, and the gap is reported.
+    assert cars(order, "GT") == cars(alone, "GT") != []
+    text = (
+        "GT: 'Qualifying' does not list this class. The order of its sessions is used."
+    )
+    assert text in order.issues
+    assert not [issue for issue in order.issues if issue.startswith("HC: 'Qual")]
+
+
 def test_header_only_hyperpole(archive: Archive) -> None:
     empty = {**SPLIT, "202404201505_Hyperpole GT": csv()}
     order = ep.qualifying_order(archive(empty))
