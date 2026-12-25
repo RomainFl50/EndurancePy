@@ -100,8 +100,9 @@ def plot_strategy(
         stop closes. Labels too wide for their bar are hidden until you zoom in.
     highlight:
         Give a few cars their own colour, the same as in :func:`plot_race_trace`,
-        where the argument is described. The others stay visible, in grey, and the
-        rows are in finishing order.
+        where the argument is described. From the seventh car on, the colours come
+        back with a pattern. The others stay visible, in grey, and the rows are in
+        finishing order.
 
     Each car gets a horizontal bar per stint along the lap axis; the gaps/borders
     between a car's bars mark its pit stops. Bars are coloured by class (one
@@ -109,8 +110,8 @@ def plot_strategy(
     driver(s), lap range and the stop that ended it (``N/A`` when its duration is
     unknown). Returns a :class:`plotly.graph_objects.Figure`.
 
-    Raises ``ValueError`` if ``show_stop_durations`` is not a boolean, or if
-    ``highlight`` is not valid or names a car without laps.
+    Raises ``ValueError`` if ``show_stop_durations`` is not a boolean, or for a
+    ``highlight`` that :func:`plot_race_trace` would refuse.
     """
     go = _import_go()
     if not _is_flag(show_stop_durations):
@@ -245,6 +246,7 @@ def plot_strategy(
                 "textangle": 0,
             }
 
+    lap_title = "Lap number"
     if show_driver_changes:
         ordered = stints.sort_values(["_car", "_stint"])
         previous = ordered.groupby("_car")["drivers"].shift()
@@ -255,12 +257,20 @@ def plot_strategy(
             & (ordered["drivers"] != "")
             & (ordered["drivers"] != previous)
         ]
-        if not changes.empty:
+        # With ``highlight``, the marks are shown and hidden with their bars.
+        groups = (
+            [changes]
+            if chosen is None
+            else [changes[changes["name"] == n] for n in names]
+        )
+        for marked in groups:
+            if marked.empty:
+                continue
             traces.append(
                 {
                     "type": "scatter",
-                    "x": changes["first"].to_numpy(dtype=np.int32),
-                    "y": changes["_car"].tolist(),
+                    "x": marked["first"].to_numpy(dtype=np.int32),
+                    "y": marked["_car"].tolist(),
                     "mode": "markers",
                     "name": "Driver change",
                     "marker": {
@@ -269,18 +279,22 @@ def plot_strategy(
                         "size": 9,
                         "line": {"color": "#FFFFFF", "width": 1.2},
                     },
-                    "customdata": changes["drivers"].tolist(),
+                    "customdata": marked["drivers"].tolist(),
                     "hovertemplate": (
                         "Car %{y} → %{customdata} (lap %{x})<extra></extra>"
                     ),
                 }
             )
+            if chosen:
+                group = marked["name"].iloc[0]
+                traces[-1] |= {"legendgroup": group, "showlegend": False}
+                lap_title = "Lap number (▼ driver change)"
 
     fig = go.Figure(data=traces)
     fig.update_layout(
         title=title,
         barmode="overlay",
-        xaxis_title="Lap number",
+        xaxis_title=lap_title,
         yaxis_title="Car",
         legend_title=chosen.legend if chosen else "Class",
         height=_car_axis_height(len(cars)),
@@ -299,6 +313,8 @@ def plot_strategy(
         categoryarray=cars,
         autorange="reversed",
     )
+    if chosen:
+        chosen.note_missing(fig, cars)
     return fig
 
 

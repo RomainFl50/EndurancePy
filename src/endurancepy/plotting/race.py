@@ -50,7 +50,8 @@ def _car_lines(
     """Add one line per car (colour by class, dash/marker by car), legend by class.
 
     With ``highlight``, the chosen cars have their own colour and the others are
-    grey and hidden. The legend is then in that order, and a click acts on one car.
+    grey and hidden. The legend is then in that order, with one group per car: a
+    click acts on the line and the marks of that car.
     """
     effective_mode = (
         "lines"
@@ -101,6 +102,9 @@ def _car_lines(
 
     if traces:
         fig.add_traces(traces)
+    if highlight is not None:
+        fig.update_layout(legend_tracegroupgap=0)
+        highlight.note_missing(fig, groups)
 
 
 def _highlighted_line(
@@ -110,7 +114,7 @@ def _highlighted_line(
     look = highlight.look(car)
     color, dash, _ = look or (DEFAULT_COLOR, style["dash"], "")
     return {
-        "legendgroup": None,
+        "legendgroup": car,
         "legendgrouptitle": None,
         "line": {"color": color, "dash": dash, "width": 2 if look else 1},
         "marker": {"color": color, "symbol": style["symbol"], "size": 6},
@@ -270,6 +274,9 @@ _UNDERCUT_MARKS = {
     "none": ("No time gained", "circle"),
 }
 
+#: The same symbols as text, for a chart whose legend only lists cars.
+_UNDERCUT_SIGNS = {"first": "▲", "second": "◆", "none": "●"}
+
 
 def _is_bare_number(value: object) -> bool:
     """Whether ``value`` is a unitless number or numeric string."""
@@ -358,14 +365,19 @@ def _undercut_hover(row: Any, gained: str) -> str:
 
 
 def _add_undercuts(
-    fig: Any, frame: pd.DataFrame, table: pd.DataFrame, *, grouped: bool = True
+    fig: Any,
+    frame: pd.DataFrame,
+    table: pd.DataFrame,
+    highlight: _Highlight | None = None,
 ) -> None:
     """Mark each exchange on the ``_trace`` line of the car that gained time.
 
     ``table`` comes from :func:`_checked_undercuts`. The mark is on the lap after the
     second stop, where the gap is measured again. An exchange is skipped when that
-    point is not drawn; the rival need not be. ``grouped`` puts the marks in the
-    legend group of their class.
+    point is not drawn; the rival need not be.
+
+    A mark belongs to the legend group of its class, or of its car with
+    ``highlight``: it is then hidden with the line, and the axis names the symbols.
     """
     points = dict(
         zip(
@@ -374,7 +386,7 @@ def _add_undercuts(
             strict=True,
         )
     )
-    klass = frame.groupby("_car")["_klass"].last()
+    owner = frame.groupby("_car")["_klass" if highlight is None else "_car"].last()
     # Several exchanges can end at one point: a single mark tells them all.
     texts: dict[tuple[str, int, float], list[str]] = {}
     outcomes: dict[tuple[str, int, float], set[str]] = {}
@@ -387,7 +399,7 @@ def _add_undercuts(
         lap = row.SecondLap + 1
         if (car, lap) not in points:
             continue
-        point = (klass[car], lap, points[car, lap])
+        point = (owner[car], lap, points[car, lap])
         texts.setdefault(point, []).append(_undercut_hover(row, gained))
         outcomes.setdefault(point, set()).add(gained)
 
@@ -396,7 +408,7 @@ def _add_undercuts(
         gained = next(key for key in _UNDERCUT_MARKS if key in found)
         marks.setdefault((point[0], gained), []).append(point)
 
-    traces = []
+    traces: list[dict[str, Any]] = []
     for (group, gained), at in sorted(marks.items()):
         name, symbol = _UNDERCUT_MARKS[gained]
         traces.append(
@@ -406,7 +418,7 @@ def _add_undercuts(
                 "y": [y for _, _, y in at],
                 "mode": "markers",
                 "name": name,
-                "legendgroup": group if grouped else None,
+                "legendgroup": group,
                 "marker": {
                     "symbol": symbol,
                     "color": "#111111",
@@ -417,27 +429,45 @@ def _add_undercuts(
                 "hovertemplate": "%{customdata}<extra></extra>",
             }
         )
+        if highlight is not None:
+            shown = True if group in highlight.cars else "legendonly"
+            traces[-1] |= {"showlegend": False, "visible": shown}
     fig.add_traces(traces)
+    if highlight is not None and marks:
+        present = {gained for _, gained in marks}
+        key = [
+            f"{_UNDERCUT_SIGNS[gained]} {name.lower()}"
+            for gained, (name, _) in _UNDERCUT_MARKS.items()
+            if gained in present
+        ]
+        fig.update_xaxes(title_text=f"Lap ({', '.join(key)})")
 
 
 def _field_trace(frame: pd.DataFrame, leader: str) -> pd.Series:
     """Delta to a reference car that follows the field, for a few cars side by side.
 
-    Its laps are the median ones of the field, lap by lap: a neutralisation slows it
-    as it slows the cars. A constant pace then makes it level with ``leader`` on the
-    first and last laps of that car. As it is the same for every car, the distance
-    between two lines on a lap is the difference between their elapsed times.
+    From one lap to the next, the reference takes the median time of the field, plus
+    the same amount on every lap so that it is level with ``leader`` on the first and
+    last laps of that car.
+
+    The times are differences of ``Time``, the clock that is plotted, and not
+    ``LapTime``, which also counts a stoppage of that clock. A car that misses a lap
+    is taken at an even pace between its crossings on both sides.
     """
-    elapsed = frame["_time"].dt.total_seconds()
-    pace = frame["_lt"].dt.total_seconds().groupby(frame["LapNumber"]).median()
-    delta = frame["LapNumber"].map(pace.sort_index().cumsum()) - elapsed
-    own = frame["_car"] == leader
-    laps, level = frame.loc[own, "LapNumber"], delta[own]
-    if laps.empty:
-        return delta
-    span = laps.iloc[-1] - laps.iloc[0]
-    slope = (level.iloc[-1] - level.iloc[0]) / span if span else 0.0
-    return delta - level.iloc[0] - slope * (frame["LapNumber"] - laps.iloc[0])
+    elapsed = frame["_Time"].dt.total_seconds()
+    crossings = (
+        frame.assign(_elapsed=elapsed)
+        .drop_duplicates(["_car", "LapNumber"], keep="last")
+        .pivot(index="LapNumber", columns="_car", values="_elapsed")
+        .sort_index()
+        .interpolate(method="index", limit_area="inside")
+    )
+    reference = crossings.diff().median(axis=1).fillna(0.0).cumsum()
+    late = (crossings[leader] - reference).dropna()
+    first, last = late.index[0], late.index[-1]
+    slope = (late[last] - late[first]) / (last - first) if last > first else 0.0
+    reference += late[first] + slope * (reference.index.to_numpy() - first)
+    return frame["LapNumber"].map(reference) - elapsed
 
 
 def plot_race_trace(
@@ -464,48 +494,53 @@ def plot_race_trace(
 
     ``highlight`` makes one class of a large field readable: pass the laps of that
     class. ``True`` brings out its first five cars, a number that many, and a list
-    of car numbers those cars. Each has its own colour. The others are grey and
-    hidden: click one in the legend to show it. Several classes, or none, count as
-    a single field.
+    of car numbers those cars. Each has its own colour; from the seventh car on, the
+    colours come back with another dash. The other cars are grey and hidden: click
+    one in the legend to show it, with its undercuts. A highlighted car that cannot
+    be drawn is named on the chart. Several classes, or none, count as one field.
 
-    - The order is the finishing order: the classification of the session when it is
-      loaded, with the cars that are not classified last, or else distance then
+    - The order is the finishing order: the published classification when the session
+      holds one, with the cars that are not classified last, or else distance then
       elapsed time in ``source``. Nothing is downloaded.
-    - The reference is no longer constant: it follows the median lap of the field,
-      neutralisations included, and is level with the first car of that order on
-      its first and last laps. The distance between two lines on a lap is still the
-      difference between their elapsed times.
-    - ``undercuts`` are only marked on the highlighted cars.
+    - The reference is no longer constant. From one lap to the next, it takes the
+      median time of the cars in ``source``, plus the same amount on every lap so
+      that it starts and finishes level with the first car of that order.
+    - The distance between two lines on a lap is the difference between the recorded
+      elapsed times. It is not the gap on track when the clock of a car stopped: see
+      :func:`endurancepy.track_intervals`.
 
-    Raises ``ValueError`` if ``undercuts`` is neither a boolean nor such a table,
-    if the table has missing or invalid values, or if ``highlight`` is something
-    else or names a car without laps.
+    Raises ``ValueError`` if ``undercuts`` is neither a boolean nor such a table, or
+    if the table has missing or invalid values. Also raises it if ``highlight`` is
+    something else or, when ``source`` has laps, if it names a car that has none or
+    if two classes share a car number.
     """
     go = _import_go()
     exchanges = None if _is_flag(undercuts) else _checked_undercuts(undercuts)
     wanted = _checked_highlight(highlight)
     fig = go.Figure(layout={"title": title})
     frame = _prep(source)
-    if frame.empty or not _has_columns(frame, "Time", "LapTime"):
+    # The reference of ``highlight`` does not need the lap times.
+    needed = ("Time",) if wanted else ("Time", "LapTime")
+    if frame.empty or not _has_columns(frame, *needed):
         return fig
     chosen = _choose(wanted, source, frame) if wanted else None
-    frame["_time"] = _to_timedelta_series(frame["Time"])
-    frame["_lt"] = _to_timedelta_series(frame["LapTime"])
-    frame = frame.dropna(subset=["_time", "_lt"]).copy()
+    for column in needed:
+        frame[f"_{column}"] = _to_timedelta_series(frame[column])
+    frame = frame.dropna(subset=[f"_{column}" for column in needed]).copy()
     if frame.empty:
         return fig
-    reference = frame["_lt"].median()
-    if pd.isna(reference):
-        return fig
+    hover = "Car %{fullData.name}<br>Lap %{x} · Δ%{y:+.1f}s"
     if chosen:
         drawn = set(frame["_car"])
         leader = next(car for car in chosen.order if car in drawn)
         frame["_trace"] = _field_trace(frame, leader)
-        axis_title = "Δ to the pace of the field (s)"
+        axis_title = f"Δ to the median pace, level with car {leader} at both ends (s)"
+        hover += f" to the median pace<br>(level with car {leader} at both ends)"
     else:
+        reference = frame["_LapTime"].median()
         ref_seconds = reference.total_seconds()
         frame["_trace"] = (
-            frame["LapNumber"] * ref_seconds - frame["_time"].dt.total_seconds()
+            frame["LapNumber"] * ref_seconds - frame["_Time"].dt.total_seconds()
         )
         axis_title = f"Δ to {format_timedelta(reference)} ref pace (s)"
     _car_lines(
@@ -513,19 +548,17 @@ def plot_race_trace(
         frame,
         "_trace",
         mode="lines",
-        hovertemplate="Car %{fullData.name}<br>Lap %{x} · Δ%{y:+.1f}s<extra></extra>",
+        hovertemplate=f"{hover}<extra></extra>",
         highlight=chosen,
     )
-    if exchanges is None and undercuts:
-        table = find_undercuts(source)
-        exchanges = _checked_undercuts(table[table["Adjacent"] & table["OrderChanged"]])
-    if exchanges is not None:
-        # A mark whose line is hidden would float, and stretch the axis.
-        lines = frame[frame["_car"].isin(chosen.cars)] if chosen else frame
-        _add_undercuts(fig, lines, exchanges, grouped=chosen is None)
     fig.update_layout(
         xaxis_title="Lap",
         yaxis_title=axis_title,
         legend_title=chosen.legend if chosen else "Class",
     )
+    if exchanges is None and undercuts:
+        table = find_undercuts(source)
+        exchanges = _checked_undercuts(table[table["Adjacent"] & table["OrderChanged"]])
+    if exchanges is not None:
+        _add_undercuts(fig, frame, exchanges, chosen)
     return fig

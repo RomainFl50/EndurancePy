@@ -326,6 +326,8 @@ class Session:
         self.default_season = default_season
         self._laps: Laps | None = None
         self._results: SessionResults | None = None
+        # Whether _results is the classification of the source, not an estimate.
+        self._results_published = False
         self._weather_data: pd.DataFrame | None = None
         self._track_status: pd.DataFrame | None = None
         self._clock = SessionClock()
@@ -554,6 +556,10 @@ class Session:
         self._laps = loaded
         self._clock = clock
         self._results = results
+        if results_source is not None:
+            self._results_published = True
+        elif results is None:
+            self._results_published = False
         self._weather_data = weather
         self._weather_checked = weather is not None or weather_checked
         if source is not None:
@@ -619,6 +625,8 @@ class Session:
         if "results" in tables:
             self._results = SessionResults(tables["results"], session=self)
             self._results._categories = info.get("categories", {})
+            # Only _load_sources stores a snapshot, before any estimate is made.
+            self._results_published = True
         if "weather" in tables:
             self._weather_data = tables["weather"]
         self._weather_checked = bool(info.get("weather_checked"))

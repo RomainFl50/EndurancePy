@@ -61,6 +61,7 @@ def _session(results: pd.DataFrame | None = None, laps: Laps | None = None) -> S
         session._results = SessionResults(
             results.reindex(columns=columns), session=session
         )
+        session._results_published = True
     return session
 
 
@@ -95,18 +96,86 @@ def test_the_five_leaders_stand_out_and_the_others_are_a_click_away(chart: Any) 
 @pytest.mark.parametrize("chart", LINES)
 def test_a_legend_click_acts_on_a_single_car(chart: Any) -> None:
     fig = chart(_session(), highlight=True)
-    assert {t.legendgroup for t in fig.data} == {None}
+    assert [t.legendgroup for t in fig.data] == _ORDER
     assert fig.layout.legend.title.text == "HYPERCAR"
+    assert fig.layout.legend.groupclick is None  # "toggleitem" breaks on 5.18
 
 
-@pytest.mark.parametrize("chart", CHARTS)
-def test_charts_do_not_change_by_default(chart: Any) -> None:
-    fig = chart(_session())
-    assert fig == chart(_session(), highlight=False)
-    colours = set(_colours(fig).values())
-    assert colours == {plotting.get_class_color("HYPERCAR")}
-    assert {t.visible for t in fig.data} == {None}
-    assert {t.legendgroup for t in fig.data} == {"HYPERCAR"}
+def test_the_lines_do_not_change_by_default() -> None:
+    # Values recorded before ``highlight`` existed.
+    dashes = ["dot", "dashdot", "dashdot", "solid", "dot", "dot", "dashdot", "dashdot"]
+    trace, gap = plot_race_trace(_session()), plot_gap(_session())
+    for fig in (trace, gap):
+        assert [t.name for t in fig.data] == [
+            "6",
+            "007",
+            "7",
+            "8",
+            "22",
+            "38",
+            "51",
+            "99",
+        ]
+        assert {t.line.color for t in fig.data} == {"#E10600"}
+        assert {t.line.width for t in fig.data} == {None}
+        assert [t.line.dash for t in fig.data] == dashes
+        assert {t.visible for t in fig.data} == {None}
+        assert {t.legendgroup for t in fig.data} == {"HYPERCAR"}
+        assert fig.layout.legend.title.text == "Class"
+        assert fig.layout.legend.tracegroupgap is None
+        assert fig.layout.xaxis.title.text == "Lap"
+        assert not fig.layout.annotations
+    last = {t.name: t.y[-1] for t in trace.data}
+    assert last == {
+        "6": 10,
+        "7": 30,
+        "007": 20,
+        "8": -20,
+        "22": 0,
+        "38": -30,
+        "51": -10,
+        "99": 52,
+    }
+    assert trace.layout.yaxis.title.text == "Δ to 1:43.000 ref pace (s)"
+    assert trace.data[0].hovertemplate == (
+        "Car %{fullData.name}<br>Lap %{x} · Δ%{y:+.1f}s<extra></extra>"
+    )
+    last = {t.name: t.y[-1] for t in gap.data}
+    assert last == {
+        "6": 20,
+        "7": 0,
+        "007": 10,
+        "8": 50,
+        "22": 30,
+        "38": 60,
+        "51": 40,
+        "99": 0,
+    }
+
+
+def test_the_strategy_does_not_change_by_default() -> None:
+    laps = _laps()
+    laps["Driver"] = laps["Driver"] + laps["Stint"].map({1.0: "a", 2.0: "b"})
+    bars, changes = plot_strategy(laps).data
+    assert (bars.name, bars.legendgroup) == ("HYPERCAR", "HYPERCAR")
+    assert bars.marker.color == "#E10600"
+    assert bars.marker.pattern.shape is None
+    assert tuple(bars.customdata[0]) == (1, "Driver 007a", 3, 1, 3, "")
+    assert bars.hovertemplate.startswith("Car %{y} · %{fullData.name}<br>")
+    assert (changes.name, changes.legendgroup) == ("Driver change", None)
+    assert changes.showlegend is None and len(changes.x) == 8
+    fig = plot_strategy(laps)
+    assert fig.layout.xaxis.title.text == "Lap number"
+    assert list(fig.layout.yaxis.categoryarray) == [
+        "6",
+        "007",
+        "7",
+        "8",
+        "22",
+        "38",
+        "51",
+        "99",
+    ]
 
 
 def test_colours_are_the_same_on_the_three_charts() -> None:
@@ -125,6 +194,29 @@ def test_a_line_that_cannot_be_drawn_does_not_shift_the_colours() -> None:
     gap = plot_gap(laps, in_class=True, highlight=True)
     assert _shown(gap) == _ORDER[1:5]
     assert _colours(gap).items() <= _colours(trace).items()
+    # The place stays empty, so the chart says why.
+    assert [a.text for a in gap.layout.annotations] == ["No data here for car 7"]
+    assert not trace.layout.annotations
+
+
+def test_every_chart_names_the_cars_it_cannot_draw() -> None:
+    laps = _laps()
+    gone = laps["CarNumber"].isin(["7", "007"])
+    laps.loc[gone, ["Time", "GapToLeader"]] = pd.NaT
+    laps.loc[gone, "Stint"] = np.nan
+    for chart in CHARTS:
+        fig = chart(laps, highlight=["7", "007"])
+        (note,) = fig.layout.annotations
+        assert note.text == "No data here for car 7, 007"
+
+
+def test_a_missing_lap_time_keeps_the_crossing() -> None:
+    laps = _laps()
+    laps.loc[laps["CarNumber"] == "7", "LapTime"] = pd.NaT
+    fig = plot_race_trace(laps, highlight=1)
+    assert _shown(fig) == ["7"]
+    assert len(fig.data[0].x) == 10
+    assert _shown(plot_race_trace(laps.drop(columns="LapTime"), highlight=1)) == ["7"]
 
 
 @pytest.mark.parametrize("chart", LINES)
@@ -187,6 +279,46 @@ def test_positions_missing_from_the_classification() -> None:
     assert _shown(fig) == _ORDER[:5]
 
 
+@pytest.mark.parametrize("read_results", [False, True])
+def test_an_estimated_classification_is_not_a_published_one(read_results: bool) -> None:
+    session = _session()
+    if read_results:  # derives the results from the laps and keeps them
+        assert session.results["CarNumber"].iloc[0] == "7"
+    # Car 99 leads after four laps, and then retires.
+    laps = session.laps.pick_classes("hypercar").pick_laps([1, 2, 3, 4])
+    for source in (laps, pd.DataFrame(laps)):
+        assert _shown(plot_race_trace(source, highlight=1)) == ["99"]
+    assert (session._results is not None) is read_results
+
+
+def test_minimal_laps_of_a_session_are_enough() -> None:
+    columns = ["CarNumber", "LapNumber", "Time", "LapTime"]
+    session = _session(laps=Laps(_laps()[columns]))
+    assert _shown(plot_race_trace(session, highlight=1)) == ["7"]
+
+
+def test_a_number_used_in_two_classes() -> None:
+    gt = _laps("LMGT3", {"7": 120, "8": 121})
+    both = Laps(pd.concat([_laps(), gt], ignore_index=True))
+    results = pd.DataFrame(
+        {
+            "CarNumber": ["7", "8", "8", "7"],
+            "Class": ["HYPERCAR", "HYPERCAR", "LMGT3", "LMGT3"],
+            "Position": [1, 2, 3, 4],
+        }
+    )
+    session = _session(results, both)
+    for chart in CHARTS:
+        laps = session.laps.pick_classes("LMGT3")
+        assert _shown(chart(laps, highlight=1))[0] == "8"
+        assert (
+            _shown(chart(session.laps.pick_classes("Hypercar"), highlight=1))[0] == "7"
+        )
+        with pytest.raises(ValueError, match="7, 8 .*several classes.*one class"):
+            chart(session, highlight=True)
+        chart(session)  # still drawn without it
+
+
 def test_the_order_never_loads_anything() -> None:
     laps = _laps()
     laps.session = Session(2030, "WEC", "Nowhere", "Race")  # not loaded
@@ -213,7 +345,7 @@ def test_several_classes_are_one_field(chart: Any) -> None:
     fig = chart(pd.concat([_laps(), gt], ignore_index=True), highlight=True)
     assert _shown(fig) == ["7", "007", "6", "22", "92"]
     assert fig.layout.legend.title.text == "Car"
-    assert {t.legendgroup for t in fig.data} == {None}
+    assert [t.legendgroup for t in fig.data] == [t.name for t in fig.data]
 
 
 @pytest.mark.parametrize("chart", CHARTS)
@@ -245,7 +377,7 @@ def test_bands_are_still_added(chart: Any) -> None:
     assert [a.text for a in fig.layout.annotations] == ["FCY", "Night"]
 
 
-def test_undercuts_are_marked_on_the_highlighted_cars_only() -> None:
+def test_undercuts_follow_the_line_of_their_car() -> None:
     table = pd.DataFrame(
         {
             "FirstCar": ["8", "7"],
@@ -262,12 +394,17 @@ def test_undercuts_are_marked_on_the_highlighted_cars_only() -> None:
         }
     )
     fig = plot_race_trace(_session(), undercuts=table, highlight=True)
-    (mark,) = [t for t in fig.data if t.mode == "markers"]
-    # The mark of car 8, whose line is hidden, would float and stretch the axis.
-    assert len(mark.x) == 1
-    assert mark.legendgroup is None
-    line = next(t for t in fig.data if t.name == "7")
-    assert mark.y[0] == line.y[list(line.x).index(mark.x[0])]
+    lines = {t.name: t for t in fig.data if t.mode == "lines"}
+    marks = {t.legendgroup: t for t in fig.data if t.mode == "markers"}
+    # A mark is shown and hidden with its line, by the same legend entry.
+    assert set(marks) == {"7", "8"}
+    for car, visible in (("7", True), ("8", "legendonly")):
+        mark, line = marks[car], lines[car]
+        assert mark.visible == line.visible == visible
+        assert line.legendgroup == car
+        assert mark.showlegend is False
+        assert mark.y[0] == line.y[list(line.x).index(mark.x[0])]
+    assert fig.layout.xaxis.title.text == "Lap (▲ first stopper gained)"
 
 
 def test_strategy_rows_follow_the_finishing_order() -> None:
@@ -280,6 +417,18 @@ def test_strategy_rows_follow_the_finishing_order() -> None:
     assert fig.data[5].marker.color == plotting.DEFAULT_COLOR
     assert {row[6] for t in fig.data[:6] for row in t.customdata} == {"HYPERCAR"}
     assert fig.layout.legend.title.text == "HYPERCAR"
+
+
+def test_driver_changes_follow_the_bars_of_their_car() -> None:
+    laps = _laps()
+    laps["Driver"] = laps["Driver"] + laps["Stint"].map({1.0: "a", 2.0: "b"})
+    fig = plot_strategy(laps, highlight=2)
+    marks = [t for t in fig.data if t.type == "scatter"]
+    assert [t.legendgroup for t in marks] == ["7", "007", "Other cars"]
+    assert {t.showlegend for t in marks} == {False}
+    assert set(marks[2].y) == set(_ORDER[2:])
+    assert {t.legendgroup for t in fig.data} == {"7", "007", "Other cars"}
+    assert fig.layout.xaxis.title.text == "Lap number (▼ driver change)"
 
 
 def test_strategy_with_every_car_highlighted_has_no_others() -> None:
@@ -339,16 +488,83 @@ def test_the_trace_of_a_few_laps_or_a_single_one() -> None:
     assert single["7"].tolist() == [0]
 
 
+def _drive(laps: dict[str, dict[int, float]]) -> pd.DataFrame:
+    """Laps from the elapsed seconds of each car at each lap."""
+    rows = [(car, lap, t) for car, times in laps.items() for lap, t in times.items()]
+    frame = pd.DataFrame(rows, columns=["CarNumber", "LapNumber", "Time"])
+    frame["LapTime"] = pd.to_timedelta(100, unit="s")
+    frame["Time"] = pd.to_timedelta(frame["Time"], unit="s")
+    return frame
+
+
+def _deltas(source: Any, highlight: Any = True) -> dict[str, list[float]]:
+    fig = plot_race_trace(source, highlight=highlight)
+    return {t.name: [round(float(y), 6) for y in t.y] for t in fig.data}
+
+
+def test_reference_of_an_asymmetric_field() -> None:
+    # Median of laps 2 and 3: 110 and 300 s, hence 110 and 410 s after
+    # lap 1. Car 1 takes 400 s, so the reference is 5 s quicker on each lap.
+    field = {
+        "1": {1: 90, 2: 190, 3: 490},
+        "2": {1: 100, 2: 210, 3: 510},
+        "3": {1: 100, 2: 300, 3: 900},
+    }
+    assert _deltas(_drive(field)) == {
+        "1": [0, 5, 0],
+        "2": [-10, -15, -20],
+        "3": [-10, -105, -410],
+    }
+
+
+def test_reference_with_missing_laps() -> None:
+    pace = {"1": 100, "2": 101}
+    # Lap 2 is missing for everybody, then for one car only.
+    field = {car: {lap: lap * s for lap in (1, 3, 4)} for car, s in pace.items()}
+    assert _deltas(_drive(field)) == {"1": [0, 0, 0], "2": [-1, -3, -4]}
+    field["2"] = {lap: lap * 101 for lap in (1, 2, 3, 4)}
+    assert _deltas(_drive(field)) == {"1": [0, 0, 0], "2": [-1, -2, -3, -4]}
+
+
+def test_reference_when_the_clock_stops() -> None:
+    # A stoppage of 600 s counts in the lap times but not in the elapsed times.
+    field = {
+        c: {lap: lap * s for lap in range(1, 5)} for c, s in (("1", 100), ("2", 101))
+    }
+    frame = _drive(field)
+    frame.loc[frame["LapNumber"] == 2, "LapTime"] += pd.Timedelta(600, unit="s")
+    assert _deltas(frame) == {"1": [0, 0, 0, 0], "2": [-1, -2, -3, -4]}
+
+
+def test_the_trace_says_what_its_reference_is() -> None:
+    fig = plot_race_trace(_session(), highlight=["38"])
+    assert fig.layout.yaxis.title.text == (
+        "Δ to the median pace, level with car 7 at both ends (s)"
+    )
+    assert "median pace" in fig.data[0].hovertemplate
+    assert "car 7" in fig.data[0].hovertemplate
+
+
 def test_undercuts_can_be_found_with_highlighted_cars() -> None:
     laps = _laps()
     marked = plot_race_trace(laps, undercuts=True, highlight=2)
     assert _shown(marked)[:2] == ["7", "007"]
 
 
-@pytest.mark.parametrize("background", ["#FFFFFF", "#111418"])
-def test_highlight_colours_are_readable(background: str) -> None:
+@pytest.mark.parametrize("template", ["plotly", "plotly_white", "plotly_dark"])
+def test_highlight_colours_are_readable(template: str) -> None:
+    import plotly.io as pio
+
+    background = pio.templates[template].layout.plot_bgcolor
+
     def luminance(colour: str) -> float:
-        rgb = np.array([int(colour[i : i + 2], 16) for i in (1, 3, 5)]) / 255
+        if colour.startswith("rgb("):
+            values = [int(v) for v in colour[4:-1].split(",")]
+        elif colour == "white":
+            values = [255] * 3
+        else:
+            values = [int(colour[i : i + 2], 16) for i in (1, 3, 5)]
+        rgb = np.array(values) / 255
         linear = np.where(rgb <= 0.04045, rgb / 12.92, ((rgb + 0.055) / 1.055) ** 2.4)
         return float(linear @ [0.2126, 0.7152, 0.0722])
 

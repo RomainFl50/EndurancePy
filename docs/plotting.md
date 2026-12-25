@@ -73,22 +73,29 @@ plotting.plot_strategy(hypercars, highlight=["7", "007"]).show()  # these two ca
 ```
 
 Each highlighted car has its own colour, the same on the three charts for the same
-laps and the same `highlight`. On the trace and the gaps, the other cars are grey and
-hidden: click one in the legend to show it, and the axis adapts. A double-click shows
-one car alone, and a second one shows every car. On the strategy chart, the other
-cars stay in grey and the rows are in finishing order.
+laps and the same `highlight`. There are six colours: from the seventh car on, they
+come back with another dash, or a pattern on the bars. On the trace and the gaps, the
+other cars are grey and hidden: click one in the legend to show it, and the axis
+adapts. A double-click shows one car alone, and a second one shows every car. On the
+strategy chart, the other cars stay in grey and the rows are in finishing order. A
+highlighted car that a chart cannot draw is named above it.
 
-- **Finishing order.** It comes from the classification of the session, when it is
-  loaded. Cars that are not classified, such as a leader that retired, come last.
-  Otherwise, it comes from the laps: distance, then elapsed time. A plain
+- **Finishing order.** It comes from the published classification, when the session
+  holds one. Cars that are not classified, such as a leader that retired, come last.
+  Otherwise, it comes from the laps you pass: distance, then elapsed time. A plain
   `DataFrame` has no session, so its laps decide.
 - **Reference of the trace.** A constant pace would lose hours behind the safety car
-  and crush the gaps. With `highlight`, the reference follows the median lap of the
-  cars you pass, neutralisations included, and is level with the best placed one
-  at the start and at the end. The distance between two lines on a lap is their true gap.
-- **Undercuts** are only marked on the highlighted cars.
-- **Several classes** count as one field, in overall order. A car number without laps
-  raises `ValueError`.
+  and crush the gaps. With `highlight`, the reference takes the median time of the cars
+  you pass from one lap to the next, plus the same amount on every lap so that it
+  starts and finishes level with the best placed one.
+- **Distance between two lines.** It is the difference between the recorded elapsed
+  times. When the clock of a car stopped, that is not the gap on track: use
+  [`track_intervals`](usage.md#on-track-intervals).
+- **Undercuts and driver changes** are shown and hidden with their car. The title of the
+  lap axis explains their symbols.
+- **Several classes** count as one field, in overall order. If the laps hold a car
+  number twice, in two classes, `highlight` raises `ValueError`: pass one class. It also
+  does so when you name a car without laps, unless there are no laps at all.
 
 ### Stop durations on the strategy chart
 

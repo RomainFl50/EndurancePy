@@ -11,11 +11,11 @@ import numpy as np
 import pandas as pd
 
 from endurancepy._types import is_unclassified
-from endurancepy.core import Session
-from endurancepy.exceptions import DataNotLoadedError
+from endurancepy.core import Session, _name_key
 from endurancepy.plotting._common import (
     _UNKNOWN_CLASS,
     _clean_car_series,
+    _clean_class_series,
     _is_flag,
     _to_timedelta_series,
 )
@@ -44,6 +44,21 @@ class _Highlight:
         turn, index = divmod(self.cars.index(car), len(_HIGHLIGHT_COLORS))
         turn %= len(_DASHES)
         return _HIGHLIGHT_COLORS[index], _DASHES[turn], _PATTERNS[turn]
+
+    def note_missing(self, fig: Any, drawn: Iterable[str]) -> None:
+        """Say on the chart which highlighted cars it could not draw.
+
+        The next car does not take the place: its colour would then differ from one
+        chart to another.
+        """
+        missing = [car for car in self.cars if car not in set(drawn)]
+        if missing:
+            fig.add_annotation(
+                text=f"No data here for car {', '.join(missing)}",
+                showarrow=False,
+                **{"xref": "paper", "x": 1, "xanchor": "right"},
+                **{"yref": "paper", "y": 1, "yanchor": "bottom"},
+            )
 
 
 def _is_whole(value: Any) -> bool:
@@ -74,27 +89,42 @@ def _checked_highlight(value: Any) -> int | list[str]:
 
 
 def _published(source: Any) -> pd.DataFrame | None:
-    """The results of the session behind ``source``; never loads anything."""
-    session = source if isinstance(source, Session) else None
-    if session is None and isinstance(source, pd.DataFrame):
+    """The published classification behind ``source``, if its session holds one.
+
+    ``Session.results`` would estimate one from all the laps when there is none.
+    """
+    session = source
+    if isinstance(source, pd.DataFrame):
         # A plain table can have a column with this name.
-        found = getattr(source, "session", None)
-        session = found if isinstance(found, Session) else None
-    if session is None:
-        return None
-    try:
-        return pd.DataFrame(session.results)
-    except DataNotLoadedError:
-        return None
+        session = getattr(source, "session", None)
+    if isinstance(session, Session) and session._results_published:
+        return session._results
+    return None
+
+
+def _class_by_car(frame: pd.DataFrame) -> dict[str, str]:
+    """Class of each car; ``ValueError`` when two classes share a number."""
+    pairs = frame.loc[frame["_klass"] != _UNKNOWN_CLASS, ["_car", "_klass"]]
+    pairs = pairs.drop_duplicates()
+    pairs = pairs.assign(_key=pairs["_klass"].map(_name_key))
+    pairs = pairs.drop_duplicates(["_car", "_key"])
+    shared = pairs.loc[pairs["_car"].duplicated(), "_car"].unique()
+    if len(shared):
+        raise ValueError(
+            f"highlight: car {', '.join(shared)} is in several classes; "
+            "pass the laps of one class"
+        )
+    return dict(zip(pairs["_car"], pairs["_key"], strict=True))
 
 
 def _finishing_order(source: Any, frame: pd.DataFrame) -> list[str]:
     """The cars of ``frame`` (see :func:`_prep`) in finishing order.
 
-    The classification of the session decides, and cars that it does not classify
-    come last. Cars without a position there, or all of them without a session,
-    are in the order of the laps: distance, then elapsed time.
+    The published classification decides, and cars that it does not classify come
+    last. Cars without a position there, or all of them without a classification,
+    are in the order of these laps: distance, then elapsed time.
     """
+    class_of = _class_by_car(frame)
     elapsed = _to_timedelta_series(frame["Time"]) if "Time" in frame.columns else pd.NaT
     last = (
         frame[["_car", "LapNumber"]]
@@ -108,18 +138,25 @@ def _finishing_order(source: Any, frame: pd.DataFrame) -> list[str]:
     results = _published(source)
     if results is None or results.empty:
         return on_the_road
+    classes = _clean_class_series(results)
+    if classes.eq(_UNKNOWN_CLASS).all():
+        class_of = {}
     position = pd.to_numeric(results["Position"], errors="coerce").astype("float64")
-    ranks: dict[str, tuple[int, float]] = {}
-    for car, place, out in zip(
+    ranks: dict[tuple[str | None, str], tuple[int, float]] = {}
+    for car, klass, place, out in zip(
         _clean_car_series(results["CarNumber"]),
+        classes.map(_name_key),
         position.fillna(np.inf),
         is_unclassified(results["Status"]),
         strict=True,
     ):
-        group = 2 if out else 0 if np.isfinite(place) else 1
-        ranks.setdefault(car, (group, place))
+        rank = (2 if out else 0 if np.isfinite(place) else 1, place)
+        ranks.setdefault((klass, car), rank)
+        ranks.setdefault((None, car), rank)  # for a car whose class is unknown
     # The sort is stable, so ties keep the order of the laps.
-    return sorted(on_the_road, key=lambda car: ranks.get(car, (1, np.inf)))
+    return sorted(
+        on_the_road, key=lambda car: ranks.get((class_of.get(car), car), (1, np.inf))
+    )
 
 
 def _choose(wanted: int | list[str], source: Any, frame: pd.DataFrame) -> _Highlight:

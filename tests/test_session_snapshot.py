@@ -200,3 +200,43 @@ def test_classification_only_load_finds_the_archive(portal: Portal) -> None:
     assert len(portal.calls) == 1
     session.load()
     assert len(session.laps) == 11
+
+
+def test_published_results_are_told_from_estimated_ones(portal: Portal) -> None:
+    analysis = _FILES["23_Analysis_Race.CSV"]
+    official = _FILES["05_Classification_Race.CSV"]
+    session = _session()
+    assert not session._results_published
+    session.load()
+    assert session._results_published
+
+    # New laps drop the classification; reading an estimate does not publish it.
+    session.load(source=analysis)
+    assert not session._results_published
+    assert session.results["Status"].isna().all()
+    assert not session._results_published
+
+    # The snapshot of a session without a classification, then a partial reload.
+    again = _session()
+    again.load()
+    assert not again.results.empty and not again._results_published
+    again.load(laps=False, weather_source=_FILES["26_Weather_Race.CSV"])
+    assert not again._results_published
+    again.load(laps=False, results_source=official)
+    assert again._results_published
+    again.load(laps=False, weather_source=_FILES["26_Weather_Race.CSV"])
+    assert again._results_published
+    with pytest.raises(FileNotFoundError):
+        again.load(source=analysis.with_name("absent.csv"))
+    assert again._results_published
+
+
+def test_restored_results_are_published(portal: Portal) -> None:
+    _session().load()
+    portal.close()
+    again = _session()
+    again.load()
+    assert again._results_published
+    alone = _session()
+    alone.load(laps=False, results_source=_FILES["05_Classification_Race.CSV"])
+    assert alone._results_published
