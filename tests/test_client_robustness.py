@@ -283,6 +283,11 @@ def test_an_unreachable_server_hides_the_query(
         f"https:example.test/file.csv?token={_SECRET}",
         f"h\tttps://example.test/file.csv?token={_SECRET}",
         f"\x01https://example.test/file.csv?token={_SECRET}",
+        f"\u00a0https://example.test/file.csv?token={_SECRET}",
+        f"\ufeffhttps://example.test/file.csv?token={_SECRET}",
+        f"\u200b https://example.test/file.csv?token={_SECRET}",
+        f'"https://example.test/file.csv?token={_SECRET}"',
+        f"<https://example.test/file.csv?token={_SECRET}>",
         f"https://example.test/file.csv?q=a {_SECRET}#b {_SECRET}",
     ],
 )
@@ -297,7 +302,11 @@ def test_an_invalid_address_is_not_repeated(
     monkeypatch.setattr(client, "BACKOFF_SECONDS", 0.0)
     caplog.set_level("DEBUG", logger="endurancepy")
     session = ep.get_session(2024, "WEC", "Spa", "Race")
-    for read in (client.download, lambda text: session.load(source=text)):
+    sources = [url] if url.startswith("ftp") else [url, Path(url)]  # a likely mistake
+    for read in (
+        client.download,
+        *[lambda _, s=s: session.load(source=s) for s in sources],
+    ):
         with pytest.raises(SessionNotAvailableError) as error:
             read(url)
         assert _SECRET not in _all_that_is_shown(caplog, error.value)
@@ -318,7 +327,19 @@ def test_an_ignored_document_is_named_without_its_private_parts(
     assert _SECRET not in shown and "folder/b.csv" in shown
 
 
-@pytest.mark.parametrize("path", ["C://races/laps.csv", "races/laps.csv", "race:1.csv"])
+@pytest.mark.parametrize(
+    "path",
+    [
+        "C://races/laps.csv",
+        "races/laps.csv",
+        "race:1.csv",
+        "https:results.csv",
+        "HTTP : Race.csv",
+        "./https:/laps.csv",
+        "/data/https://laps.csv",
+        r"\\server\share\laps.csv",
+    ],
+)
 def test_a_path_is_not_taken_for_an_address(path: str) -> None:
     assert not core._is_url(path)
 

@@ -89,10 +89,13 @@ def shown(url: object) -> str:
     """
     text = str(url)
     try:
-        _ = urlsplit(text).port
+        parsed = urlsplit(text)
+        _ = parsed.port
     except ValueError:
         return "(hidden address)"
-    return "(hidden address)" if "@" in text else re.split("[?#]", text, maxsplit=1)[0]
+    if "@" in text or (parsed.scheme and not parsed.netloc):
+        return "(hidden address)"
+    return re.split("[?#]", text, maxsplit=1)[0]
 
 
 def _clean(exc: requests.RequestException, url: str) -> requests.RequestException:

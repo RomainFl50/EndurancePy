@@ -310,11 +310,13 @@ def _is_settled(start: dt.datetime | None) -> bool:
 def _is_url(text: str) -> bool:
     """Whether a text is meant as an address, even a wrong one, and not as a path.
 
-    A wrong address is then refused without being repeated. Control characters are
-    ignored, as ``urlsplit`` does. A single letter is a Windows drive.
+    A wrong address is then refused without being repeated. Tabs and line breaks are
+    ignored, as ``urlsplit`` does, and so are the signs pasted before an address: a
+    quote, a non-breaking space… A single letter is a Windows drive.
     """
-    text = re.sub(r"[\x00-\x20]", "", text)
-    return bool(re.match(r"https?:|[a-z][a-z0-9+.-]+://", text, re.I))
+    text = re.sub(r"[\t\r\n]", "", text)
+    scheme = r"https?:(?=.*[/\\?#@])|[a-z][a-z0-9+.-]+://"
+    return bool(re.match(rf"[^\w./\\]*(?:{scheme})", text, re.I))
 
 
 def _file_name(source: bytes | str | os.PathLike[str]) -> str | None:
