@@ -40,11 +40,13 @@ client.download = lambda url: Path("analysis.csv").read_bytes()
         (FIXTURES / "analysis_sample.csv").read_bytes()
     )
 
+    env = dict(os.environ, PYTHONPATH=str(folder), ENDURANCEPY_CACHE=str(folder))
+
     def run(*args: str) -> subprocess.CompletedProcess[str]:
         return subprocess.run(
             [executable, *args],
             cwd=folder,
-            env=dict(os.environ, PYTHONPATH=str(folder), ENDURANCEPY_CACHE=str(folder)),
+            env=env,
             capture_output=True,
             text=True,
         )
@@ -59,6 +61,23 @@ client.download = lambda url: Path("analysis.csv").read_bytes()
         assert result.stdout.splitlines()[0] == str(path)
         assert "Al Kamel Systems" in result.stdout
         assert "Plotly.newPlot" in path.read_text(encoding="utf-8")
+        # A downstream reader can exit before we write even the first line.
+        reader, writer = os.pipe()
+        os.close(reader)
+        with os.fdopen(writer, "wb") as stream:
+            closed = subprocess.run(
+                [executable, "report", "2024", "WEC", "Lac", "-o", "closed.html"],
+                cwd=folder,
+                env=env,
+                stdout=stream,
+                stderr=subprocess.PIPE,
+            )
+        assert closed.returncode == 0 and b"BrokenPipe" not in closed.stderr, closed
+        assert (
+            b"Exception ignored" not in closed.stderr
+            and b"Traceback" not in closed.stderr
+        )
+        assert (folder / "closed.html").is_file()
     else:
         assert result.returncode == 1 and not path.exists()
         assert 'pip install "endurancepy[interactive]"' in result.stderr

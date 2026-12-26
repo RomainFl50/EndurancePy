@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import datetime as dt
 import math
 
 import pandas as pd
 
 from endurancepy._types import is_unclassified
+from endurancepy.alkamel.discovery import session_datetime
+from endurancepy.core import Session
 from endurancepy.events import Series
 from endurancepy.reporting import _page
 from endurancepy.reporting._race import Race
@@ -37,15 +40,28 @@ def heading(race: Race) -> str:
     return f"Round {event}" if isinstance(event, int) else str(event).strip()
 
 
+def start_day(session: Session) -> dt.date | None:
+    """Prefer the measured start, then a supplied date or the archive timestamp."""
+    start = session._clock.start
+    if pd.isna(start):
+        start = session._start_hint or session_datetime(session._session_folder or "")
+    return start.date() if start is not None else None
+
+
+def _year(session: Session) -> int:
+    day = start_day(session)
+    return day.year if day else session.year
+
+
 def overline(race: Race) -> str:
     session = race.session
     name = "" if session.name.strip().lower() in ("race", "r") else f", {session.name}"
-    return f"{_SERIES[session.series]} {session.year}{name} · Race report"
+    return f"{_SERIES[session.series]} {_year(session)}{name} · Race report"
 
 
 def title(race: Race) -> str:
     session = race.session
-    return f"{heading(race)} {session.year} ({session.series.name}) – Race report"
+    return f"{heading(race)} {_year(session)} ({session.series.name}) – Race report"
 
 
 def html(race: Race, left_out: list[str]) -> str:

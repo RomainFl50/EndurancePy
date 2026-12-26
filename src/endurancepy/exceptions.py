@@ -14,6 +14,8 @@ class DataNotLoadedError(EndurancePyError):
 class SessionNotAvailableError(EndurancePyError):
     """Raised when the requested session cannot be found or has no data."""
 
+    _available_seasons: list[str] | None = None
+
 
 class SeriesNotSupportedError(EndurancePyError):
     """Raised when an unknown or unsupported racing series is requested."""

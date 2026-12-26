@@ -33,7 +33,7 @@ from endurancepy.alkamel.clock import (
     date_laps,
     parse_clock,
 )
-from endurancepy.alkamel.headers import _numeric, read_alkamel_csv
+from endurancepy.alkamel.headers import _InvalidCSV, _numeric, read_alkamel_csv
 from endurancepy.alkamel.timeparse import _durations
 from endurancepy.core import Laps
 
@@ -155,7 +155,7 @@ def parse_laps(
     duplicate = df.duplicated(keys) & df["CarNumber"].notna() & (lap > 0)
     if duplicate.any():
         if (duplicate & ~raw.reset_index(drop=True).duplicated()).any():
-            raise ValueError("Conflicting duplicate car/lap in Analysis CSV")
+            raise _InvalidCSV("Conflicting duplicate car/lap in Analysis CSV")
         df = df.loc[~duplicate]
 
     # Order per car/lap so the shift-based derivations are correct.

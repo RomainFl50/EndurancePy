@@ -19,6 +19,13 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from endurancepy.exceptions import ParsingError
+
+
+class _InvalidCSV(ParsingError, ValueError):
+    """Malformed archive data, still a ValueError for existing callers."""
+
+
 #: Encoding to use when reading Al Kamel CSV files (handles the BOM).
 CSV_ENCODING = "utf-8-sig"
 
@@ -68,12 +75,12 @@ def read_alkamel_csv(source: bytes | str | os.PathLike[str]) -> pd.DataFrame:
                 raise  # explicitly UTF-8, possibly truncated
             text = data.decode("cp1252")
     if "\x00" in text:
-        raise ValueError("Unexpected NUL byte in Al Kamel CSV")
+        raise _InvalidCSV("Unexpected NUL byte in Al Kamel CSV")
     text = text.lstrip(" \r\n")
     if not text.strip():
         raise pd.errors.EmptyDataError("Missing Al Kamel CSV header")
     if text.lstrip().startswith("<"):
-        raise ValueError("Expected Al Kamel CSV, received HTML or XML")
+        raise _InvalidCSV("Expected Al Kamel CSV, received HTML or XML")
 
     # Detect the separator from the header only. Decimal commas and quoted
     # punctuation in data rows must not influence the choice.
@@ -92,7 +99,7 @@ def read_alkamel_csv(source: bytes | str | os.PathLike[str]) -> pd.DataFrame:
         }
         for name, count in Counter(keep.values()).items():
             if count > 1:
-                raise ValueError(f"Duplicate Al Kamel CSV column: {name}")
+                raise _InvalidCSV(f"Duplicate Al Kamel CSV column: {name}")
         if not keep:
             raise pd.errors.EmptyDataError("Missing Al Kamel CSV header")
 
@@ -103,10 +110,10 @@ def read_alkamel_csv(source: bytes | str | os.PathLike[str]) -> pd.DataFrame:
             if not row:
                 continue
             if any(field.strip() for field in row[len(names) :]):
-                raise ValueError(f"Extra CSV field on line {reader.line_num}")
+                raise _InvalidCSV(f"Extra CSV field on line {reader.line_num}")
             rows.append([row[i].strip() if i < len(row) else "" for i in keep])
     except csv.Error as exc:
-        raise ValueError(f"Invalid CSV on line {reader.line_num}: {exc}") from exc
+        raise _InvalidCSV(f"Invalid CSV on line {reader.line_num}: {exc}") from exc
     return pd.DataFrame(rows, columns=list(keep.values()), dtype=str)
 
 
