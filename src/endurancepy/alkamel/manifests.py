@@ -27,7 +27,12 @@ def public_url(path: str, origin: str = "") -> str:
     """
     if not isinstance(path, str) or not path:
         raise SessionNotAvailableError("Al Kamel manifest is missing a URL.")
-    url = urlsplit(urljoin(origin + "/", path))
+    try:
+        url = urlsplit(urljoin(origin + "/", path))
+    except ValueError:  # its message repeats a part of the address
+        raise SessionNotAvailableError(
+            "Al Kamel manifest has an invalid URL."
+        ) from None
     if (
         url.scheme != "https"
         or not url.netloc
@@ -115,7 +120,7 @@ def document_urls(
             try:
                 url = public_url(path, origin)
             except (SessionNotAvailableError, ValueError) as exc:
-                LOGGER.warning("Ignoring document %r: %s", path, exc)
+                LOGGER.warning("Ignoring document %r: %s", client.shown(path), exc)
             else:
                 yield url
         if "children" in node:

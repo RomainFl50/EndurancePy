@@ -307,6 +307,11 @@ def _is_settled(start: dt.datetime | None) -> bool:
     return start is None or dt.datetime.now() - start > _SETTLED_AFTER
 
 
+#: Any scheme, in any case: a wrong one is refused without repeating the address.
+#: A single letter is a Windows drive.
+_URL = re.compile(r"\s*[a-z][a-z0-9+.-]+://", re.I)
+
+
 def _file_name(source: bytes | str | os.PathLike[str]) -> str | None:
     """Name of a given file, or of the path of a URL; raw bytes have none.
 
@@ -314,7 +319,7 @@ def _file_name(source: bytes | str | os.PathLike[str]) -> str | None:
     """
     if isinstance(source, (bytes, bytearray)):
         return None
-    if (text := str(source)).startswith(("http://", "https://")):
+    if _URL.match(text := str(source)):
         return unquote(urlsplit(text).path.rstrip("/").rsplit("/", 1)[-1])
     return Path(source).name
 
@@ -700,7 +705,7 @@ class Session:
         if isinstance(source, (bytes, bytearray)):
             return bytes(source)
         text = str(source)
-        if text.startswith(("http://", "https://")):
+        if _URL.match(text):
             from endurancepy.alkamel.client import download
 
             return download(text)
