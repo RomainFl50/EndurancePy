@@ -7,8 +7,13 @@
 
 <p align="center">
   <a href="#status"><img alt="Status" src="https://img.shields.io/badge/status-alpha-yellow"></a>
-  <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-blue.svg"></a>
+  <a href="https://github.com/RomainFl50/EndurancePy/blob/main/LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-blue.svg"></a>
   <img alt="Python" src="https://img.shields.io/badge/python-3.10%2B-blue">
+</p>
+
+<p align="center">
+  <a href="https://romainfl50.github.io/EndurancePy/"><b>Documentation</b></a> ·
+  <a href="https://romainfl50.github.io/EndurancePy/gallery.html"><b>Gallery</b></a>
 </p>
 
 ---
@@ -76,7 +81,7 @@ Use 0.5.0 or later: older versions can no longer find the archives.
 `interactive` (Plotly charts) and `plot` (matplotlib styling) are optional.
 
 Python 3.10 to 3.14. To work on the package itself, see
-[CONTRIBUTING.md](CONTRIBUTING.md).
+[CONTRIBUTING.md](https://github.com/RomainFl50/EndurancePy/blob/main/CONTRIBUTING.md).
 
 ## Usage
 
@@ -114,14 +119,14 @@ session.weather_data
 session.track_status  # green / FCY / SC / code 60 / red
 ```
 
-Use [`export` and `read_export`](docs/exports.md) to save and reload session
+Use [`export` and `read_export`](https://romainfl50.github.io/EndurancePy/exports.html) to save and reload session
 and analysis tables locally as CSV or Parquet for personal and research use.
 
-`ep.report(session, "race.html")` writes a [race report](docs/report.md): results, race
+`ep.report(session, "race.html")` writes a [race report](https://romainfl50.github.io/EndurancePy/report.html): results, race
 story, gaps, strategy, stops and pace in one file that opens without a network. It
 contains Al Kamel's timing data, so keep it for personal and research use.
 
-You can also [write the report from a terminal](docs/report.md#from-the-command-line).
+You can also [write the report from a terminal](https://romainfl50.github.io/EndurancePy/report.html#from-the-command-line).
 Open `2024-WEC-Le-Mans-Race.html` in the current folder. Do not redistribute
 the report without Al Kamel Systems' consent.
 
@@ -134,13 +139,14 @@ endurancepy report 2024 WEC "Le Mans" --sections results,pace -o short.html
 For a double-header, add `--session "Race 2"` to select the second race.
 The command prints the matched event and date so you can check the race.
 
-See the **[usage guide](docs/usage.md)**, the **[plotting gallery](docs/plotting.md)**
-and runnable **[examples/](examples/)** (scripts + a Jupyter notebook) for more.
+See the **[documentation site](https://romainfl50.github.io/EndurancePy/)**, with its
+**[gallery](https://romainfl50.github.io/EndurancePy/gallery.html)** of interactive charts,
+and runnable **[examples/](https://github.com/RomainFl50/EndurancePy/tree/main/examples/)** (scripts + a Jupyter notebook) for more.
 
 ### Ask an agent
 
 With [Claude Code](https://claude.com/claude-code), the
-[`race-analyst`](.claude/agents/race-analyst.md) agent writes and runs this code for
+[`race-analyst`](https://github.com/RomainFl50/EndurancePy/blob/main/.claude/agents/race-analyst.md) agent writes and runs this code for
 you. It is available when you open this repository. Elsewhere, copy the file into
 `.claude/agents/` of your project, or `~/.claude/agents/` for all of them, then ask:
 
@@ -160,19 +166,21 @@ Available today:
 - [x] Session dates (`LapStartDate`, `Session.start`, `Session.observed_duration`)
 - [x] Interactive charts with stop durations, undercut markers, neutralisation
   and night overlays
-- [x] [Season loading and standings](docs/standings.md) with year-specific points,
+- [x] [Season loading and standings](https://romainfl50.github.io/EndurancePy/standings.html) with year-specific points,
   and a chart of the championship round by round
-- [x] [Qualifying orders](docs/qualifying.md), entry metadata (car, tyres, driver
-  categories) and [season trends](docs/usage.md#season-trends)
+- [x] [Qualifying orders](https://romainfl50.github.io/EndurancePy/qualifying.html), entry metadata (car, tyres, driver
+  categories) and [season trends](https://romainfl50.github.io/EndurancePy/usage.html#season-trends)
+- [x] [Race report](https://romainfl50.github.io/EndurancePy/report.html), in Python or from a terminal, and
+  [CSV and Parquet exports](https://romainfl50.github.io/EndurancePy/exports.html)
+- [x] [Documentation site](https://romainfl50.github.io/EndurancePy/) with a gallery
 - [x] Tests, typing, packaging and PyPI releases
 
 Next:
 
-- [ ] 0.8.0: race report and CLI, exports, documentation site
 - [ ] 0.9.0: coverage checks and API freeze, then 1.0.0
 - [ ] Live timing, if a public stream can be used
 
-See **[ROADMAP.md](ROADMAP.md)** for the detailed plan and the plotting library
+See **[ROADMAP.md](https://github.com/RomainFl50/EndurancePy/blob/main/ROADMAP.md)** for the detailed plan and the plotting library
 evaluation.
 
 ## How it relates to FastF1
@@ -194,9 +202,9 @@ EndurancePy is an open, community project and contributions are welcome —
 whether it's code, documentation, test data, or simply reporting which series /
 seasons you'd like to see supported.
 
-Please read **[CONTRIBUTING.md](CONTRIBUTING.md)** to get started, and note that
+Please read **[CONTRIBUTING.md](https://github.com/RomainFl50/EndurancePy/blob/main/CONTRIBUTING.md)** to get started, and note that
 all participation is governed by our
-**[Code of Conduct](CODE_OF_CONDUCT.md)**.
+**[Code of Conduct](https://github.com/RomainFl50/EndurancePy/blob/main/CODE_OF_CONDUCT.md)**.
 
 A good first step is to open an issue describing what you'd like to work on.
 
@@ -221,7 +229,7 @@ analysis and research purposes.
 
 ## License
 
-[MIT](LICENSE) © 2026 Romain Flambard and the EndurancePy contributors —
+[MIT](https://github.com/RomainFl50/EndurancePy/blob/main/LICENSE) © 2026 Romain Flambard and the EndurancePy contributors —
 the same permissive license as FastF1.
 
 ## Acknowledgements
