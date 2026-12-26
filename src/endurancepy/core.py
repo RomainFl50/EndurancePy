@@ -307,16 +307,23 @@ def _is_settled(start: dt.datetime | None) -> bool:
     return start is None or dt.datetime.now() - start > _SETTLED_AFTER
 
 
-def _is_url(text: str) -> bool:
-    """Whether a text is meant as an address, even a wrong one, and not as a path.
+#: An address, whatever its scheme: a wrong one is refused without being repeated.
+#: A single letter is a Windows drive.
+_URL = re.compile(r"\s*[a-z][a-z0-9+.-]+://", re.I)
 
-    A wrong address is then refused without being repeated. Tabs and line breaks are
-    ignored, as ``urlsplit`` does, and so are the signs pasted before an address: a
-    quote, a non-breaking space… A single letter is a Windows drive.
-    """
-    text = re.sub(r"[\t\r\n]", "", text)
-    scheme = r"https?:(?=.*[/\\?#@])|[a-z][a-z0-9+.-]+://"
-    return bool(re.match(rf"[^\w./\\]*(?:{scheme})", text, re.I))
+#: What an address with a typing mistake still holds: ``https:/``, ``https :``…
+_LIKE_URL = re.compile(r"https?\W*:|[a-z][a-z0-9+.-]+:[/\\]", re.I)
+
+
+def _read_file(source: str | os.PathLike[str]) -> bytes:
+    """Read a local file; an error does not repeat what looks like an address."""
+    try:
+        return Path(source).read_bytes()
+    except OSError as exc:
+        if not _LIKE_URL.search(re.sub(r"[\t\r\n]", "", str(source))):
+            raise
+        hidden = OSError(exc.errno, exc.strerror, "(hidden address)")
+    raise hidden
 
 
 def _file_name(source: bytes | str | os.PathLike[str]) -> str | None:
@@ -326,7 +333,7 @@ def _file_name(source: bytes | str | os.PathLike[str]) -> str | None:
     """
     if isinstance(source, (bytes, bytearray)):
         return None
-    if _is_url(text := str(source)):
+    if _URL.match(text := str(source)):
         return unquote(urlsplit(text).path.rstrip("/").rsplit("/", 1)[-1])
     return Path(source).name
 
@@ -712,11 +719,11 @@ class Session:
         if isinstance(source, (bytes, bytearray)):
             return bytes(source)
         text = str(source)
-        if _is_url(text):
+        if _URL.match(text):
             from endurancepy.alkamel.client import download
 
             return download(text)
-        return Path(source).read_bytes()
+        return _read_file(source)
 
     @property
     def laps(self) -> Laps:

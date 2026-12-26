@@ -288,6 +288,8 @@ def test_an_unreachable_server_hides_the_query(
         f"\u200b https://example.test/file.csv?token={_SECRET}",
         f'"https://example.test/file.csv?token={_SECRET}"',
         f"<https://example.test/file.csv?token={_SECRET}>",
+        f"https ://example.test/file.csv?token={_SECRET}",
+        f"https\u200b://example.test/file.csv?token={_SECRET}",
         f"https://example.test/file.csv?q=a {_SECRET}#b {_SECRET}",
     ],
 )
@@ -302,12 +304,12 @@ def test_an_invalid_address_is_not_repeated(
     monkeypatch.setattr(client, "BACKOFF_SECONDS", 0.0)
     caplog.set_level("DEBUG", logger="endurancepy")
     session = ep.get_session(2024, "WEC", "Spa", "Race")
-    sources = [url] if url.startswith("ftp") else [url, Path(url)]  # a likely mistake
+    sources = [url, Path(url)]  # the second is a likely mistake
     for read in (
         client.download,
         *[lambda _, s=s: session.load(source=s) for s in sources],
     ):
-        with pytest.raises(SessionNotAvailableError) as error:
+        with pytest.raises((SessionNotAvailableError, OSError)) as error:
             read(url)
         assert _SECRET not in _all_that_is_shown(caplog, error.value)
 
@@ -328,20 +330,28 @@ def test_an_ignored_document_is_named_without_its_private_parts(
 
 
 @pytest.mark.parametrize(
-    "path",
+    "name",
     [
         "C://races/laps.csv",
-        "races/laps.csv",
         "race:1.csv",
         "https:results.csv",
-        "HTTP : Race.csv",
+        "HTTP: Race #1.csv",
+        "HTTPS: Results/2024.csv",
         "./https:/laps.csv",
-        "/data/https://laps.csv",
         r"\\server\share\laps.csv",
     ],
 )
-def test_a_path_is_not_taken_for_an_address(path: str) -> None:
-    assert not core._is_url(path)
+def test_a_file_is_read_whatever_its_name(
+    name: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(Path, "read_bytes", lambda _: b"local")
+    assert core.Session._read_source(name) == b"local"
+    assert core.Session._read_source(Path(name)) == b"local"
+
+
+def test_a_missing_file_is_named(tmp_path: Path) -> None:
+    with pytest.raises(FileNotFoundError, match="laps #1.csv"):
+        core.Session._read_source(tmp_path / "laps #1.csv")
 
 
 def test_the_whole_address_is_still_requested(portal: _Portal) -> None:
