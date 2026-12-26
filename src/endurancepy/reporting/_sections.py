@@ -13,6 +13,7 @@ from endurancepy.drivers import day_night_pace
 from endurancepy.pit_cost import pit_stop_cost
 from endurancepy.reporting import _charts, _page
 from endurancepy.reporting._classes import RaceClass
+from endurancepy.reporting._crossings import with_known_leaders
 from endurancepy.reporting._page import DASH, Row
 from endurancepy.reporting._race import NIGHT, Race
 from endurancepy.strategy import (
@@ -339,7 +340,10 @@ def pace(race: Race) -> str:
         return ""
     clean = _clean_laps(race.laps)
     drivers = _drivers(race.laps, clean)
-    led = lead_changes(race.laps, in_class=any(c.known for c in race.classes))
+    in_class = any(c.known for c in race.classes)
+    led = lead_changes(
+        with_known_leaders(race.laps, in_class=in_class), in_class=in_class
+    )
 
     def build(klass: RaceClass, _: int) -> str:
         cars = _cars(klass)

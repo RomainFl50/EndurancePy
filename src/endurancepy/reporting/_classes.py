@@ -12,11 +12,14 @@ from endurancepy._types import is_unclassified
 from endurancepy.core import CarResult, Laps, SessionResults, _name_key
 from endurancepy.plotting import CLASS_COLORS, DEFAULT_COLOR, get_class_color
 from endurancepy.plotting.colors import _HIGHLIGHT_COLORS
-from endurancepy.track_status import status_for_flag
+from endurancepy.reporting._crossings import ended_under_red, under, with_classes
 
 #: From this many laps between the two files, for most cars, one of them stops before
 #: the end. A result counted back or a penalty moves a car by a lap or two.
 LAPS_APART = 5
+
+#: The doubt of a class whose first car has not taken the flag of a recent race.
+STILL_RACING = "the race may not be over"
 
 
 @dataclass(frozen=True)
@@ -75,46 +78,8 @@ def reconcile(
         results = results.assign(Class=classes(results))
     named = classes(laps)
     if not named.equals(laps["Class"].astype("string")):
-        laps = _with_classes(laps, named)
+        laps = with_classes(laps, named)
     return laps, results, [car for car, keys in found.items() if len(keys) > 1]
-
-
-def _with_classes(laps: Laps, classes: pd.Series) -> Laps:
-    """A copy of the laps with other classes, and the order and gaps that follow."""
-    from endurancepy.alkamel.analysis import _derive_gaps, _derive_positions
-
-    table = pd.DataFrame(laps).assign(Class=classes).reset_index(drop=True)
-    _derive_positions(table)
-    _derive_gaps(table)
-    return Laps(table.astype(laps.dtypes.to_dict()), session=laps.session)
-
-
-# --- the end of the race ----------------------------------------------------
-def _under(laps: Laps, status: str) -> pd.Series:
-    """Whether each lap ended under a status; an unknown flag is not that one."""
-    seen = laps["TrackStatus"].map(status_for_flag, na_action="ignore")
-    return seen.eq(status).fillna(False).astype(bool)
-
-
-def until_the_flag(laps: Laps) -> Laps:
-    """The laps of the race: those of a car after its first chequered flag are not."""
-    flagged = laps[_under(laps, "Chequered")].groupby("CarNumber")["LapNumber"].min()
-    after = laps["LapNumber"] > laps["CarNumber"].map(flagged).astype("float64")
-    return _with_classes(laps[~after], laps["Class"]) if after.any() else laps
-
-
-def ended_under_red(laps: Laps) -> bool:
-    """Whether the red flag is the last one of the race: its result is counted back.
-
-    After a restart, even behind the safety car, some car crosses the line under
-    another flag, or without one, which proves nothing.
-    """
-    stopped = _under(laps, "RedFlag")
-    red, others = laps[stopped], laps[~stopped]
-    if red.empty or others["Time"].max() > red["Time"].max():
-        return False
-    last = others["CarNumber"].map(red.groupby("CarNumber")["LapNumber"].max())
-    return not (others["LapNumber"] > last.astype("float64")).any()
 
 
 # --- the two files compared -------------------------------------------------
@@ -144,17 +109,17 @@ def compare(laps: Laps, results: SessionResults) -> Comparison:
     A car raced on if its published time is the one of an earlier crossing of the
     line, on the published lap. That tells an earlier snapshot from a penalty, which
     changes the lap or the time alone. A lap or so does not count when the race ended
-    under a red flag.
+    under a red flag, nor any number when the time is the one of the last crossing.
     """
     cars, counted_back = results["CarNumber"], ended_under_red(laps)
     count = results["Laps"].astype("float64").fillna(_laps_at(laps, results))
     finish = cars.map(laps.groupby("CarNumber")["LapNumber"].max()).astype("float64")
     extra = finish - count
     crossed = _crossings(laps, cars, count)
-    same = (results["Time"] - crossed).abs().le(CLOCK_TOLERANCE)
-    same |= results["Time"].isna()
-    later = extra.ge(1) & (not counted_back)
-    earlier = extra.ge(LAPS_APART) | (later & same)
+    same = _same_time(results["Time"], crossed) | results["Time"].isna()
+    complete = _same_time(results["Time"], _crossings(laps, cars, finish))
+    later = extra.ge(1) & (not counted_back) & ~complete
+    earlier = (extra.ge(LAPS_APART) & ~complete) | (later & same)
     unknown = extra.isna() | is_unclassified(results["Status"])
     unverified = later & ~earlier & crossed.isna() & ~unknown
     return Comparison(
@@ -168,12 +133,16 @@ def compare(laps: Laps, results: SessionResults) -> Comparison:
     )
 
 
+def _same_time(times: pd.Series, others: pd.Series | pd.Timedelta) -> pd.Series:
+    return (times - others).abs().le(CLOCK_TOLERANCE)
+
+
 def _laps_at(laps: Laps, results: SessionResults) -> pd.Series:
     """The lap that a car ended at its published time, for the rows without laps."""
     found = {}
     rows = results.loc[results["Laps"].isna(), ["CarNumber", "Time"]].dropna()
     for index, car, time in rows.itertuples(name=None):
-        near = (laps["Time"] - time).abs().le(CLOCK_TOLERANCE)
+        near = _same_time(laps["Time"], time)
         found[index] = laps.loc[near & laps["CarNumber"].eq(car), "LapNumber"].max()
     return pd.Series(found, index=results.index, dtype="float64")
 
@@ -194,12 +163,16 @@ def most(cars: pd.Series) -> bool:
 
 # --- the classes and their winners ------------------------------------------
 def split(
-    laps: Laps, results: SessionResults, compared: Comparison | None
+    laps: Laps,
+    results: SessionResults,
+    compared: Comparison | None,
+    flagged: set[str] | None = None,
 ) -> list[RaceClass]:
     """The classes, in the order of their best placed car.
 
     ``compared`` is the answer of :func:`compare` for a published classification, and
-    ``None`` for an estimated order.
+    ``None`` for an estimated order. ``flagged`` are the cars that have taken the
+    chequered flag, for a recent race, which may not be over for the others.
     """
     names = [*results["Class"].dropna(), *laps["Class"].dropna().unique()]
     names = list(dict.fromkeys(names))
@@ -211,9 +184,11 @@ def split(
         doubt = ""
         if compared is not None:
             others = unnamed if known else unnamed.iloc[:0]
-            doubt = _doubt(own, results, others)
-            if not doubt:
-                doubt = _contradiction(own, compared, name if known else None)
+            doubt = (
+                (STILL_RACING if _is_racing(own, flagged) else "")
+                or _doubt(own, results, others)
+                or _contradiction(own, compared, name if known else None)
+            )
         if names and not known:
             doubt = "the class of these cars is unknown"
         # As floats: pandas 2.3 also ranks the missing values of an Int64 column.
@@ -268,6 +243,13 @@ def _doubt(
     return ""
 
 
+def _is_racing(own: SessionResults, flagged: set[str] | None) -> bool:
+    """Whether the first car of a class may still lose its place on the track."""
+    place = _places(own)
+    first = own.loc[place.eq(place.min()), "CarNumber"]
+    return flagged is not None and not first.isin(flagged).all()
+
+
 def _places(own: SessionResults) -> pd.Series:
     place = own["Position"].where(~is_unclassified(own["Status"]))
     return place.astype("float64")
@@ -319,7 +301,7 @@ def _still_racing(laps: Laps, lap: float) -> list[str]:
     The laps then stop before the end, which such a car could have won.
     """
     last = laps.groupby("CarNumber")["LapNumber"].max()
-    flagged = laps.loc[_under(laps, "Chequered"), "CarNumber"]
+    flagged = laps.loc[under(laps, "Chequered"), "CarNumber"]
     return list(last.index[last.gt(lap - LAPS_APART) & ~last.index.isin(flagged)])
 
 

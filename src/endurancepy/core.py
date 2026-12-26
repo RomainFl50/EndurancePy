@@ -15,7 +15,7 @@ from collections.abc import Iterable
 from numbers import Real
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
-from urllib.parse import quote, unquote
+from urllib.parse import quote, unquote, urlsplit
 
 import pandas as pd
 
@@ -308,10 +308,15 @@ def _is_settled(start: dt.datetime | None) -> bool:
 
 
 def _file_name(source: bytes | str | os.PathLike[str]) -> str | None:
-    """Name of a given file or URL; raw bytes have none."""
+    """Name of a given file, or of the path of a URL; raw bytes have none.
+
+    The rest of a URL can hold a password or a token.
+    """
     if isinstance(source, (bytes, bytearray)):
         return None
-    return unquote(re.split(r"[\\/]", os.fspath(source))[-1])
+    if (text := str(source)).startswith(("http://", "https://")):
+        return unquote(urlsplit(text).path.rstrip("/").rsplit("/", 1)[-1])
+    return Path(source).name
 
 
 class Session:
@@ -636,6 +641,7 @@ class Session:
                 "session_folder": self._session_folder,
                 "classification_file": self._classification_file,
                 "clock": [value.value for value in self._clock],  # nanoseconds
+                "start_hint": self._start_hint and self._start_hint.isoformat(),
             },
         )
 
@@ -669,7 +675,8 @@ class Session:
         self._classification_file = info.get("classification_file")
         start, duration = info["clock"]
         self._clock = SessionClock(pd.Timestamp(start), pd.Timedelta(duration))
-        self._start_hint = None  # only the sessions of the past are stored
+        hint = info.get("start_hint")
+        self._start_hint = pd.Timestamp(hint) if hint else None
         if "results" in tables:
             self._results = SessionResults(tables["results"], session=self)
             self._results._categories = info.get("categories", {})

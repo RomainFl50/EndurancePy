@@ -7,7 +7,7 @@ other. The race that is only unusual keeps its winner.
 from __future__ import annotations
 
 import datetime as dt
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any
 
 import pandas as pd
@@ -17,7 +17,7 @@ import endurancepy as ep
 from endurancepy._cli import main
 from endurancepy.alkamel import client
 from endurancepy.cache import Cache
-from endurancepy.core import Session
+from endurancepy.core import Session, _file_name
 from endurancepy.exceptions import SessionNotAvailableError
 from invented_race import Files, load, small_race, without_column
 from report_page import Page, read
@@ -170,6 +170,39 @@ def test_a_given_provisional_file_has_no_winner(write: Any, tmp_path: Path) -> N
         assert ("Winner, GT 2" in page.header) is final
 
 
+@pytest.mark.parametrize(
+    ("query", "secret"),
+    [("?token=FAKE123", "FAKE123"), ("?ref=a/FAKE456#a/b", "FAKE456")],
+)
+def test_the_address_of_a_file_is_not_its_name(
+    write: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, query: str, secret: str
+) -> None:
+    Cache.enable_cache(tmp_path)
+    race = small_race(CARS, order=ORDER)
+    monkeypatch.setattr(client, "download", lambda url: race.classification)
+    url = f"https://user:pw@example.test/a%20b/Class_Provisional%20%231.CSV{query}"
+    _load(race, results_source=url)
+    again = ep.get_session(2021, "WEC", "Lac d'Ambre", "Race")
+    again.load()  # from the parsed cache
+    assert again._classification_file == "Class_Provisional #1.CSV"
+    page = write(again)
+    assert "Winner" not in page.header and "Class_Provisional #1.CSV" in page.header
+    assert secret not in page.source
+    stored = [p.read_text("utf-8") for p in tmp_path.rglob("*.json")]
+    assert stored and not any(secret in text for text in stored)
+
+
+@pytest.mark.parametrize("name", ["100%23_Provisional#1.CSV", "a%2Fb_Provisional.CSV"])
+def test_a_local_name_is_kept_as_it_is(tmp_path: Path, name: str) -> None:
+    path = tmp_path / name
+    path.write_bytes(small_race(CARS, order=ORDER).classification)
+    for given in (path, str(path)):
+        session = _load(small_race(CARS), results_source=given)
+        assert session._classification_file == name
+    assert _file_name(b"raw") is None
+    assert _file_name(PurePosixPath("/tmp/a?b#c.CSV")) == "a?b#c.CSV"
+
+
 # --- the date, whatever the file --------------------------------------------
 def test_a_result_of_today_without_laps_may_change(archive: Any, write: Any) -> None:
     today = dt.date.today()
@@ -184,6 +217,37 @@ def test_a_result_of_today_without_laps_may_change(archive: Any, write: Any) -> 
     assert "Winner, GT 2" in page.header
     assert "1 June 2023, start time unknown" in page.header
     assert "Championship 2023" in page.header
+
+
+def test_a_given_date_survives_the_cache(write: Any, tmp_path: Path) -> None:
+    Cache.enable_cache(tmp_path)
+    race = small_race(CARS, order=ORDER)
+    source = without_column(race.analysis, "ELAPSED", "HOUR")
+    first = write(_load(race, source=source, date="2020-06-12"))
+    again = ep.get_session(2021, "WEC", "Lac d'Ambre", "Race")
+    again.load()
+    assert "12 June 2020, start time unknown" in first.header
+    assert write(again).header == first.header
+
+
+def test_a_class_that_has_finished_does_not_speak_for_another(write: Any) -> None:
+    cars = {
+        "7": [(90, GF), (180, GF), (270, GF)],
+        "8": [(91, GF), (182, GF), (273, GF)],
+        "20": [(110, GF), (221, FF)],
+        "21": [(111, GF), (223, GF)],  # behind the winner, on its last lap
+    }
+    order = ["1;7;LMP;Classified;3;270", "2;8;LMP;Classified;3;273"]
+    order += ["3;20;GT;Classified;2;221", "4;21;GT;Classified;2;223"]
+    race = small_race(cars, classes={"7": "LMP", "8": "LMP"}, order=order)
+    today = f"{dt.date.today():%Y-%m-%d}"
+    page = write(_load(race, date=today))
+    assert "Winner, GT 20" in page.header and "Winner, LMP" not in page.header
+    assert "LMP No winner named: the race may not be over" in page.header
+    assert "the first car of LMP has not taken the chequered flag" in page.header
+    assert "over the line, so far" in page.header
+    page = write(_load(race))
+    assert "Winner, GT 20" in page.header and "Winner, LMP 7" in page.header
 
 
 # --- a race stopped, then resumed -------------------------------------------
@@ -210,6 +274,50 @@ def test_any_flag_after_the_red_one_means_a_restart(write: Any, last: str) -> No
     # Without times, the laps of each car still tell the order.
     source = without_column(race.analysis, "ELAPSED")
     assert "Winner" not in write(_load(race, source=source)).header
+
+
+def _blank_time(race: Files, *laps: tuple[str, int]) -> bytes:
+    """The laps without the elapsed time of these ones, given as car and number."""
+    header, *rows = race.analysis.decode().split("\n")
+    cells = [row.split(";") for row in rows]
+    lines = [[*c[:3], "", *c[4:]] if (c[0], int(c[1])) in laps else c for c in cells]
+    return "\n".join([header, *(";".join(line) for line in lines)]).encode()
+
+
+def test_a_red_flag_without_a_time_does_not_end_the_race(write: Any) -> None:
+    cars = {
+        "1": [(100, GF), (200, RF)],
+        "2": [(105, GF), (310, SC), (450, FF)],
+    }
+    order = ["1;1;GT;Classified;1;100", "2;2;GT;Classified;1;105"]
+    race = small_race(cars, order=order)
+    for source in (_blank_time(race, ("1", 2)), _without_times(race)):
+        assert "Winner" not in write(_load(race, source=source)).header
+
+
+@pytest.mark.parametrize("lap", [1, 2])
+def test_a_time_missing_before_the_red_flag_changes_nothing(
+    write: Any, lap: int
+) -> None:
+    cars = {
+        "1": [(100, GF), (200, GF), (420, RF)],
+        "2": [(105, GF), (207, GF), (410, RF)],
+        "3": [(110, GF), (215, GF), (330, GF)],  # out
+    }
+    order = ["1;1;GT;Classified;2;200", "2;2;GT;Classified;2;207"]
+    race = small_race(cars, order=[*order, "3;3;GT;Retired;3;330"])
+    page = write(_load(race, source=_blank_time(race, ("3", lap), ("2", 1))))
+    assert "Winner, GT 1" in page.header
+
+
+def test_a_session_clock_set_back_does_not_hide_a_restart(write: Any) -> None:
+    cars = {
+        "1": [(100, GF), (300, RF), (290, SC), (400, FF)],
+        "2": [(105, GF), (310, RF), (295, SC), (405, FF)],
+    }
+    order = ["1;1;GT;Classified;2;300", "2;2;GT;Classified;2;310"]
+    race = small_race({k: [(t, f) for t, f in v] for k, v in cars.items()}, order=order)
+    assert "Winner" not in write(_load(race)).header
 
 
 # --- cars that the classification forgets -----------------------------------
@@ -292,6 +400,16 @@ def test_a_forgotten_car_behind_a_result_counted_back(write: Any) -> None:
     assert "Winner" not in page.header
 
 
+def test_the_number_of_cars_is_the_sum_of_the_classes(write: Any) -> None:
+    cars = {"7": [(100, GF), (200, FF)], "9": [(110, GF), (220, FF)]}
+    order = ["1;7;GT;Classified;2;200", "2;;LMP;Classified;2;210"]
+    page = write(_load(small_race(cars, order=order)))
+    assert "Cars 3 cars: 2 GT, 1 LMP. 1 missing" in page.header
+    order = ["1;7;GT;Classified;2;200", "2;;GT;Classified;2;220"]
+    page = write(_load(small_race(cars, order=order)))
+    assert "Cars 2 cars: 2 GT. 1 missing" in page.header
+
+
 # --- laps and times that are missing ----------------------------------------
 def test_an_unknown_number_of_laps_proves_nothing(write: Any) -> None:
     race = small_race(CARS, order=["1;2;GT;Classified;;205", "2;1;GT;Classified;;220"])
@@ -333,6 +451,43 @@ def test_a_race_without_times_keeps_its_winner(write: Any, order: list[str]) -> 
     assert "Winner, GT 2" in page.header
 
 
+def test_a_penalty_of_many_laps_keeps_the_winner(write: Any) -> None:
+    laps = [(100 * n, GF) for n in range(1, 10)]
+    cars = {"7": [*laps, (1000, FF)], "8": [*laps[:3], (1010, FF)]}
+    page = write(
+        _load(
+            small_race(
+                cars, order=["1;7;GT;Classified;5;1000", "2;8;GT;Classified;4;1010"]
+            )
+        )
+    )
+    assert "Winner, GT 7" in page.header
+    # The time of lap 5 is an earlier classification.
+    page = write(
+        _load(
+            small_race(
+                cars, order=["1;7;GT;Classified;5;500", "2;8;GT;Classified;4;1010"]
+            )
+        )
+    )
+    assert "Winner" not in page.header
+
+
+def test_laps_led_need_a_known_leader(write: Any) -> None:
+    cars = {
+        "1": [(100, GF), (200, GF), (300, GF), (400, FF)],
+        "2": [(105, GF), (205, GF), (305, GF), (405, FF)],
+        "3": [(150, GF), (320, GF), (490, FF)],
+    }
+    race = small_race(cars, order=["1;1;GT;Classified;4;400"])
+    page = write(_load(race, source=_blank_time(race, ("1", 2), ("3", 2))))
+    assert page.table("Laps led, GT")[1:] == [["1", "–", "3", "100%"]]
+    assert "2 laps have no elapsed time" in " ".join(page.notes)
+    # Car 3 ended its second lap after the leader ended the third one.
+    page = write(_load(race, source=_blank_time(race, ("3", 3))))
+    assert page.table("Laps led, GT")[1][2] == "4"
+
+
 # --- laps after the chequered flag ------------------------------------------
 def test_laps_after_the_flag_are_not_part_of_the_race(write: Any) -> None:
     cars = {"7": [(100, GF), (200, FF), (1200, FF)]}
@@ -372,27 +527,63 @@ def test_the_duration_when_the_session_clock_stopped(
     assert ("Duration 1 h 05 min" if date else "Duration Unknown") in page.header
 
 
+@pytest.mark.parametrize("after", [[], [(1300, FF)]])
+def test_the_duration_needs_the_time_of_the_last_lap(write: Any, after: Any) -> None:
+    race = small_race(
+        {"7": [(100, GF), (400, FF), *after]}, order=["1;7;GT;Classified;2;400"]
+    )
+    page = write(_load(race, source=_blank_time(race, ("7", 2))))
+    assert "Duration Unknown" in page.header
+
+
+def test_a_retired_car_does_not_hide_the_duration(write: Any) -> None:
+    cars = {**CARS, "3": [(110, GF), (190, GF)]}
+    race = small_race(cars, order=ORDER)
+    page = write(_load(race, source=_blank_time(race, ("3", 2))))
+    assert "Duration 4 min" in page.header
+    # Without a flag, that lap could be the last one of the race.
+    source = _blank_time(race, ("3", 2)).replace(b";Driver 3;GF;", b";Driver 3;;")
+    assert "Duration Unknown" in write(_load(race, source=source)).header
+
+
+def test_the_duration_needs_every_published_time(write: Any) -> None:
+    race = small_race({}, order=["1;1;GT;Classified;2;600", "2;2;GT;Classified;2;0"])
+    results = race.classification.replace(b";0:00:00.000;", b";;")
+    page = write(_load(race, source=None, results_source=results))
+    assert "Duration Unknown" in page.header and "Winner, GT 1" in page.header
+
+
 # --- neutralisations without a time -----------------------------------------
-def _blank_times(race: Files, flag: str) -> bytes:
-    """The laps without the elapsed time of the crossings under ``flag``."""
-    header, *rows = race.analysis.decode().split("\n")
-    lines = [header]
-    for row in rows:
-        cells = row.split(";")
-        lines.append(
-            ";".join([*cells[:3], "", *cells[4:]] if cells[6] == flag else cells)
-        )
-    return "\n".join(lines).encode()
+@pytest.mark.parametrize("flag", [RF, GF, FCY, "XX"])
+def test_a_lap_without_a_time_can_split_a_neutralisation(write: Any, flag: str) -> None:
+    race = small_race(
+        {"7": [(100, SC), (200, flag), (300, SC), (400, FF)]},
+        order=["1;7;GT;Classified;4;400"],
+    )
+    page = write(_load(race, source=_blank_time(race, ("7", 2))))
+    assert "Safety car (number and duration unknown)" in page.header
+    assert " × " not in page.header and " min)" not in page.header
+
+
+@pytest.mark.parametrize("flag", [SC, FF])
+def test_the_end_of_the_last_neutralisation_needs_a_time(write: Any, flag: str) -> None:
+    race = small_race(
+        {"7": [(100, FCY), (200, GF), (300, SC), (400, SC), (700, flag)]},
+        order=["1;7;GT;Classified;5;700"],
+    )
+    page = write(_load(race, source=_blank_time(race, ("7", 5))))
+    assert "Safety car (number and duration unknown)" in page.header
+    assert "Full course yellow × 1 (2 min)" in page.header
 
 
 def test_every_neutralisation_is_named(write: Any) -> None:
     laps = [(100, GF), (200, SC), (320, GF), (400, FCY), (460, RF), (800, GF)]
     cars = {"1": [*laps, (900, FF)], "2": [(t + 5, f) for t, f in [*laps, (900, FF)]]}
     race = small_race(cars, order=["1;1;GT;Classified;7;900"])
-    page = write(_load(race, source=_blank_times(race, RF)))
+    page = write(_load(race, source=_blank_time(race, ("1", 5), ("2", 5))))
     assert "Red flag (number and duration unknown)" in page.header
     assert "Safety car × 1 (2 min)" in page.header
-    assert "Full course yellow × 1 (duration unknown)" in page.header
+    assert "Full course yellow (number and duration unknown)" in page.header
 
 
 def test_a_time_missing_for_one_car_changes_nothing(write: Any) -> None:

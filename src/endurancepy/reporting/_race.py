@@ -16,11 +16,17 @@ from endurancepy.core import CarResult, Laps, Session, SessionResults, _is_settl
 from endurancepy.exceptions import DataNotLoadedError
 from endurancepy.reporting._classes import (
     LAPS_APART,
+    STILL_RACING,
     RaceClass,
     compare,
     most,
     reconcile,
     split,
+)
+from endurancepy.reporting._crossings import (
+    end_is_timed,
+    last_laps,
+    under,
     until_the_flag,
 )
 from endurancepy.results import from_laps
@@ -57,7 +63,7 @@ class Race:
     results: SessionResults
     #: Whether ``results`` is the published classification, not an estimate.
     published: bool
-    #: Whether the cars may still be racing.
+    #: Whether some cars may still be racing.
     running: bool
     #: Whether the session or the file is named as a result that is not the last one.
     early: bool
@@ -76,7 +82,7 @@ class Race:
     @property
     def final(self) -> bool:
         """Whether the order can be the final one."""
-        return self.published and not self.running and not self.early
+        return self.published and not self.early
 
     @property
     def flag_gap(self) -> str:
@@ -163,8 +169,9 @@ def read_race(session: Session) -> Race:
             "penalties and retirements are unknown."
         )
     results = from_laps(laps, session=session) if published is None else published
-    running, doubts = _doubts(session, laps, published is not None)
-    classes = split(laps, results, compared)
+    flagged = _flagged(session, laps)
+    classes = split(laps, results, compared, flagged)
+    running, doubts = _doubts(session, classes, flagged, published is not None)
     omitted = [] if compared is None else sorted(set(compared.omitted["CarNumber"]))
     return Race(
         session=session,
@@ -173,7 +180,7 @@ def read_race(session: Session) -> Race:
         published=published is not None,
         running=running,
         early=bool(_early(session)),
-        duration=_duration(session, laps, cut=len(finished) < len(usable)),
+        duration=_duration(session, laps, results, cut=len(finished) < len(usable)),
         omitted=omitted,
         classes=classes,
         notes=[*notes, *doubts, *_gaps(laps, classes, split_cars, omitted)],
@@ -214,15 +221,27 @@ def _laps_missing(laps: Laps, published: SessionResults) -> bool:
     return most(missing.ge(LAPS_APART).astype("boolean").mask(missing.isna()))
 
 
-def _duration(session: Session, laps: Laps, *, cut: bool) -> pd.Timedelta:
-    """Real time to the end of ``laps``, which are ``cut`` if some laps follow them."""
+def _duration(
+    session: Session, laps: Laps, results: SessionResults, *, cut: bool
+) -> pd.Timedelta:
+    """Real time to the end of the race, missing if a later crossing has no time.
+
+    ``laps`` are ``cut`` if some laps follow them. Without laps, the results tell.
+    """
+    if laps.empty:
+        times = results.loc[~is_unclassified(results["Status"]), "Time"]
+        return results["Time"].max() if times.notna().all() else pd.NaT
     observed = session._clock.observed_duration
-    if not cut or session._laps is None:
+    if not end_is_timed(laps):
+        return pd.NaT
+    if not cut:
         return observed
-    if abs(observed - session._laps["Time"].max()) <= CLOCK_TOLERANCE:
+    if abs(observed - session.laps["Time"].max()) <= CLOCK_TOLERANCE:
         return laps["Time"].max()
     # The session clock stopped, so only the dates give the real time.
-    return (laps["LapStartDate"] + laps["LapTime"]).max() - session._clock.start
+    last = last_laps(laps)
+    ends = last["LapStartDate"] + last["LapTime"]
+    return ends.max() - session._clock.start if ends.notna().all() else pd.NaT
 
 
 def _early(session: Session) -> str:
@@ -241,27 +260,43 @@ def _early(session: Session) -> str:
     return ""
 
 
-def _doubts(session: Session, laps: Laps, published: bool) -> tuple[bool, list[str]]:
+def _flagged(session: Session, laps: Laps) -> set[str] | None:
+    """The cars that have taken the chequered flag, if the race is a recent one."""
+    if _is_settled(start_of(session)):
+        return None
+    return set(laps.loc[under(laps, "Chequered"), "CarNumber"])
+
+
+def _doubts(
+    session: Session,
+    classes: list[RaceClass],
+    flagged: set[str] | None,
+    published: bool,
+) -> tuple[bool, list[str]]:
     """Whether the race may still be running, and what to say of its order."""
     notes = []
     if reason := _early(session):
         notes.append(f"{reason}, so no winner is announced.")
-    if _is_settled(start_of(session)):
+    if flagged is None:
         return False, notes
-    status = laps["TrackStatus"].map(status_for_flag, na_action="ignore")
-    running = not status.eq("Chequered").any()
-    if running:
+    racing = [klass.name for klass in classes if klass.doubt == STILL_RACING]
+    if not flagged:
         notes.append(
             "The race may not be over: it started less than 3 days ago and no car "
             "has taken the chequered flag in this data. The order can change, so no "
             "winner is announced."
         )
-    elif published:
+    elif racing:
+        notes.append(
+            "The race may not be over: it started less than 3 days ago and the first "
+            f"car of {', '.join(racing)} has not taken the chequered flag in this data."
+        )
+    if flagged and published:
         notes.append(
             "The race started less than 3 days ago: the published classification can "
             "still be corrected."
         )
-    return running, notes
+    return bool(racing or not flagged), notes
 
 
 def _gaps(
@@ -282,6 +317,11 @@ def _gaps(
         notes.append(
             f"The data gives several classes for {cars}: the results follow the "
             "classification, and the rest follows the laps."
+        )
+    if untimed := int(laps["Time"].isna().sum()):
+        notes.append(
+            f"{untimed} lap{' has' if untimed == 1 else 's have'} no elapsed time: the "
+            "gaps, the charts and the estimated places only know the others."
         )
     if len(laps) and (gap := _flag_gap(laps)):
         notes.append(

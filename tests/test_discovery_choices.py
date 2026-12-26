@@ -219,7 +219,13 @@ def test_event_visited_twice_in_a_season() -> None:
 
 def test_a_folder_name_is_exact_and_the_other_names_are_not() -> None:
     events = [_event("01_SPA FRANCORCHAMPS"), _event("02_LE MANS")]
-    for query in ("02_SPA FRANCORCHAMPS", "03_LE MANS", "02_LE"):
+    for query in (
+        "02_SPA FRANCORCHAMPS",
+        "03_LE MANS",
+        "02_LE",
+        "2_LE MANS",
+        "002_LE MANS",
+    ):
         with pytest.raises(SessionNotAvailableError, match="'01_SPA FRANCO.*02_LE M"):
             find_event(events, query)
     for query in ("02_le mans", " 02_LE MANS ", "2", "02", "Le Mans", "LeMans"):

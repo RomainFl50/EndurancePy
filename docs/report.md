@@ -163,7 +163,7 @@ The report says what is missing instead of filling it in.
 | Published classification, or one that names no car | "Order estimated from the laps", and no winner |
 | Flags, or flag codes that are not known | "Neutralisations unknown", and why |
 | Elapsed time | The flags that were recorded, without their number or duration |
-| Elapsed time under some flags only | Every kind of neutralisation, with "duration unknown" where it cannot be measured |
+| Elapsed time of some laps | Their number. "Number and duration unknown" for a neutralisation that they can change, "Unknown" for the duration of the race if one of them can be the last, and no leader for the laps that they can have led |
 | A car in the classification that has laps | Its number, and "missing from the classification" |
 | Names of the drivers | "Driver data unavailable" |
 | Duration of the stops | The number of stops, and "duration unknown" |
@@ -198,6 +198,8 @@ For one class, or for a race without classes:
   the one of a lap either;
 - a place ahead of it is missing from the classification;
 - a car that finished ahead of it, or level with it, has no known class;
+- the race started less than 3 days ago and the first car of that class has not taken the
+  chequered flag, while another class has finished;
 - most cars of the class raced on after the lap and time of the classification;
 - the first car and most of the others have later laps, and no elapsed times to tell why;
 - a car that has laps is missing from the classification, and it was ahead of the first
