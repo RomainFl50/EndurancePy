@@ -71,14 +71,15 @@ def _pickled_races() -> bytes:
         sys.path.append(str(_TESTS))
     from invented_race import load, race_files
 
-    races = [
-        load(
-            race_files(hours=6, start_hour=16, field=FIELD, seed=seed),
-            event=EVENT,
-            name=NAME,
-        )
-        for seed in SEASON
-    ]
+    with ep.Cache.disabled():  # an invented race has no place in the user's cache
+        races = [
+            load(
+                race_files(hours=6, start_hour=16, field=FIELD, seed=seed),
+                event=EVENT,
+                name=NAME,
+            )
+            for seed in SEASON
+        ]
     return pickle.dumps(races)
 
 

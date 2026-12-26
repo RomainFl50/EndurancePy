@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import os
 from collections.abc import Iterator
+from itertools import count
 from typing import Any
 from urllib.parse import urlsplit
 
 import pytest
 import requests
 
-from endurancepy.cache import Cache
+from endurancepy.cache import CACHE_ENV_VAR, Cache
 
 # Figures are only drawn in memory: never open a window, nor need a display.
 os.environ.setdefault("MPLBACKEND", "Agg")
@@ -58,9 +59,24 @@ def _no_real_network(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(requests.adapters.HTTPAdapter, "send", guarded)
 
 
+_cache_number = count()
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _temporary_cache(tmp_path_factory: pytest.TempPathFactory) -> Iterator[None]:
+    """Keep the suite out of the user's cache, also in the fixtures of a module."""
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setenv(CACHE_ENV_VAR, str(tmp_path_factory.getbasetemp() / "cache"))
+        yield
+
+
 @pytest.fixture(autouse=True)
-def _reset_cache_state() -> Iterator[None]:
-    """Reset the global ``Cache`` state around every test."""
+def _reset_cache_state(
+    monkeypatch: pytest.MonkeyPatch, tmp_path_factory: pytest.TempPathFactory
+) -> Iterator[None]:
+    """Reset the global ``Cache`` state around every test, with an empty cache."""
+    folder = tmp_path_factory.getbasetemp() / f"cache-{next(_cache_number)}"
+    monkeypatch.setenv(CACHE_ENV_VAR, str(folder))
     saved = (
         Cache._cache_dir,
         Cache._enabled,
