@@ -50,8 +50,11 @@ def from_laps(laps: Laps) -> pd.DataFrame:
     crossings are put in their real order, as far as the laps tell it: a warning says
     when they do not. ``Time`` stays the session time, so it can decrease.
     """
+    if len(laps) == 0:
+        return changes(laps, pd.Series(dtype="timedelta64[ns]"))
     order, certain = ordering_times(laps)
-    seen = laps["Time"].notna() & laps["TrackStatus"].notna()
+    flags = laps["TrackStatus"].astype("string").str.strip().fillna("")
+    seen = laps["Time"].notna() & flags.ne("")
     if not certain[seen].all():
         LOGGER.warning(
             "The session clock stopped or went back, and the laps do not tell the "

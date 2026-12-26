@@ -82,60 +82,80 @@ def _clock_table(laps: pd.DataFrame) -> pd.DataFrame:
     return table.sort_values(["Car", "Lap"], kind="stable")
 
 
-def _elapsed(timed: pd.DataFrame, step: int) -> pd.Series:
-    """Session time to the previous (1) or the next (-1) lap, if it is consecutive."""
-    other = timed.groupby("Car")[["Lap", "Time"]].shift(step)
-    return (timed["Time"] - other["Time"]).where(timed["Lap"] - other["Lap"] == step)
+def _gained(timed: pd.DataFrame, times: pd.Series) -> pd.Series:
+    """Lap time minus the time since the previous lap; missing if not consecutive."""
+    car = timed["Car"]
+    follows = timed["Lap"].groupby(car).diff().eq(1)
+    return (timed["LapTime"] - times.groupby(car).diff()).where(follows)
 
 
 def _lost_by_hour(timed: pd.DataFrame) -> tuple[pd.Series, pd.Series]:
     """The difference between the two clocks is the same until one of them stops."""
+    car = timed["Car"]
     shift = ((timed["Hour"] - timed["Time"]) % _DAY).dropna().sort_values()
     # Around the clock, the first level comes after the longest gap.
-    first = shift.iloc[
-        shift.diff().fillna(shift.iloc[0] + _DAY - shift.iloc[-1]).argmax()
-    ]
-    shift = ((shift - first) % _DAY).sort_values()
+    gaps = shift.diff().fillna(shift.iloc[0] + _DAY - shift.iloc[-1])
+    shift = ((shift - shift.iloc[gaps.argmax()]) % _DAY).sort_values()
     level = shift.groupby(shift.diff().ge(CLOCK_TOLERANCE).cumsum()).transform("min")
-    single = level.nunique() == 1
     lost = level.reindex(timed.index)
 
-    # A time of day that no other one supports is wrong if the lap times deny it.
-    after = (timed["LapTime"] - _elapsed(timed, 1)).abs()
-    next_lap = timed.groupby("Car")["LapTime"].shift(-1)
-    before = (next_lap + _elapsed(timed, -1)).abs()
-    denied = after.lt(CLOCK_TOLERANCE) | before.lt(CLOCK_TOLERANCE)
-    alone = ~lost.duplicated(keep=False)
-    lost = lost.mask(alone & denied & (not single))
+    # The lap times deny a time of day on both sides, or on one if it is the only one
+    # of its level.
+    before = _gained(timed, timed["Time"] + lost)
+    after = before.groupby(car).shift(-1)
+    wrong_before, wrong_after = (
+        side.abs().ge(CLOCK_TOLERANCE) for side in (before, after)
+    )
+    both = wrong_before & wrong_after & (before + after).abs().lt(CLOCK_TOLERANCE)
+    alone = ~lost.duplicated(keep=False) & (level.nunique() > 1)
+    lost = lost.mask(both | (alone & (wrong_before | wrong_after)))
 
-    previous = lost.groupby(timed["Car"]).ffill()
-    following = lost.groupby(timed["Car"]).bfill()
-    filled = previous.fillna(following)
-    certain = filled.notna() & (previous.eq(following) | single)
-    return filled.fillna(_ZERO), certain | single
+    # A lap without a time of day has the level of a known lap that its lap times
+    # reach without a loss, or that of the known laps around it.
+    known = lost.notna()
+    previous, following = lost.groupby(car).ffill(), lost.groupby(car).bfill()
+    broken = ~_gained(timed, timed["Time"]).abs().lt(CLOCK_TOLERANCE)
+    since = (broken & ~known).groupby([car, known.groupby(car).cumsum()]).cummax()
+    ahead = broken.groupby(car).shift(-1, fill_value=True) & ~known
+    ahead, back = ahead[::-1], known[::-1]
+    until = ahead.groupby([car[::-1], back.groupby(car[::-1]).cumsum()]).cummax()
+    from_previous = previous.notna() & ~since
+    from_following = following.notna() & ~until.reindex(timed.index)
+    filled = previous.where(from_previous | ~from_following, following)
+    certain = from_previous | from_following | previous.eq(following)
+
+    # A new level needs a lap time that agrees, if there is one. A lap time that
+    # holds a known loss needs a new level.
+    denied = _gained(timed, timed["Time"] + filled).abs()
+    change = filled.groupby(car).diff().abs().ge(CLOCK_TOLERANCE)
+    for loss in level.drop_duplicates().sort_values().diff().dropna():
+        change |= (denied - loss).abs().lt(CLOCK_TOLERANCE)
+    # The time of day does not tell a long stop from the rest of the day.
+    clear = filled.max() - filled.min() < _DAY / 4
+    certain &= clear & ~(change & denied.ge(CLOCK_TOLERANCE))
+    return filled.fillna(following).fillna(_ZERO), certain
 
 
 def _lost_by_lap_time(timed: pd.DataFrame) -> tuple[pd.Series, pd.Series]:
     """A lap longer than the session time it took, for two cars or back in time."""
-    elapsed = _elapsed(timed, 1)
-    gap = timed["LapTime"] - elapsed
-    gap = gap[gap >= CLOCK_TOLERANCE].sort_values()
-    car = timed["Car"].reindex(gap.index)
-    shared = pd.Series(False, index=gap.index)
+    car = timed["Car"]
+    gained = _gained(timed, timed["Time"])
+    gap = gained[gained >= CLOCK_TOLERANCE].sort_values()
+    end = timed["Time"].reindex(gap.index)
+    start = timed["Time"].groupby(car).shift().reindex(gap.index)
+    who = car.reindex(gap.index)
+    proven = end < start
     for step in (1, -1):
         near = gap.diff(step).abs() < CLOCK_TOLERANCE
-        shared |= near & car.ne(car.shift(step))
-    shared |= elapsed.reindex(gap.index).lt(_ZERO)
-    proven = gap[shared].reindex(timed.index).fillna(_ZERO)
-    lost = proven.groupby(timed["Car"]).cumsum()
+        # Both laps hold the same stoppage: the clock lost at least what it went back.
+        latest = start.where(start > start.shift(step), start.shift(step))
+        earliest = end.where(end < end.shift(step), end.shift(step))
+        proven |= near & who.ne(who.shift(step)) & (latest - earliest <= gap)
+    lost = gap[proven].reindex(timed.index).fillna(_ZERO).groupby(car).cumsum()
 
-    # After a missing lap, or lap time, what was lost meanwhile is unknown.
-    broken = timed["Lap"].ne(1) & (elapsed.isna() | timed["LapTime"].isna())
-    # A single car can be right, unless another one ran on without any loss.
-    odd = broken | timed.index.isin(gap.index)
-    witnesses = timed.loc[~odd.groupby(timed["Car"]).transform("any"), "Time"]
-    alone = timed.index.isin(gap.index[~shared]) & ~timed["Time"].le(witnesses.max())
-    doubtful = alone & (timed["Car"].nunique() > 1)
-    if shared.any():
-        doubtful |= broken
-    return lost, ~doubtful.groupby(timed["Car"]).cummax()
+    # One car alone can be right or wrong. After a missing lap, or lap time, what was
+    # lost meanwhile is unknown.
+    doubtful = timed.index.isin(gap.index[~proven]) & (car.nunique() > 1)
+    if proven.any():
+        doubtful |= gained.isna() & timed["Lap"].ne(1)
+    return lost, ~pd.Series(doubtful, index=timed.index).groupby(car).cummax()
