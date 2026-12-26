@@ -309,7 +309,7 @@ def test_csv_display_and_pandas_recipe(tmp_path):
     laps = _sample("laps")
     laps["LapTime"] = pd.Series(
         [
-            pd.Timedelta("118.056s"),
+            pd.Timedelta("112.345s"),
             pd.Timedelta(-1),
             pd.Timedelta("29h") + pd.Timedelta(1200),
             None,
@@ -323,7 +323,7 @@ def test_csv_display_and_pandas_recipe(tmp_path):
     assert raw.CarNumber.tolist() == ["007", "7", r"\E", ""]
     assert raw.Driver.tolist() == ["NA", r"\E", r"\\E", ""]
     assert raw.LapTime.tolist() == [
-        "0:01:58.056",
+        "0:01:52.345",
         "-0:00:00.000000001",
         "29:00:00.0000012",
         "",

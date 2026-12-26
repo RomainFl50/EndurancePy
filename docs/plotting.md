@@ -210,7 +210,8 @@ co-racing classes; unknown or missing names fall back to `DEFAULT_COLOR`.
 
 ## Static path (matplotlib / seaborn)
 
-For publication / PDF figures and statistical plots:
+For publication / PDF figures and statistical plots. This example also needs seaborn
+(`pip install seaborn`), which no extra installs:
 
 ```python
 plotting.setup_mpl(theme="dark")  # or "light" (restores light rcParams)
