@@ -45,7 +45,8 @@ session.load()
 calls read the cache, and give the same laps, classification and weather.
 
 Event names are those people use (`"COTA"`, `"Spa"`, `"6 Hours of Fuji"`), a round
-number or a folder name. A name that matches nothing, or several things, raises
+number or a folder name. A folder name such as `"02_IMOLA"` is exact: it never stands
+for another folder. A name that matches nothing, or several things, raises
 `SessionNotAvailableError` with the available choices. Browse a season with:
 
 ```python

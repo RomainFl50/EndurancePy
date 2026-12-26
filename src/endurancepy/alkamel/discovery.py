@@ -24,6 +24,8 @@ _HOUR_RE = re.compile(r"Hour\s*(\d+)", re.IGNORECASE)
 _SESSION_PREFIX_RE = re.compile(r"^\d+_(.*)$")
 _SESSION_TS_RE = re.compile(r"^(\d{12})_")
 _EVENT_PREFIX_RE = re.compile(r"^(\d+)_(.*)$")
+#: What an event folder looks like when a user types one: ``02_IMOLA``.
+_EVENT_FOLDER_RE = re.compile(r"\d{2}_.*\S")
 # The legacy season page lists its events in ``<select name="evvent">``. It is the
 # only source that shows mixed-case names (IMSA: ``Value="00_Daytona ..."``).
 _EVENT_SELECT_RE = re.compile(
@@ -455,7 +457,8 @@ def find_event(
 
     ``year`` separates events that a season visits twice. Raises
     :class:`SessionNotAvailableError`, listing the choices, when nothing matches
-    or when several different events do.
+    or when several different events do. A folder name is exact: ``02_SPA`` never
+    stands for ``01_SPA``.
     """
     if not events:
         raise SessionNotAvailableError("No events were discovered for this season.")
@@ -465,6 +468,8 @@ def find_event(
         return events[folders.index(query.lower())]
     if query.isdigit():
         hits = [e for e in events if e.round == int(query)]
+    elif _EVENT_FOLDER_RE.fullmatch(query):
+        hits = []  # no such folder, and another one is another event
     else:
         hits = [events[i] for i in match_event(query, [e.name for e in events])]
     if len(hits) == 1:

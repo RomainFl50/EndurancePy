@@ -217,6 +217,15 @@ def test_event_visited_twice_in_a_season() -> None:
         assert find_event([first, last], "1") == first
 
 
+def test_a_folder_name_is_exact_and_the_other_names_are_not() -> None:
+    events = [_event("01_SPA FRANCORCHAMPS"), _event("02_LE MANS")]
+    for query in ("02_SPA FRANCORCHAMPS", "03_LE MANS", "02_LE"):
+        with pytest.raises(SessionNotAvailableError, match="'01_SPA FRANCO.*02_LE M"):
+            find_event(events, query)
+    for query in ("02_le mans", " 02_LE MANS ", "2", "02", "Le Mans", "LeMans"):
+        assert find_event(events, query) == events[1]
+
+
 def test_every_folder_finds_itself() -> None:
     for record in _WEEKEND:
         found = resolve_session_files(
