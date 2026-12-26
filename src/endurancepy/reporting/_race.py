@@ -163,7 +163,9 @@ def _laps_missing(laps: Laps, published: SessionResults) -> bool:
     """Whether most cars have far fewer laps than in the classification."""
     driven = laps.groupby("CarNumber")["LapNumber"].max()
     ranked = published[~is_unclassified(published["Status"])]
-    missing = ranked["Laps"].astype("float64") - ranked["CarNumber"].map(driven)
+    # The conversions are for empty tables, whose columns keep the type of the texts.
+    seen = ranked["CarNumber"].map(driven).astype("float64")
+    missing = ranked["Laps"].astype("float64") - seen
     return most(missing.ge(LAPS_APART).astype("boolean").mask(missing.isna()))
 
 
