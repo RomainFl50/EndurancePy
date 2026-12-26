@@ -15,7 +15,7 @@ from collections.abc import Iterable
 from numbers import Real
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
-from urllib.parse import quote
+from urllib.parse import quote, unquote
 
 import pandas as pd
 
@@ -307,6 +307,13 @@ def _is_settled(start: dt.datetime | None) -> bool:
     return start is None or dt.datetime.now() - start > _SETTLED_AFTER
 
 
+def _file_name(source: bytes | str | os.PathLike[str]) -> str | None:
+    """Name of a given file or URL; raw bytes have none."""
+    if isinstance(source, (bytes, bytearray)):
+        return None
+    return unquote(re.split(r"[\\/]", os.fspath(source))[-1])
+
+
 class Session:
     """Entry point for accessing the data of a single endurance session.
 
@@ -325,6 +332,8 @@ class Session:
     _loaded_season: str | None = None
     _event_folder: str | None = None
     _session_folder: str | None = None
+    #: File name of the published classification: it can say that it is provisional.
+    _classification_file: str | None = None
 
     def __init__(
         self,
@@ -512,8 +521,9 @@ class Session:
             ", ".join(f"{kind}={rf.filename}" for kind, rf in files.items()) or "none",
         )
 
-        laps_file = files.get("analysis")
-        start = session_datetime(laps_file.session) if laps_file else None
+        # The files of a session share its folder, hence its date.
+        archive = next(iter(files.values()), None)
+        start = session_datetime(archive.session) if archive else None
 
         def url(kind: str) -> str | None:
             return files[kind].url(self.series.host) if kind in files else None
@@ -526,7 +536,8 @@ class Session:
             replace_laps=laps,
             replace_weather=weather,
             weather_checked=weather,
-            archive=next(iter(files.values()), None),
+            archive=archive,
+            classification=files.get("classification"),
             # As text, because a folder at 00:00 does mean midnight.
             date=start.isoformat() if start else None,
         )
@@ -542,6 +553,7 @@ class Session:
         replace_weather: bool,
         weather_checked: bool,
         archive: ResultFile | None = None,
+        classification: ResultFile | None = None,
         date: str | dt.date | None = None,
     ) -> None:
         """Parse all requested files before publishing or caching a new snapshot."""
@@ -566,16 +578,24 @@ class Session:
 
         if loaded is not self._laps:
             self._track_status = None
+        # Tables that stay keep the name and the date of the session they come from.
+        if archive or replace_laps or (loaded is None and results_source is not None):
+            self._loaded_season = archive.season if archive else None
+            self._event_folder = archive.event if archive else None
+            self._session_folder = archive.session if archive else None
         self._laps = loaded
-        self._loaded_season = archive.season if archive else None
-        self._event_folder = archive.event if archive else None
-        self._session_folder = archive.session if archive else None
         self._clock = clock
         self._results = results
         if results_source is not None:
             self._results_published = True
+            self._classification_file = (
+                classification.filename
+                if classification
+                else _file_name(results_source)
+            )
         elif results is None:
             self._results_published = False
+            self._classification_file = None
         self._weather_data = weather
         self._weather_checked = weather is not None or weather_checked
         if replace_laps or date is not None:
@@ -614,6 +634,7 @@ class Session:
                 "season": self._loaded_season,
                 "event_folder": self._event_folder,
                 "session_folder": self._session_folder,
+                "classification_file": self._classification_file,
                 "clock": [value.value for value in self._clock],  # nanoseconds
             },
         )
@@ -631,6 +652,8 @@ class Session:
         if season is not None and season != self.default_season:
             if self.default_season or _season_year(season) != self.year:
                 return False
+        if season is not None and "classification_file" not in info:
+            return False  # written before the names of the archive were kept
         tables: dict[str, pd.DataFrame] = {}
         for name in info.get("tables", ()):
             table = Cache.load_dataframe(self._cache_key(name))
@@ -643,6 +666,7 @@ class Session:
         self._loaded_season = season
         self._event_folder = info.get("event_folder")
         self._session_folder = info.get("session_folder")
+        self._classification_file = info.get("classification_file")
         start, duration = info["clock"]
         self._clock = SessionClock(pd.Timestamp(start), pd.Timedelta(duration))
         self._start_hint = None  # only the sessions of the past are stored
