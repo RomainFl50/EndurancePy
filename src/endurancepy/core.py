@@ -307,9 +307,14 @@ def _is_settled(start: dt.datetime | None) -> bool:
     return start is None or dt.datetime.now() - start > _SETTLED_AFTER
 
 
-#: Any scheme, in any case: a wrong one is refused without repeating the address.
-#: A single letter is a Windows drive.
-_URL = re.compile(r"\s*[a-z][a-z0-9+.-]+://", re.I)
+def _is_url(text: str) -> bool:
+    """Whether a text is meant as an address, even a wrong one, and not as a path.
+
+    A wrong address is then refused without being repeated. Control characters are
+    ignored, as ``urlsplit`` does. A single letter is a Windows drive.
+    """
+    text = re.sub(r"[\x00-\x20]", "", text)
+    return bool(re.match(r"https?:|[a-z][a-z0-9+.-]+://", text, re.I))
 
 
 def _file_name(source: bytes | str | os.PathLike[str]) -> str | None:
@@ -319,7 +324,7 @@ def _file_name(source: bytes | str | os.PathLike[str]) -> str | None:
     """
     if isinstance(source, (bytes, bytearray)):
         return None
-    if _URL.match(text := str(source)):
+    if _is_url(text := str(source)):
         return unquote(urlsplit(text).path.rstrip("/").rsplit("/", 1)[-1])
     return Path(source).name
 
@@ -705,7 +710,7 @@ class Session:
         if isinstance(source, (bytes, bytearray)):
             return bytes(source)
         text = str(source)
-        if _URL.match(text):
+        if _is_url(text):
             from endurancepy.alkamel.client import download
 
             return download(text)

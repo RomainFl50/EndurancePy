@@ -6,6 +6,7 @@ import datetime as dt
 import re
 import time
 from email.utils import parsedate_to_datetime
+from http import HTTPStatus
 from typing import Any
 from urllib.parse import quote, urlsplit
 
@@ -94,15 +95,19 @@ def shown(url: object) -> str:
     return "(hidden address)" if "@" in text else re.split("[?#]", text, maxsplit=1)[0]
 
 
-def _clean(exc: requests.RequestException) -> requests.RequestException:
+def _clean(exc: requests.RequestException, url: str) -> requests.RequestException:
     """The same kind of error without the address, which its message can repeat."""
     response = exc.response
     if isinstance(exc, requests.HTTPError) and response is not None:
-        text = f"{response.status_code} {response.reason or ''}".strip()
+        # Not the reason given by the server: it can repeat the address too.
+        code = response.status_code
+        known = code in HTTPStatus._value2member_map_
+        text = f"{code} {HTTPStatus(code).phrase}" if known else str(code)
     elif isinstance(exc, ValueError):  # the address is not valid
         text = "invalid address"
     else:
-        text = str(exc)
+        private = re.search(r"[?#].*", url, re.S)
+        text = str(exc).replace(private[0], "") if private else str(exc)
         text = type(exc).__name__ if "@" in text else re.sub(r"[?#]\S*", "", text)
     return type(exc)(text)
 
@@ -186,22 +191,22 @@ def _send(url: str, payload: dict[str, str] | None) -> requests.Response:
             raise SessionNotAvailableError("Al Kamel redirected the request; stopping.")
         response.raise_for_status()
     except requests.exceptions.SSLError as exc:
-        cause = _clean(exc)
+        cause = _clean(exc, url)
         raise SessionNotAvailableError(
             f"Al Kamel request failed for {shown(url)}: {cause}"
         ) from cause
     except requests.HTTPError as exc:
-        cause = _clean(exc)
+        cause = _clean(exc, url)
         if exc.response.status_code in _TRANSIENT_STATUS:
             raise _TransientError(cause, _retry_after(exc.response)) from cause
         raise SessionNotAvailableError(
             f"Al Kamel request failed for {shown(url)}: {cause}"
         ) from cause
     except _TRANSIENT_ERRORS as exc:
-        cause = _clean(exc)
+        cause = _clean(exc, url)
         raise _TransientError(cause) from cause
     except requests.RequestException as exc:
-        cause = _clean(exc)
+        cause = _clean(exc, url)
         raise SessionNotAvailableError(
             f"Al Kamel request failed for {shown(url)}: {cause}"
         ) from cause

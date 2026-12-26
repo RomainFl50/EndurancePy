@@ -47,7 +47,7 @@ class _Portal:
                 reply = portal.replies[min(portal.hits, len(portal.replies) - 1)]
                 portal.hits += 1
                 portal.paths.append(self.path)
-                self.send_response(reply.status)
+                self.send_response(reply.status, f"Sorry {self.path}")
                 for name, value in reply.headers.items():
                     self.send_header(name, value)
                 self.send_header("Content-Length", str(len(reply.body)))
@@ -279,13 +279,18 @@ def test_an_unreachable_server_hides_the_query(
         f"ftp://user:{_SECRET}@example.test/file.csv",
         f"HTTPS://user:{_SECRET}@example.test/file.csv",
         f" https://user:{_SECRET}@example.test/file.csv",
+        f"https:/example.test/file.csv?token={_SECRET}",
+        f"https:example.test/file.csv?token={_SECRET}",
+        f"h\tttps://example.test/file.csv?token={_SECRET}",
+        f"\x01https://example.test/file.csv?token={_SECRET}",
+        f"https://example.test/file.csv?q=a {_SECRET}#b {_SECRET}",
     ],
 )
 def test_an_invalid_address_is_not_repeated(
     url: str, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     def unreachable(_: Any, request: requests.PreparedRequest, **__: Any) -> None:
-        raise requests.ConnectionError(f"No route to {request.url}")
+        raise requests.ConnectionError(f"No route to {request.url} or {url}")
 
     # Two of these addresses are valid, for a server named "user".
     monkeypatch.setattr(requests.adapters.HTTPAdapter, "send", unreachable)
@@ -313,9 +318,9 @@ def test_an_ignored_document_is_named_without_its_private_parts(
     assert _SECRET not in shown and "folder/b.csv" in shown
 
 
-@pytest.mark.parametrize("path", ["C://races/laps.csv", "races/laps.csv"])
+@pytest.mark.parametrize("path", ["C://races/laps.csv", "races/laps.csv", "race:1.csv"])
 def test_a_path_is_not_taken_for_an_address(path: str) -> None:
-    assert core._URL.match(path) is None
+    assert not core._is_url(path)
 
 
 def test_the_whole_address_is_still_requested(portal: _Portal) -> None:
