@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from itertools import combinations
+
 import pandas as pd
 
 CLOCK_TOLERANCE = pd.Timedelta(seconds=1)
@@ -135,11 +137,12 @@ def _lost(timed: pd.DataFrame) -> tuple[pd.Series, bool]:
 
 def _contradicted(timed: pd.DataFrame, lost: pd.Series) -> bool:
     """Whether a lap time puts a loss elsewhere, or the first level can be another."""
-    losses = lost.dropna().drop_duplicates().sort_values().diff().dropna()
-    if losses.max() >= _DAY / 4:
+    levels = lost.dropna().drop_duplicates().sort_values()
+    if levels.diff().max() >= _DAY / 4:
         return True
     gained = _gained(timed, timed["Time"] + lost)
     after_a_gap = timed["Lap"].groupby(timed["Car"]).diff().gt(1)
     return bool(gained[after_a_gap].notna().any()) or any(
-        (gained.abs() - loss).abs().lt(CLOCK_TOLERANCE).any() for loss in losses
+        (gained.abs() - (high - low)).abs().lt(CLOCK_TOLERANCE).any()
+        for low, high in combinations(levels, 2)
     )
