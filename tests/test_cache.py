@@ -56,3 +56,17 @@ def test_clear_cache_removes_parsed(tmp_path: Path) -> None:
     Cache.save_dataframe("k", pd.DataFrame({"a": [1]}))
     Cache.clear_cache()
     assert Cache.load_dataframe("k") is None
+
+
+@pytest.fixture(scope="module")
+def _folder_of_a_shared_fixture() -> Path:
+    return Cache._active_dir()
+
+
+def test_the_suite_never_uses_the_cache_of_the_user(
+    _folder_of_a_shared_fixture: Path, tmp_path_factory: pytest.TempPathFactory
+) -> None:
+    temporary = tmp_path_factory.getbasetemp()
+    assert temporary in _folder_of_a_shared_fixture.parents
+    assert temporary in Cache._active_dir().parents
+    assert Cache._active_dir() != _folder_of_a_shared_fixture
