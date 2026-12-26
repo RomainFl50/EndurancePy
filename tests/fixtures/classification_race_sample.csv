@@ -1,5 +1,5 @@
 POSITION;NUMBER;TEAM;DRIVER_1;DRIVER_2;DRIVER_3;DRIVER_4;VEHICLE;TYRES;CLASS;GROUP;DIVISION;STATUS;LAPS;TOTAL_TIME;GAP_FIRST;GAP_PREVIOUS;FL_LAPNUM;FL_TIME;FL_KPH;DRIVER_5;
-1;8;Toyota Gazoo Racing;Sebastien BUEMI;Kazuki NAKAJIMA;Fernando ALONSO;;Toyota TS050 - Hybrid;M;LMP1;H;;Classified;133;5:44'41.101;;;2;1'58.056;213.6;;
-2;7;Toyota Gazoo Racing;Mike CONWAY;Kamui KOBAYASHI;Jose Maria LOPEZ;;Toyota TS050 - Hybrid;M;LMP1;H;;Classified;133;5:44'55.987;14.886;14.886;5;1'57.900;214.0;;
-3;17;SMP Racing;Stephane SARRAZIN;Egor ORUDZHEV;Sergey SIROTKIN;;BR Engineering BR1 - AER;M;LMP1;;;Classified;132;5:45'00.000;1 Laps;1 Laps;30;1'59.000;210.0;;
-4;91;Porsche GT Team;Richard LIETZ;Gianmaria BRUNI;;;Porsche 911 RSR;M;LMGTE Pro;;;Classified;120;5:44'30.000;;;40;2:10.000;180.0;;
+1;8;Halcyon Racing;Ada ALDERSEY;Bruno BRANDVIK;Clara CASTELLAN;;Toyota Prototype - Hybrid;M;LMP1;H;;Classified;140;5:58'12.345;;;4;1'52.345;220.5;;
+2;7;Halcyon Racing;Dmitri DUVERNOY;Elio ESKELUND;Freya FONTANEL;;Toyota Prototype - Hybrid;M;LMP1;H;;Classified;140;5:58'32.345;20.000;20.000;9;1'52.100;221.0;;
+3;17;Kestrel Autosport;Gaspard GARRIGUE;Hana HOLLOWAY;Iker IVARSSON;;BR Engineering Prototype - AER;M;LMP1;;;Classified;139;5:59'00.000;1 Laps;1 Laps;30;1'54.000;216.0;;
+4;91;Osprey Motorsport;Jonas JURADO;Katya KOWALCZUK;;;Porsche GT;M;LMGTE Pro;;;Classified;125;5:58'30.000;;;40;2:12.000;178.0;;

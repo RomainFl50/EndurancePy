@@ -60,7 +60,7 @@ def test_setup_mpl_dark_theme() -> None:
 def test_laptime_axis_formatter() -> None:
     pytest.importorskip("matplotlib")
     fmt = plotting.laptime_formatter()
-    assert fmt(118.056, None) == "1:58.056"  # 118.056s -> M:SS.mmm
+    assert fmt(112.345, None) == "1:52.345"  # 112.345s -> M:SS.mmm
 
 
 def test_format_time_axis_sets_formatter() -> None:

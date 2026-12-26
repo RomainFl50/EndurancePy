@@ -2,8 +2,8 @@
 
 Lap and sector times are stored as :class:`pandas.Timedelta` (mirroring FastF1)
 so they can be compared and aggregated. Their default text form is the verbose
-``0 days 00:01:58.056000``; :func:`format_timedelta` renders the readable
-``1:58.056`` (or ``H:MM:SS.mmm`` past the hour) for display.
+``0 days 00:01:52.345000``; :func:`format_timedelta` renders the readable
+``1:52.345`` (or ``H:MM:SS.mmm`` past the hour) for display.
 """
 
 from __future__ import annotations
@@ -28,8 +28,8 @@ def format_timedelta(value: Any, *, millis: bool = True) -> str:
 
     Examples
     --------
-    >>> format_timedelta(pd.Timedelta("0 days 00:01:58.056"))
-    '1:58.056'
+    >>> format_timedelta(pd.Timedelta("0 days 00:01:52.345"))
+    '1:52.345'
     >>> format_timedelta(pd.Timedelta(hours=3, minutes=12, seconds=45))
     '3:12:45.000'
     """

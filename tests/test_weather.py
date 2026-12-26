@@ -34,9 +34,9 @@ def test_time_is_relative_to_first_sample() -> None:
 
 def test_channel_values() -> None:
     weather = read_weather(FIXTURE)
-    assert round(weather["AirTemp"].iloc[0], 3) == 6.056
-    assert weather["TrackTemp"].iloc[1] == 11
-    assert weather["Humidity"].iloc[0] == 69
-    assert weather["Pressure"].iloc[0] == 960.549
+    assert round(weather["AirTemp"].iloc[0], 3) == 18.056
+    assert weather["TrackTemp"].iloc[1] == 25
+    assert weather["Humidity"].iloc[0] == 55
+    assert weather["Pressure"].iloc[0] == 1012.345
     assert weather["WindDirection"].iloc[2] == 180
     assert weather["Rainfall"].isna().all()  # not provided by Al Kamel

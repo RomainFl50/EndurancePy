@@ -68,6 +68,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `report()` keeps the winner of a class after a penalty of five laps or more.
 - The `date` given to `Session.load()` is kept with the stored session, so that a report
   still has its day when the laps have no time.
+- The test files shipped with the sources held a few real timing lines. They are now
+  invented, like the others.
 
 ### Security
 
