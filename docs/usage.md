@@ -179,10 +179,10 @@ codes keeps the same timeline row. Its `Message` retains the first crossing's
 raw flag, and `laps["TrackStatus"]` retains the flag on each lap. The exact
 time of a flag change can fall between crossings.
 
-Rows follow the real order of the crossings. `Time` is the session time, to find the
+Rows follow the real order of the crossings, as far as the laps tell it. `Time` is the session time, to find the
 lap in `session.laps`. A red flag can stop the session clock, which then gives the
 same times again: `Time` can decrease from one row to the next, and the difference
-between two rows is not always a duration. A warning is logged when missing laps leave
+between two rows is not always a duration. A warning is logged when the laps leave
 the order uncertain.
 
 ```python

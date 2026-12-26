@@ -10,6 +10,8 @@ import pytest
 import endurancepy as ep
 from endurancepy.alkamel.analysis import read_analysis
 from endurancepy.core import Laps
+from endurancepy.reporting._header import _neutralisations
+from endurancepy.reporting._race import read_race
 from endurancepy.track_status import from_laps, status_for_flag
 
 FIXTURE = Path(__file__).parent / "fixtures" / "analysis_sample.csv"
@@ -95,6 +97,11 @@ def _stopped(*, hour: str = "%H:%M:%S", skip: tuple[tuple[str, int], ...] = ()) 
     return read_analysis("\n".join(rows).encode())
 
 
+def _laps(*rows: str) -> Laps:
+    header = "NUMBER;LAP_NUMBER;LAP_TIME;ELAPSED;HOUR;FLAG_AT_FL"
+    return read_analysis("\n".join([header, *rows]).encode())
+
+
 def test_a_stopped_clock_does_not_split_the_periods() -> None:
     laps = _stopped()
     assert laps["LapStartDate"].isna().all()  # no date is needed
@@ -135,6 +142,94 @@ def test_an_order_that_cannot_be_known_is_reported(
 ) -> None:
     from_laps(_stopped(hour="", skip=(("2", 4),)))
     assert "order of some flags is uncertain" in caplog.text
+
+
+def test_a_warning_needs_a_flag(caplog: pytest.LogCaptureFixture) -> None:
+    laps = _stopped(hour="", skip=(("2", 4),))
+    assert from_laps(laps.assign(TrackStatus=pd.NA)).empty
+    assert not caplog.records
+
+
+def test_a_time_of_day_to_the_minute_cannot_place_a_car_after_missing_laps(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    assert from_laps(_stopped(hour="%H:%M"))["Status"].tolist() == IN_ORDER
+    assert not caplog.records
+    from_laps(_stopped(hour="%H:%M", skip=(("2", 4),)))
+    assert "uncertain" in caplog.text
+
+
+def test_a_few_laps_are_enough(caplog: pytest.LogCaptureFixture) -> None:
+    laps = _stopped().iloc[[7, 3, 4]]  # one before the restart, two after it
+    assert from_laps(laps)["Message"].tolist() == ["RF", "SF", "GF"]
+    assert not caplog.records
+
+
+def test_a_car_that_goes_back_in_time_is_reported(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    rows = ["1;1;100;100;;GF", "1;2;100;200;;RF", "1;4;100;180;;SF"]
+    from_laps(_laps(*rows))
+    assert "uncertain" in caplog.text
+
+
+@pytest.mark.parametrize("hours", [("16:01", "16:03"), ("", "")])
+def test_one_wrong_lap_time_is_not_a_stopped_clock(
+    hours: tuple[str, str], caplog: pytest.LogCaptureFixture
+) -> None:
+    first, second = hours
+    laps = _laps(
+        f"1;1;100;100;{first};GF",
+        f"1;2;130;200;{second};FCY",
+        f"2;1;110;110;{first};GF",
+        f"2;2;100;210;{second};FF",
+    )
+    assert from_laps(laps)["Message"].tolist() == ["GF", "FCY", "FF"]
+    assert not caplog.records
+
+
+@pytest.mark.parametrize("hour", ["15:00:00", ""])
+def test_one_wrong_time_of_day_is_ignored(
+    hour: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    laps = _laps(
+        "1;1;100;100;16:01:40;GF",
+        f"1;2;100;200;{hour};FCY",
+        "1;3;100;300;16:05:00;GF",
+        "2;1;110;110;16:01:50;GF",
+        "2;2;100;210;16:03:30;FCY",
+    )
+    assert from_laps(laps)["Message"].tolist() == ["GF", "FCY", "GF"]
+    assert not caplog.records
+
+
+def test_the_clocks_can_pass_midnight() -> None:
+    laps = _laps(
+        "1;1;100;100;23:59:00;GF",
+        "1;2;100;200;0:00:40;SC",
+        "1;3;100;300;0:02:20;GF",
+    )
+    assert from_laps(laps)["Message"].tolist() == ["GF", "SC", "GF"]
+
+
+@pytest.mark.parametrize("column", ["Hour", "LapNumber", "LapTime", "CarNumber"])
+def test_an_empty_column_is_accepted(column: str) -> None:
+    laps = _stopped()
+    absent = from_laps(laps.drop(columns=column))  # type: ignore[arg-type]
+    pd.testing.assert_frame_equal(from_laps(laps.assign(**{column: pd.NA})), absent)
+    assert absent["Message"].iloc[0] == "GF"
+
+
+def test_the_report_never_gives_a_negative_duration() -> None:
+    session = ep.get_session(2024, "WEC", "Le Mans", "Race")
+    session._laps = _laps(
+        "1;1;100;100;;GF",
+        "1;2;100;200;;SC",
+        "1;3;220;150;;GF",
+        "2;1;110;110;;GF",
+        "2;6;100;500;;FF",
+    )
+    assert "-" not in _neutralisations(read_race(session))
 
 
 def test_real_times_are_not_corrected_twice() -> None:

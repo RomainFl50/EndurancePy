@@ -15,7 +15,7 @@ from endurancepy.reporting._classes import RaceClass
 from endurancepy.reporting._crossings import NEVER, bounds, end_is_timed, in_real_time
 from endurancepy.reporting._race import Race, start_of
 from endurancepy.reporting._sections import _crew, _plural, _team, _text
-from endurancepy.track_status import FLAG_STATUS, from_laps, status_for_flag
+from endurancepy.track_status import FLAG_STATUS, changes, status_for_flag
 
 _SERIES = {
     Series.WEC: "FIA World Endurance Championship",
@@ -173,7 +173,7 @@ def _periods(race: Race, seen: set[str]) -> str:
             f"{', '.join(names.values())}: recorded, but the session clock stopped, so "
             "their number and duration are unknown"
         )
-    timeline = from_laps(laps)
+    timeline = changes(laps, laps["Time"])  # already real times
     if timeline.empty:
         return (
             f"{', '.join(names.values())}: recorded, but the source has no elapsed "

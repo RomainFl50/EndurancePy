@@ -11,8 +11,8 @@ from __future__ import annotations
 
 import pandas as pd
 
+from endurancepy._clock import ordering_times
 from endurancepy._types import TRACK_STATUS_COLUMNS
-from endurancepy.alkamel.clock import real_times
 from endurancepy.core import Laps
 from endurancepy.logger import LOGGER
 
@@ -46,29 +46,34 @@ def from_laps(laps: Laps) -> pd.DataFrame:
     Crossing flags cannot establish exact transition times or which of two
     simultaneous observations took precedence.
 
-    The crossings are put in the order of their real times, as the session clock can
-    stop under a red flag, then give the same times again. ``Time`` keeps the session
-    time, so it can decrease after a stoppage. A warning tells when the laps do not
-    say enough to place every crossing.
+    The session clock can stop under a red flag, then give the same times again. The
+    crossings are put in their real order, as far as the laps tell it: a warning says
+    when they do not. ``Time`` stays the session time, so it can decrease.
     """
+    order, certain = ordering_times(laps)
+    seen = laps["Time"].notna() & laps["TrackStatus"].notna()
+    if not certain[seen].all():
+        LOGGER.warning(
+            "The session clock stopped or went back, and the laps do not tell the "
+            "place of every crossing: the order of some flags is uncertain."
+        )
+    return changes(laps, order)
+
+
+def changes(laps: Laps, order: pd.Series) -> pd.DataFrame:
+    """The status changes of the crossings sorted by ``order``."""
     empty = {
         name: pd.Series(dtype=dtype) for name, dtype in TRACK_STATUS_COLUMNS.items()
     }
     if len(laps) == 0:
         return pd.DataFrame(empty)
 
-    real, certain = real_times(laps)
-    if not certain:
-        LOGGER.warning(
-            "The session clock stopped and some laps are missing: the order of some "
-            "flags is uncertain."
-        )
-    events = pd.DataFrame(laps)[["Time", "TrackStatus"]].assign(_Real=real.array)
+    events = pd.DataFrame(laps)[["Time", "TrackStatus"]].assign(_order=order.array)
     events = events.dropna(subset=["Time"])
     events = events[events["TrackStatus"].notna()]
     if len(events) == 0:
         return pd.DataFrame(empty)
-    events = events.sort_values("_Real", kind="stable")
+    events = events.sort_values("_order", kind="stable")
 
     labels = {flag: status_for_flag(flag) for flag in events["TrackStatus"].unique()}
     events["Status"] = events["TrackStatus"].map(labels).astype("string")
