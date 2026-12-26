@@ -20,7 +20,7 @@ Guiding principles:
 
 ## Where we are
 
-**0.8.0 is published.** It loads calendars, sessions and whole seasons for WEC,
+**0.8.1 is published.** It loads calendars, sessions and whole seasons for WEC,
 ELMS, Asian Le Mans Series and Le Mans Cup, and provides dated laps, results,
 weather, track status, strategy and race-craft tables (pit stops and costs,
 stints, on-track intervals, undercuts, day/night driver pace), qualifying orders,
@@ -43,7 +43,7 @@ What the source does not give shapes the plan below:
 | FIA driver categories in the lap files | `entry_metadata()` reads them from the practice and qualifying classifications that publish them. The caller supplies the others |
 | A public IMSA manifest | No automatic discovery: IMSA files must be given explicitly |
 
-Race analysis and seasons are done. Next come sharing, the API freeze and
+Race analysis, seasons and sharing are done. Next come the API freeze and
 1.0.0. Live timing is a separate track that does not hold up 1.0.0.
 
 ---
@@ -142,6 +142,9 @@ Status: shipped in 0.8.0. Verified on real races, mainly Le Mans and Fuji 2024, 
 
 Positions, gaps and what depends on them have the same cause. They change the parsed
 tables, so they are corrected together in 0.9.0.
+
+Status: shipped in 0.8.1. The timeline was compared with 0.8.0 on 37 WEC and ELMS races:
+only WEC Spa 2024 changes.
 
 ## 0.9.0 — Coverage and API freeze
 
