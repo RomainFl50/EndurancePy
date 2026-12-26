@@ -115,6 +115,7 @@ Let people use the result without a notebook.
   HTML file that opens offline: strategy, race trace, gaps, pit stops, results.
   The CLI only wraps a `report(session)` function. The report holds charts and
   summary tables, not the full lap table, and credits the source.
+  *Progress: [`report()`](docs/report.md) is ready. The command follows.*
 - **[Exports](docs/exports.md) implemented** — CSV and Parquet for session and
   fixed-schema analysis tables. Both formats have round-trip tests.
 - **Documentation site** — API reference, guides and gallery, built offline in CI.

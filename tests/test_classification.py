@@ -73,3 +73,12 @@ def test_session_load_results_source(tmp_path: Path) -> None:
     # results come from the classification file (car 8 leads), not the laps
     assert session.results.iloc[0]["CarNumber"] == "8"
     assert len(session.laps) == 11  # laps still loaded
+
+
+@pytest.mark.parametrize("status", ["DQ", "EXC", "dsq"])
+def test_a_disqualified_car_has_no_place_in_its_class(status: str) -> None:
+    csv = f"POSITION;NUMBER;CLASS;STATUS;\n1;1;GT;{status};\n2;2;GT;Classified;\n"
+    results = read_classification(csv.encode())
+    assert results["Position"].tolist() == [1, 2]
+    assert pd.isna(_car(results, "1")["PositionInClass"])
+    assert _car(results, "2")["PositionInClass"] == 1

@@ -26,6 +26,8 @@ UNCLASSIFIED_STATUSES = frozenset(
         "did not finish",
         "dnf",
         "dsq",
+        "dq",
+        "exc",
         "nc",
         "dns",
         "dnc",

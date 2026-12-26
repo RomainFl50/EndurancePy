@@ -8,6 +8,7 @@ import os
 import re
 import shutil
 from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, TextIO
 from uuid import uuid4
@@ -394,6 +395,35 @@ def _publish(staging: Path, names: list[str], overwrite: bool) -> None:
         raise
 
 
+@contextmanager
+def _staged(folder: Path, names: list[str], overwrite: bool) -> Iterator[Path]:
+    """Give a directory to write ``names`` in, then move them all to ``folder``.
+
+    Nothing is moved if the block fails. Existing files need ``overwrite``.
+    """
+    folder.mkdir(parents=True, exist_ok=True)
+    for name in names:
+        if not overwrite and (folder / name).exists():
+            raise FileExistsError(folder / name)
+
+    # Inherit the destination's permissions, including shared Windows ACLs.
+    staging = folder / f".endurancepy-{uuid4().hex}"
+    staging.mkdir()
+    cleanup = True
+    try:
+        yield staging
+        _publish(staging, names, overwrite)
+    except _RestoreError:
+        cleanup = False
+        raise
+    finally:
+        if cleanup:
+            try:
+                shutil.rmtree(staging)
+            except OSError as exc:  # The files are in place, or it already failed.
+                LOGGER.warning("Could not remove temporary directory: %s", exc)
+
+
 def export(
     data: Session | pd.DataFrame,
     path: str | os.PathLike[str],
@@ -441,29 +471,10 @@ def export(
     names = list(files)
     if isinstance(data, Session):
         names.append("NOTICE.txt")
-    folder.mkdir(parents=True, exist_ok=True)
-    for name in names:
-        if not overwrite and (folder / name).exists():
-            raise FileExistsError(folder / name)
-
-    # Inherit the destination's permissions, including shared Windows ACLs.
-    staging = folder / f".endurancepy-{uuid4().hex}"
-    staging.mkdir()
-    cleanup = True
-    try:
+    with _staged(folder, names, overwrite) as staging:
         for name, table in files.items():
             _write_table(table, staging / name)
         if isinstance(data, Session):
             notice = _NOTICE.format(version=__version__, files=", ".join(files))
             (staging / "NOTICE.txt").write_text(notice, encoding="utf-8")
-        _publish(staging, names, overwrite)
-    except _RestoreError:
-        cleanup = False
-        raise
-    finally:
-        if cleanup:
-            try:
-                shutil.rmtree(staging)
-            except OSError as exc:  # The export itself is done, or already failed.
-                LOGGER.warning("Could not remove temporary directory: %s", exc)
     return target

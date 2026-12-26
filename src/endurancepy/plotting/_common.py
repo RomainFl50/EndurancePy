@@ -25,8 +25,8 @@ def _import_go() -> Any:
         import plotly.graph_objects as go
     except ImportError as exc:  # pragma: no cover - depends on optional extra
         raise ImportError(
-            "plotly is required for interactive charts; "
-            "install endurancepy[interactive]."
+            "plotly is required for interactive charts. Install it with: "
+            'pip install "endurancepy[interactive]"'
         ) from exc
     return go
 

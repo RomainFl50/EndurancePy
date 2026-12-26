@@ -319,6 +319,8 @@ class Session:
     #: Whether ``_results`` is the classification of the source, not an estimate.
     #: Set here so that a session pickled by an older version has it too.
     _results_published: bool = False
+    #: The start, to within 12 hours, when the laps have no time of day.
+    _start_hint: pd.Timestamp | None = None
 
     def __init__(
         self,
@@ -569,8 +571,10 @@ class Session:
             self._results_published = False
         self._weather_data = weather
         self._weather_checked = weather is not None or weather_checked
+        if replace_laps or date is not None:
+            self._start_hint = approximate_start(date)
         if source is not None:
-            start = clock.start if pd.notna(clock.start) else approximate_start(date)
+            start = clock.start if pd.notna(clock.start) else self._start_hint
             if _is_settled(start):
                 self._store(season)
 
@@ -629,6 +633,7 @@ class Session:
         self._laps = Laps(tables["laps"], session=self)
         start, duration = info["clock"]
         self._clock = SessionClock(pd.Timestamp(start), pd.Timedelta(duration))
+        self._start_hint = None  # only the sessions of the past are stored
         if "results" in tables:
             self._results = SessionResults(tables["results"], session=self)
             self._results._categories = info.get("categories", {})

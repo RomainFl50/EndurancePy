@@ -117,6 +117,10 @@ session.track_status  # green / FCY / SC / code 60 / red
 Use [`export` and `read_export`](docs/exports.md) to save and reload session
 and analysis tables locally as CSV or Parquet for personal and research use.
 
+`ep.report(session, "race.html")` writes a [race report](docs/report.md): results, race
+story, gaps, strategy, stops and pace in one file that opens without a network. It
+contains Al Kamel's timing data, so keep it for personal and research use.
+
 See the **[usage guide](docs/usage.md)**, the **[plotting gallery](docs/plotting.md)**
 and runnable **[examples/](examples/)** (scripts + a Jupyter notebook) for more.
 

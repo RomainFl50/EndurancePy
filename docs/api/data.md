@@ -34,6 +34,12 @@
 .. autofunction:: endurancepy.read_weather
 ```
 
+## Race report
+
+```{eval-rst}
+.. autofunction:: endurancepy.report
+```
+
 ## Exports
 
 ```{eval-rst}
