@@ -60,7 +60,7 @@ jobs:
         run: pytest -n auto -m "not network" --cov=endurancepy --cov-report=term-missing --cov-fail-under=90
 
   package:
-    name: Wheel without extras
+    name: Wheel with and without interactive
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -77,3 +77,9 @@ jobs:
           uv venv clean
           uv pip install --python clean dist/*.whl
           cd "$RUNNER_TEMP" && "$GITHUB_WORKSPACE/clean/bin/python" "$GITHUB_WORKSPACE/tests/wheel_smoke.py"
+      - name: Make a report with the interactive extra
+        run: |
+          uv venv interactive
+          wheel=$(echo dist/*.whl)
+          uv pip install --python interactive "${wheel}[interactive]"
+          cd "$RUNNER_TEMP" && "$GITHUB_WORKSPACE/interactive/bin/python" "$GITHUB_WORKSPACE/tests/wheel_smoke.py" --interactive

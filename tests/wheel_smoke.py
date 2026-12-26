@@ -1,10 +1,15 @@
-"""Use an installed wheel without any optional extra (run by CI, not by pytest)."""
+"""Use the installed wheel alone, then with interactive (run by CI)."""
 
 from __future__ import annotations
 
+import os
+import subprocess
+import sys
 import tempfile
 from importlib.resources import files
+from importlib.util import find_spec
 from pathlib import Path
+from shutil import which
 
 import endurancepy as ep
 from endurancepy import plotting
@@ -12,11 +17,63 @@ from endurancepy import plotting
 FIXTURES = Path(__file__).parent / "fixtures"
 
 
+def command(folder: Path, interactive: bool) -> None:
+    executable = which("endurancepy", path=str(Path(sys.executable).parent))
+    assert executable
+    # Install the fake archive in the child process, including the console script.
+    (folder / "sitecustomize.py").write_text(
+        """\
+from pathlib import Path
+from endurancepy.alkamel import client, discovery
+from endurancepy.cache import Cache
+
+Cache.offline_mode(True)
+discovery.fetch_seasons = lambda host: ["13_2024"]
+discovery.fetch_index = lambda *a, **kw: discovery.index_page(
+    "Results/13_2024/01_LAC/01_WEC/202406011200_Race/Analysis.CSV"
+)
+client.download = lambda url: Path("analysis.csv").read_bytes()
+""",
+        encoding="utf-8",
+    )
+    (folder / "analysis.csv").write_bytes(
+        (FIXTURES / "analysis_sample.csv").read_bytes()
+    )
+
+    def run(*args: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [executable, *args],
+            cwd=folder,
+            env=dict(os.environ, PYTHONPATH=str(folder), ENDURANCEPY_CACHE=str(folder)),
+            capture_output=True,
+            text=True,
+        )
+
+    assert "report" in run("--help").stdout
+    assert ep.__version__ in run("--version").stdout
+    result = run("report", "2024", "WEC", "Lac")
+    assert "Traceback" not in result.stderr, result.stderr
+    path = folder / "2024-WEC-Lac-Race.html"
+    if interactive:
+        assert result.returncode == 0, result.stderr
+        assert result.stdout.splitlines()[0] == str(path)
+        assert "Al Kamel Systems" in result.stdout
+        assert "Plotly.newPlot" in path.read_text(encoding="utf-8")
+    else:
+        assert result.returncode == 1 and not path.exists()
+        assert 'pip install "endurancepy[interactive]"' in result.stderr
+
+
 def main() -> None:
     package = files("endurancepy")
     assert "site-packages" in str(package), f"not the installed wheel: {package}"
     assert package.joinpath("py.typed").is_file()
     assert ep.__version__ != "0.0.0"
+    assert "endurancepy._cli" not in sys.modules
+    interactive = "--interactive" in sys.argv
+    assert (find_spec("plotly") is not None) == interactive
+    with tempfile.TemporaryDirectory() as folder:
+        command(Path(folder), interactive)
 
     with tempfile.TemporaryDirectory() as cache:
         ep.Cache.enable_cache(cache)

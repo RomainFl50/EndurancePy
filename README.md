@@ -121,6 +121,15 @@ and analysis tables locally as CSV or Parquet for personal and research use.
 story, gaps, strategy, stops and pace in one file that opens without a network. It
 contains Al Kamel's timing data, so keep it for personal and research use.
 
+You can also [write the report from a terminal](docs/report.md#from-the-command-line).
+Open `2024-WEC-Le-Mans-Race.html` in the current folder. Do not redistribute
+the report without Al Kamel Systems' consent.
+
+```bash
+pip install "endurancepy[interactive]"
+endurancepy report 2024 WEC "Le Mans"
+```
+
 See the **[usage guide](docs/usage.md)**, the **[plotting gallery](docs/plotting.md)**
 and runnable **[examples/](examples/)** (scripts + a Jupyter notebook) for more.
 

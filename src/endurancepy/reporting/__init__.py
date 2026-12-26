@@ -77,29 +77,36 @@ def report(
     ImportError
         If Plotly is not installed.
     """
-    from endurancepy.reporting._race import is_race
-
     if not isinstance(overwrite, bool):
         raise TypeError("overwrite must be True or False")
     if not isinstance(session, Session):
         raise TypeError("report() expects a loaded Session")
+    target = Path(path)
+    wanted = _check_report(session, target, sections, overwrite)
+    page = _build(session, wanted).encode("utf-8")
+    with _staged(target.parent, [target.name], overwrite) as staging:
+        (staging / target.name).write_bytes(page)
+    return target
+
+
+def _check_report(
+    session: Session, target: Path, sections: object, overwrite: bool
+) -> list[str]:
+    """Checks that the command can also run before loading the session."""
+    from endurancepy.reporting._race import is_race
+
     wanted = _checked_sections(sections)
     if not is_race(session):
         raise ValueError(
             f"report() only covers races, and this session is {session.name!r}. "
             "A race is named 'Race' or 'Race 1', with words before it if you like."
         )
-    target = Path(path)
     if target.suffix.lower() not in (".html", ".htm"):
         raise ValueError("Expected a .html file")
-    if not overwrite and target.exists():
+    if not overwrite and (target.exists() or target.is_symlink()):
         raise FileExistsError(target)
     _import_go()
-
-    page = _build(session, wanted).encode("utf-8")
-    with _staged(target.parent, [target.name], overwrite) as staging:
-        (staging / target.name).write_bytes(page)
-    return target
+    return wanted
 
 
 def _checked_sections(sections: object) -> list[str]:
@@ -121,13 +128,13 @@ def _build(session: Session, wanted: list[str]) -> str:
 
     from endurancepy import __version__
     from endurancepy.reporting import _header, _page, _sections
-    from endurancepy.reporting._race import read_race
+    from endurancepy.reporting._race import _NoReportData, read_race
 
     race = read_race(session)
     built = {name: getattr(_sections, name)(race) for name in wanted}
     missing = [name for name in wanted if not built[name]]
     if missing == wanted:
-        raise ValueError(f"The session has no data for: {', '.join(missing)}.")
+        raise _NoReportData(f"The session has no data for: {', '.join(missing)}.")
 
     body = "".join(built.values())
     left_out = [_SECTIONS[name] for name in missing]

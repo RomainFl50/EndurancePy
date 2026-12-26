@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- [`endurancepy report 2024 WEC "Le Mans"`](docs/report.md#from-the-command-line)
+  creates the same HTML report from a terminal. Choose the output file, sections,
+  season and cache folder. Pass `--overwrite` to replace an existing file.
 - `report()` writes a [race report](docs/report.md): one HTML file with the results,
   race story, gaps, strategy, stops and pace of each class. It opens without a network
   and says what the data does not tell. A finished race has its winners. When the data

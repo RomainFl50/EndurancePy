@@ -13,6 +13,51 @@ a network, on a phone too, and prints on paper.
 pip install "endurancepy[interactive]"
 ```
 
+## From the command line
+
+```bash
+endurancepy report 2024 WEC "Le Mans"
+```
+
+Open `2024-WEC-Le-Mans-Race.html` in the current folder. The first run needs a
+connection to load the race. Once written, the file works offline.
+
+Use `endurancepy report YEAR SERIES EVENT [SESSION]`. Quote names with spaces.
+Choose WEC, ELMS, ASLMS or LMC and give an event name, folder or round number.
+The session defaults to `Race`. If several names match, use one of the choices
+printed by the command, for example `"Race 2"` for a double-header. For IMSA,
+use [Python with local files](#from-python).
+
+```bash
+endurancepy report 2024 WEC "Le Mans" -o short.html --sections results pace
+endurancepy report 2019 WEC Spa --season 08_2018-2019 --cache ./cache --overwrite
+```
+
+| Option | Effect |
+|---|---|
+| `-o FILE`, `--output FILE` | Write an `.html` or `.htm` file in an existing folder. |
+| `--sections NAME ...` | List [section names](#what-is-in-it) separated by spaces. The default is all six. |
+| `--season ID` | Select a season explicitly, such as `08_2018-2019`. Keep the year of the event as `YEAR` to distinguish two visits to a circuit. Otherwise the season starts in `YEAR`. |
+| `--cache DIR` | Use an existing cache folder. Caching is on by default, using `ENDURANCEPY_CACHE` when set or `.cache/endurancepy` in your home folder. |
+| `--overwrite` | Replace an existing report. Without this option the command stops before loading the race. |
+
+The default name is `YEAR-SERIES-EVENT-SESSION.html`, using your input and the
+uppercase series code. In event and session names, runs of spaces or punctuation
+become hyphens, leading and trailing hyphens are removed and each part is limited
+to 80 UTF-8 bytes. Accents are kept. Use `-o` if two names give the same file.
+
+The first line on standard output is the absolute file path. The next line gives
+the data notice, including that EndurancePy is unofficial and has no affiliation
+with Al Kamel Systems, the FIA, the ACO, IMSA or any championship. Progress,
+warnings and errors go to standard error. The exit code is `0` for success, `1`
+if the report could not be made or you interrupted it, and `2` for incorrect usage.
+
+Use `endurancepy report --help` for options and `endurancepy --version` for the
+installed version. If the command is outside your PATH, replace `endurancepy`
+with `python -m endurancepy`.
+
+## From Python
+
 ```python
 import endurancepy as ep
 

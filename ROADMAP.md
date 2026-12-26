@@ -111,11 +111,11 @@ Status: shipped in 0.7.0. Verified on WEC 2024 with the
 
 Let people use the result without a notebook.
 
-- **Race report and CLI** — `endurancepy report 2024 WEC "Le Mans"` writes one
+- **[Race report and CLI](docs/report.md) implemented** — `endurancepy report 2024 WEC "Le Mans"` writes one
   HTML file that opens offline: strategy, race trace, gaps, pit stops, results.
   The CLI only wraps a `report(session)` function. The report holds charts and
   summary tables, not the full lap table, and credits the source.
-  *Progress: [`report()`](docs/report.md) is ready. The command follows.*
+  CI runs the installed command with and without the interactive extra.
 - **[Exports](docs/exports.md) implemented** — CSV and Parquet for session and
   fixed-schema analysis tables. Both formats have round-trip tests.
 - **Documentation site** — API reference, guides and gallery, built offline in CI.
