@@ -186,6 +186,25 @@ def _hours(laps: Laps, rows: list[int], hours: float) -> Laps:
             ),
             id="a wrong time of day on a last lap",
         ),
+        pytest.param(
+            _laps(
+                "1;1;100.1;100.1;13:01:40.1;RF",
+                "1;2;3710;210.1;14:03:30.1;SF",
+                "2;1;110.1;110.1;13:01:50.1;RF",
+                "2;2;3710;220.1;14:03:40.1;SF",
+                "3;1;3920.1;320.1;13:05:20.1;FF",
+            ),
+            id="a wrong time of day on a first lap",
+        ),
+        pytest.param(
+            _laps(
+                "1;1;100;100;;GF",
+                "1;3;3580;180;;SF",
+                "2;1;100;100;;GF",
+                "2;2;100;200;;RF",
+            ),
+            id="a lap longer than all the time since the last one",
+        ),
     ],
 )
 def test_without_a_proof_nothing_moves_and_a_warning_tells(
@@ -218,6 +237,26 @@ def test_the_clocks_can_pass_midnight(caplog: pytest.LogCaptureFixture) -> None:
     )
     assert from_laps(laps)["Message"].tolist() == ["GF", "SC", "GF"]
     assert not caplog.records
+
+
+def test_two_long_stops(caplog: pytest.LogCaptureFixture) -> None:
+    laps = _laps(
+        "1;1;100.1;100.1;13:01:40.1;RF",
+        "1;2;10910;210.1;16:03:30.1;SF",
+        "1;3;100;310.1;16:05:10.1;RF",
+        "1;4;10805;315.1;19:05:15.1;SF",
+        "2;1;110.1;110.1;13:01:50.1;RF",
+        "2;2;10910;220.1;16:03:40.1;SF",
+        "2;3;100;320.1;16:05:20.1;RF",
+        "2;4;10805;325.1;19:05:25.1;SF",
+    )
+    assert from_laps(laps)["Message"].tolist() == ["RF", "SF", "RF", "SF"]
+    assert not caplog.records
+
+
+def test_absurd_session_times_are_accepted() -> None:
+    laps = _laps("1;1;100;9223372036;;GF", "1;2;100;90;;SC")
+    assert from_laps(laps)["Message"].tolist() == ["SC", "GF"]
 
 
 def test_absurd_lap_times_are_accepted() -> None:

@@ -43,18 +43,20 @@ def ordering_times(laps: pd.DataFrame, used: pd.Series) -> tuple[pd.Series, bool
     worse than none. The order is then doubtful if something shows a loss.
     """
     table = _clock_table(laps)
-    timed = table[table["Time"].notna()]
+    timed = table[table["Time"] < _LONGEST]
     lost, doubtful = _lost(timed)
     needed = used.set_axis(range(len(laps))).reindex(timed.index)
-    times = timed["Time"]
+    needed = needed.astype(bool)
+    times = table["Time"].copy()
     if lost.nunique() > 1 and lost[needed].notna().all():
-        real = times + lost
+        real = timed["Time"] + lost
         if not (_goes_back(timed, real) or _contradicted(timed, lost)):
-            times, doubtful = real, False
+            times.update(real)
+            doubtful = False
         else:
             doubtful = True
-    ordered = times.reindex(table.index).sort_index().set_axis(laps.index)
-    return ordered, not (doubtful or _goes_back(timed, times))
+    doubtful |= _goes_back(timed, times.reindex(timed.index))
+    return times.sort_index().set_axis(laps.index), not doubtful
 
 
 def _clock_table(laps: pd.DataFrame) -> pd.DataFrame:
@@ -83,11 +85,16 @@ def _clock_table(laps: pd.DataFrame) -> pd.DataFrame:
 
 
 def _gained(timed: pd.DataFrame, times: pd.Series) -> pd.Series:
-    """Lap time minus the time since the previous lap; missing if not consecutive."""
-    car = timed["Car"]
-    follows = timed["Lap"].groupby(car).diff().eq(1)
+    """Lap time minus the time since the previous crossing of the car, or the start.
+
+    Around zero for a lap that follows. After missing laps it can only be negative:
+    those values are left out.
+    """
+    before = timed.assign(Time=times).groupby("Car")[["Lap", "Time"]].shift()
+    follows = timed["Lap"].eq(before["Lap"].fillna(0) + 1)
     lap_time = timed["LapTime"].where(timed["LapTime"] < _LONGEST)
-    return (lap_time - times.groupby(car).diff()).where(follows)
+    gained = lap_time - (times - before["Time"].fillna(_ZERO))
+    return gained.where(follows | (timed["Lap"].gt(0) & gained.ge(CLOCK_TOLERANCE)))
 
 
 def _goes_back(timed: pd.DataFrame, times: pd.Series) -> bool:
@@ -102,7 +109,7 @@ def _lost(timed: pd.DataFrame) -> tuple[pd.Series, bool]:
     Also whether some crossings without a proof hint at a loss.
     """
     car = timed["Car"]
-    hour = timed["Hour"].where(timed["Time"] < _LONGEST)
+    hour = timed["Hour"]
     if hour.dt.total_seconds().round(3).mod(60).fillna(0).eq(0).all():
         hour = hour.where(hour < _ZERO)  # none: missing, or only known to the minute
     # The difference between the two clocks is the same until one of them stops.
@@ -128,11 +135,11 @@ def _lost(timed: pd.DataFrame) -> tuple[pd.Series, bool]:
 
 def _contradicted(timed: pd.DataFrame, lost: pd.Series) -> bool:
     """Whether a lap time puts a loss elsewhere, or the first level can be another."""
-    levels = lost.dropna().drop_duplicates().sort_values()
-    if levels.iloc[-1] - levels.iloc[0] >= _DAY / 4:
+    losses = lost.dropna().drop_duplicates().sort_values().diff().dropna()
+    if losses.max() >= _DAY / 4:
         return True
-    gained = _gained(timed, timed["Time"] + lost).abs()
-    return any(
-        (gained - loss).abs().lt(CLOCK_TOLERANCE).any()
-        for loss in levels.diff().dropna()
+    gained = _gained(timed, timed["Time"] + lost)
+    after_a_gap = timed["Lap"].groupby(timed["Car"]).diff().gt(1)
+    return bool(gained[after_a_gap].notna().any()) or any(
+        (gained.abs() - loss).abs().lt(CLOCK_TOLERANCE).any() for loss in losses
     )
