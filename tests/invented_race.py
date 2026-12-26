@@ -158,9 +158,11 @@ def race_files(
         for lap, driver, seconds, elapsed, crossing, flag, pit in car.laps:
             mark = 2 if seconds == car.best else 0
             hour = _clock((start_hour * 3600 + elapsed) % 86400)
+            # Drawn from the lap time, to leave the random series as it is.
+            speed = 335 - 0.25 * car.pace + round(seconds * 1000) % 90 / 10
             rows.append(
                 f"{car.number};{driver + 1};{lap};{_clock(seconds)};{mark};{crossing};"
-                f"220.0;{_clock(elapsed)};{hour};310.0;{car.crew[driver]};"
+                f"220.0;{_clock(elapsed)};{hour};{speed:.1f};{car.crew[driver]};"
                 f"{_clock(pit) if pit else ''};{car.klass};{car.team};{car.make};"
                 f"{flag};"
             )

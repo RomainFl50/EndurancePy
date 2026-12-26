@@ -59,14 +59,16 @@ src/endurancepy/
   cache.py           two-stage cache: raw HTTP (requests-cache/SQLite) +
                      parsed DataFrames (Parquet), namespaced by PARSER_VERSION
 tests/               offline suite + synthetic fixtures; invented_race.py writes the
-                     files of a whole fictional race, report_page.py reads a report;
+                     files of a whole fictional race, also for the gallery; report_page.py reads a report;
                      test_integration_network.py is network-marked (self-skips)
 examples/            network-based scripts, executed offline in CI via the faked
                      download layer (test_examples.py); the notebooks are only
                      linted there, so run them by hand
 docs/                guides and API reference (api/) of the site, built by Sphinx:
                      conf.py lists the published pages, which hold no real
-                     results. The rest is internal: design notes
+                     results. gallery.md is code run at build time on an invented
+                     race: _ext/gallery_charts.py runs it, _ext/gallery.py is the
+                     Sphinx part. The rest is internal: design notes
                      (analyse_fastf1.md), evidence (verification_notes.md) and
                      manual test plans (test_plan_<version>.md)
 .claude/agents/      race-analyst.md: agent for users of the package; update it

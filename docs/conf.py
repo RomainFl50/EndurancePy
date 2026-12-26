@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import os
 import re
+import sys
 from pathlib import Path, PurePosixPath
 
 from sphinx.application import Sphinx
@@ -24,12 +25,14 @@ author = "Romain Flambard and the EndurancePy contributors"
 copyright = f"2026 {author}"
 version = release = endurancepy.__version__
 
-extensions = ["myst_parser", "sphinx.ext.autodoc", "sphinx.ext.napoleon"]
+sys.path.insert(0, str(DOCS / "_ext"))
+extensions = ["myst_parser", "sphinx.ext.autodoc", "sphinx.ext.napoleon", "gallery"]
 
 # The published pages. Everything else in docs/ is internal and stays off the site.
 include_patterns = [
     "index.md",
     "usage.md",
+    "gallery.md",
     "plotting.md",
     "qualifying.md",
     "standings.md",
@@ -50,6 +53,7 @@ autodoc_member_order = "bysource"
 autodoc_default_options = {"members": True, "show-inheritance": True}
 
 html_theme = "furo"
+html_static_path = ["_static"]
 html_title = f"EndurancePy {release}"
 html_baseurl = "https://romainfl50.github.io/EndurancePy/"
 html_copy_source = False

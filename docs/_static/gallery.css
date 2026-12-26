@@ -1,0 +1,45 @@
+/* The charts keep their light paper on the dark theme: their colours are made for it. */
+.chart {
+  width: 100%;
+  color: #1b1b18;
+  background: #fbfaf6;
+  box-shadow: 0 0 0 1px var(--color-background-border);
+}
+/* For the charts of a report that start without the cars far behind. */
+figure > button {
+  display: none;
+}
+article figure {
+  margin: 0.75rem 0 2.5rem;
+}
+article figure figcaption {
+  margin-bottom: 0.5rem;
+  font-weight: 600;
+  text-align: left;
+}
+/* The keyboard can reach the entries of a legend. */
+.chart .legendtoggle:focus {
+  outline: none;
+  stroke: #0b57d0;
+  stroke-width: 3px;
+  stroke-opacity: 1;
+}
+.example-report a {
+  display: inline-block;
+  padding: 0.5rem 1rem;
+  font-weight: 600;
+  color: var(--color-background-primary);
+  background: var(--color-brand-primary);
+  border-radius: 0.25rem;
+  text-decoration: none;
+}
+.example-report a:hover {
+  color: var(--color-background-primary);
+  text-decoration: underline;
+}
+.example-report span {
+  display: block;
+  margin-top: 0.5rem;
+  color: var(--color-foreground-secondary);
+  font-size: var(--font-size--small);
+}

@@ -2,7 +2,8 @@
 
 `report` turns a loaded race into one HTML file: results, race story, gaps, strategy, pit
 stops and pace, class by class, with interactive charts. It opens in any browser without
-a network, on a phone too, and prints on paper.
+a network, on a phone too, and prints on paper. The [gallery](gallery.md) has an example,
+on an invented race.
 
 > **Read this before you share a report.** Its charts have one point per lap and per car.
 > That is timing data of **Al Kamel Systems**, which warns against redistribution without

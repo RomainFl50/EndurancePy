@@ -19,6 +19,7 @@ no bundled data. Just run them.
 | [`test_plan_0_4_0.ipynb`](test_plan_0_4_0.ipynb) | Manual checks of the strategy tables (in French) |
 | [`test_plan_0_6_0.ipynb`](test_plan_0_6_0.ipynb) | Strategy of Le Mans and Spa 2024: dates, intervals, pit-stop cost, undercuts, drivers (in French) |
 | [`test_plan_0_7_0.ipynb`](test_plan_0_7_0.ipynb) | The 2024 WEC season: manufacturers' title round by round, qualifying against race, official standings (in French) |
+| [`test_plan_0_8_0.ipynb`](test_plan_0_8_0.ipynb) | Report, command and exports checked on Le Mans and Fuji 2024 (in French) |
 
 ## Running
 

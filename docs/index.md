@@ -43,6 +43,7 @@ plotting.plot_strategy(session).show()
 ## Guides
 
 - [Usage guide](usage.md): sessions, laps, results, strategy, pace and season trends
+- [Gallery](gallery.md): every chart and an example report, on an invented race
 - [Plotting](plotting.md): interactive charts, colours and styles
 - [Qualifying order](qualifying.md): one order per class from several sessions
 - [Season standings](standings.md): load a season and score it
@@ -60,6 +61,7 @@ plotting.plot_strategy(session).show()
 :caption: Guides
 
 usage
+gallery
 plotting
 qualifying
 standings

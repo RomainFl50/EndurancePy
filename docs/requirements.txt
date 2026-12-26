@@ -1,6 +1,8 @@
 # Tools that build the documentation site (Python 3.13). They are not needed to use
 # or test the package. MyST 5.2 needs Sphinx 8 or 9, and Sphinx 9.2 needs Python 3.13.
+# Plotly draws the charts of the gallery.
 docutils==0.23.2
 furo==2025.12.19
 myst-parser==5.2.1
+plotly==7.3.0
 sphinx==9.2.0
