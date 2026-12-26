@@ -5,14 +5,19 @@ from __future__ import annotations
 import datetime as dt
 import http.server
 import threading
+import traceback
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from email.utils import format_datetime
 from pathlib import Path
+from typing import Any
 
 import pytest
+import requests
 
-from endurancepy.alkamel import client
+import endurancepy as ep
+from endurancepy import core
+from endurancepy.alkamel import client, manifests
 from endurancepy.cache import Cache
 from endurancepy.exceptions import SessionNotAvailableError
 
@@ -34,13 +39,15 @@ class _Portal:
     def __init__(self) -> None:
         self.replies = [_Reply()]
         self.hits = 0
+        self.paths: list[str] = []
         portal = self
 
         class Handler(http.server.BaseHTTPRequestHandler):
             def do_GET(self) -> None:
                 reply = portal.replies[min(portal.hits, len(portal.replies) - 1)]
                 portal.hits += 1
-                self.send_response(reply.status)
+                portal.paths.append(self.path)
+                self.send_response(reply.status, f"Sorry {self.path}")
                 for name, value in reply.headers.items():
                     self.send_header(name, value)
                 self.send_header("Content-Length", str(len(reply.body)))
@@ -182,3 +189,189 @@ def test_offline_mode_serves_the_cache_only(
     with Cache.disabled(), pytest.raises(SessionNotAvailableError, match="Offline"):
         client.download(portal.url)
     assert (portal.hits, delays) == (1, [])
+
+
+# -- nothing private is shown --------------------------------------------------
+_SECRET = "S3CR3T"
+_PRIVATE = f"?token={_SECRET}&next=/a?b={_SECRET}#{_SECRET}"
+
+
+def _all_that_is_shown(
+    caplog: pytest.LogCaptureFixture, exc: BaseException | None = None
+) -> str:
+    """The message, the traceback with its causes, and the logs of the package."""
+    trace = "".join(traceback.format_exception(exc)) if exc else ""
+    logs = "".join(r.getMessage() for r in caplog.records if r.name == "endurancepy")
+    return f"{exc} {exc!r} {trace} {logs}"
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        _Reply(404),
+        _Reply(503),
+        _Reply(302, headers={"Location": f"/login?token={_SECRET}"}),
+        _Reply(body=_HTML),
+        _Reply(body=b""),
+        _Reply(truncated=True),
+    ],
+    ids=["refused", "transient", "redirect", "web page", "empty", "truncated"],
+)
+@pytest.mark.parametrize("read", [client.download, client.download_json])
+def test_a_failed_request_hides_the_query(
+    portal: _Portal, reply: _Reply, read: Any, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level("DEBUG", logger="endurancepy")
+    portal.replies = [reply]
+    with pytest.raises(SessionNotAvailableError) as error:
+        read(portal.url + _PRIVATE)
+    shown = _all_that_is_shown(caplog, error.value)
+    assert _SECRET not in shown
+    assert reply.status == 302 or portal.url in shown  # the rest is still there
+
+
+def test_invalid_json_and_offline_mode_hide_the_query(
+    portal: _Portal, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level("DEBUG", logger="endurancepy")
+    portal.replies = [_Reply(body=b"[]")]
+    with pytest.raises(SessionNotAvailableError) as error:
+        client.download_json(portal.url + _PRIVATE)
+    assert _SECRET not in _all_that_is_shown(caplog, error.value)
+    Cache.offline_mode(True)
+    with pytest.raises(SessionNotAvailableError, match="Offline mode") as error:
+        client.download(portal.url + _PRIVATE)
+    assert _SECRET not in _all_that_is_shown(caplog, error.value)
+
+
+def test_a_successful_download_logs_no_query(
+    portal: _Portal, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level("DEBUG", logger="endurancepy")
+    assert client.download(portal.url + _PRIVATE) == _CSV
+    shown = _all_that_is_shown(caplog)
+    assert portal.url in shown and _SECRET not in shown
+
+
+def test_an_unreachable_server_hides_the_query(
+    portal: _Portal, caplog: pytest.LogCaptureFixture
+) -> None:
+    portal.server.shutdown()
+    portal.server.server_close()
+    with pytest.raises(SessionNotAvailableError) as error:
+        client.download(portal.url + _PRIVATE)
+    shown = _all_that_is_shown(caplog, error.value)
+    assert _SECRET not in shown and "trying again" in shown
+    cause = error.value.__cause__
+    assert cause and isinstance(cause.__cause__, requests.ConnectionError)
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        f"https://user:{_SECRET}@example.test/file.csv",
+        f"https://{_SECRET}@example.test/file.csv",
+        f"https://user:/{_SECRET}@example.test/file.csv",
+        f"https://user:12#{_SECRET}@example.test/file.csv",
+        f"https://user:{_SECRET}\u2100@example.test/file.csv",
+        f"https://[{_SECRET}/file.csv",
+        f"https://example.test:{_SECRET}/file.csv",
+        f"ftp://user:{_SECRET}@example.test/file.csv",
+        f"HTTPS://user:{_SECRET}@example.test/file.csv",
+        f" https://user:{_SECRET}@example.test/file.csv",
+        f"https:/example.test/file.csv?token={_SECRET}",
+        f"https:example.test/file.csv?token={_SECRET}",
+        f"h\tttps://example.test/file.csv?token={_SECRET}",
+        f"\x01https://example.test/file.csv?token={_SECRET}",
+        f"\u00a0https://example.test/file.csv?token={_SECRET}",
+        f"\ufeffhttps://example.test/file.csv?token={_SECRET}",
+        f"\u200b https://example.test/file.csv?token={_SECRET}",
+        f'"https://example.test/file.csv?token={_SECRET}"',
+        f"<https://example.test/file.csv?token={_SECRET}>",
+        f"https ://example.test/file.csv?token={_SECRET}",
+        f"https\u200b://example.test/file.csv?token={_SECRET}",
+        f"https://example.test/file.csv?q=a {_SECRET}#b {_SECRET}",
+    ],
+)
+def test_an_invalid_address_is_not_repeated(
+    url: str, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    def unreachable(_: Any, request: requests.PreparedRequest, **__: Any) -> None:
+        raise requests.ConnectionError(f"No route to {request.url} or {url}")
+
+    # Two of these addresses are valid, for a server named "user".
+    monkeypatch.setattr(requests.adapters.HTTPAdapter, "send", unreachable)
+    monkeypatch.setattr(client, "BACKOFF_SECONDS", 0.0)
+    caplog.set_level("DEBUG", logger="endurancepy")
+    session = ep.get_session(2024, "WEC", "Spa", "Race")
+    sources = [url, Path(url)]  # the second is a likely mistake
+    for read in (
+        client.download,
+        *[lambda _, s=s: session.load(source=s) for s in sources],
+    ):
+        with pytest.raises((SessionNotAvailableError, OSError)) as error:
+            read(url)
+        assert _SECRET not in _all_that_is_shown(caplog, error.value)
+
+
+def test_an_ignored_document_is_named_without_its_private_parts(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    nodes = [
+        {"url": f"https://user:{_SECRET}@example.test/a.csv?token={_SECRET}"},
+        {"url": f"http://example.test/folder/b.csv?token={_SECRET}"},
+        {"url": f"https://user:{_SECRET}\u2100@example.test/c.csv"},
+        {"url": "folder/d.csv"},
+    ]
+    found = list(manifests.document_urls(nodes, "https://example.test", ".csv"))
+    assert found == ["https://example.test/folder/d.csv"]
+    shown = _all_that_is_shown(caplog)
+    assert _SECRET not in shown and "folder/b.csv" in shown
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "C://races/laps.csv",
+        "race:1.csv",
+        "https:results.csv",
+        "HTTP: Race #1.csv",
+        "HTTPS: Results/2024.csv",
+        "./https:/laps.csv",
+        r"\\server\share\laps.csv",
+    ],
+)
+def test_a_file_is_read_whatever_its_name(
+    name: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(Path, "read_bytes", lambda _: b"local")
+    assert core.Session._read_source(name) == b"local"
+    assert core.Session._read_source(Path(name)) == b"local"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        f"https//example.test/file.csv?token={_SECRET}",
+        f"https//example.test/file.csv#{_SECRET}",
+        f"example.test/file.csv?token={_SECRET}",
+        f"//example.test/file.csv?a=b&token={_SECRET}",
+        f"user:{_SECRET}@example.test/file.csv",
+    ],
+)
+def test_an_address_without_its_start_is_not_repeated(text: str) -> None:
+    with pytest.raises(OSError) as error:
+        core.Session._read_source(text)
+    assert _SECRET not in "".join(traceback.format_exception(error.value))
+
+
+@pytest.mark.parametrize("name", ["laps #1.csv", "http/laps.csv", "a@b.csv"])
+def test_a_missing_file_is_named(tmp_path: Path, name: str) -> None:
+    with pytest.raises(FileNotFoundError) as error:
+        core.Session._read_source(tmp_path / name)
+    assert Path(name).name in str(error.value)
+
+
+def test_the_whole_address_is_still_requested(portal: _Portal) -> None:
+    client.download(portal.url + f"?token={_SECRET}")
+    assert portal.paths == [f"/file?token={_SECRET}"]

@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import datetime as dt
+import re
 import time
 from email.utils import parsedate_to_datetime
+from http import HTTPStatus
 from typing import Any
 from urllib.parse import quote, urlsplit
 
@@ -79,8 +81,46 @@ class _TransientError(Exception):
         self.retry_after = retry_after
 
 
+def shown(url: object) -> str:
+    """An address as it can be shown: without its credentials, query and fragment.
+
+    Those can hold a password or a token. An address with an ``@``, or that cannot be
+    read, is not shown at all: a password can then be in any part of it.
+    """
+    text = str(url)
+    try:
+        parsed = urlsplit(text)
+        _ = parsed.port
+    except ValueError:
+        return "(hidden address)"
+    if "@" in text or (parsed.scheme and not parsed.netloc):
+        return "(hidden address)"
+    return re.split("[?#]", text, maxsplit=1)[0]
+
+
+def _clean(exc: requests.RequestException, url: str) -> requests.RequestException:
+    """The same kind of error without the address, which its message can repeat."""
+    response = exc.response
+    if isinstance(exc, requests.HTTPError) and response is not None:
+        # Not the reason given by the server: it can repeat the address too.
+        code = response.status_code
+        known = code in HTTPStatus._value2member_map_
+        text = f"{code} {HTTPStatus(code).phrase}" if known else str(code)
+    elif isinstance(exc, ValueError):  # the address is not valid
+        text = "invalid address"
+    else:
+        private = re.search(r"[?#].*", url, re.S)
+        text = str(exc).replace(private[0], "") if private else str(exc)
+        text = type(exc).__name__ if "@" in text else re.sub(r"[?#]\S*", "", text)
+    return type(exc)(text)
+
+
 def _check_url(url: str) -> None:
-    parsed = urlsplit(url)
+    try:
+        parsed = urlsplit(url)
+        _ = parsed.port
+    except ValueError:  # its message repeats a part of the address
+        raise SessionNotAvailableError("Expected a public HTTP(S) URL.") from None
     if (
         parsed.scheme not in ("http", "https")
         or not parsed.netloc
@@ -154,21 +194,25 @@ def _send(url: str, payload: dict[str, str] | None) -> requests.Response:
             raise SessionNotAvailableError("Al Kamel redirected the request; stopping.")
         response.raise_for_status()
     except requests.exceptions.SSLError as exc:
+        cause = _clean(exc, url)
         raise SessionNotAvailableError(
-            f"Al Kamel request failed for {url}: {exc}"
-        ) from exc
+            f"Al Kamel request failed for {shown(url)}: {cause}"
+        ) from cause
     except requests.HTTPError as exc:
+        cause = _clean(exc, url)
         if exc.response.status_code in _TRANSIENT_STATUS:
-            raise _TransientError(exc, _retry_after(exc.response)) from exc
+            raise _TransientError(cause, _retry_after(exc.response)) from cause
         raise SessionNotAvailableError(
-            f"Al Kamel request failed for {url}: {exc}"
-        ) from exc
+            f"Al Kamel request failed for {shown(url)}: {cause}"
+        ) from cause
     except _TRANSIENT_ERRORS as exc:
-        raise _TransientError(exc) from exc
+        cause = _clean(exc, url)
+        raise _TransientError(cause) from cause
     except requests.RequestException as exc:
+        cause = _clean(exc, url)
         raise SessionNotAvailableError(
-            f"Al Kamel request failed for {url}: {exc}"
-        ) from exc
+            f"Al Kamel request failed for {shown(url)}: {cause}"
+        ) from cause
     return response
 
 
@@ -186,7 +230,7 @@ def _request(url: str, *, payload: dict[str, str] | None = None) -> requests.Res
         except _TransientError as exc:
             if Cache.is_offline():
                 raise SessionNotAvailableError(
-                    f"Offline mode is on and {url} is not in the cache."
+                    f"Offline mode is on and {shown(url)} is not in the cache."
                 ) from exc
             delay = max(BACKOFF_SECONDS * 2 ** (attempt - 1), exc.retry_after or 0.0)
             if attempt == MAX_ATTEMPTS or delay > MAX_RETRY_AFTER:
@@ -196,7 +240,7 @@ def _request(url: str, *, payload: dict[str, str] | None = None) -> requests.Res
                     else ""
                 )
                 raise SessionNotAvailableError(
-                    f"Al Kamel request failed for {url} "
+                    f"Al Kamel request failed for {shown(url)} "
                     f"(attempt {attempt} of {MAX_ATTEMPTS}): {exc}.{hint}"
                 ) from exc
             LOGGER.warning("%s; trying again in %.0f s", exc, delay)
@@ -204,7 +248,7 @@ def _request(url: str, *, payload: dict[str, str] | None = None) -> requests.Res
             continue
         if problem:
             _evict(response)
-            raise SessionNotAvailableError(f"Al Kamel returned {problem}: {url}")
+            raise SessionNotAvailableError(f"Al Kamel returned {problem}: {shown(url)}")
         return response
     raise AssertionError("unreachable")  # pragma: no cover
 
@@ -227,7 +271,7 @@ def download_json(url: str, *, payload: dict[str, str] | None = None) -> dict[st
     if data is None:
         _evict(response)
         raise SessionNotAvailableError(
-            f"Al Kamel returned invalid JSON (expected an object): {url}"
+            f"Al Kamel returned invalid JSON (expected an object): {shown(url)}"
         )
     return data
 
@@ -240,13 +284,13 @@ def download(url: str) -> bytes:
     :class:`~endurancepy.exceptions.SessionNotAvailableError` when the file cannot
     be obtained, including when the portal answers with a web page or nothing.
     """
-    LOGGER.debug("Downloading %s", url)
+    LOGGER.debug("Downloading %s", shown(url))
     response = _request(url)
     from_cache = getattr(response, "from_cache", False)
     LOGGER.info(
         "%s %s (%d bytes)",
         "CACHE" if from_cache else "GET",
-        url,
+        shown(url),
         len(response.content),
     )
     return response.content

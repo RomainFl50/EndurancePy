@@ -307,6 +307,31 @@ def _is_settled(start: dt.datetime | None) -> bool:
     return start is None or dt.datetime.now() - start > _SETTLED_AFTER
 
 
+#: An address, whatever its scheme: a wrong one is refused without being repeated.
+#: A single letter is a Windows drive.
+_URL = re.compile(r"\s*[a-z][a-z0-9+.-]+://", re.I)
+
+#: What an address with a typing mistake still holds: ``https:/``, ``https :``…
+#: Only used once the text cannot be read as a file.
+_LIKE_URL = re.compile(
+    r"https?\W*:|https?//|[a-z][a-z0-9+.-]+:[/\\]"  # a scheme
+    r"|\?.*="  # a query
+    r"|[^/\\:]{2,}:[^/\\]+@",  # a name and a password
+    re.I,
+)
+
+
+def _read_file(source: str | os.PathLike[str]) -> bytes:
+    """Read a local file; an error does not repeat what looks like an address."""
+    try:
+        return Path(source).read_bytes()
+    except OSError as exc:
+        if not _LIKE_URL.search(re.sub(r"[\t\r\n]", "", str(source))):
+            raise
+        hidden = OSError(exc.errno, exc.strerror, "(hidden address)")
+    raise hidden
+
+
 def _file_name(source: bytes | str | os.PathLike[str]) -> str | None:
     """Name of a given file, or of the path of a URL; raw bytes have none.
 
@@ -314,7 +339,7 @@ def _file_name(source: bytes | str | os.PathLike[str]) -> str | None:
     """
     if isinstance(source, (bytes, bytearray)):
         return None
-    if (text := str(source)).startswith(("http://", "https://")):
+    if _URL.match(text := str(source)):
         return unquote(urlsplit(text).path.rstrip("/").rsplit("/", 1)[-1])
     return Path(source).name
 
@@ -700,11 +725,11 @@ class Session:
         if isinstance(source, (bytes, bytearray)):
             return bytes(source)
         text = str(source)
-        if text.startswith(("http://", "https://")):
+        if _URL.match(text):
             from endurancepy.alkamel.client import download
 
             return download(text)
-        return Path(source).read_bytes()
+        return _read_file(source)
 
     @property
     def laps(self) -> Laps:

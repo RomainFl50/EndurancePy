@@ -17,6 +17,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `Time` is still the session time, so it can decrease after such a stoppage. Positions
   and gaps around the red flag of that race are not corrected yet.
 
+### Security
+
+- Errors, their causes, warnings and logs no longer show the query, the fragment or the
+  credentials of an address. A failed download could print a token given in the URL of
+  `Session.load(source=...)`.
+
 ## [0.8.0] - 2026-12-26
 
 ### Added
