@@ -47,18 +47,19 @@ def from_laps(laps: Laps) -> pd.DataFrame:
     simultaneous observations took precedence.
 
     The session clock can stop under a red flag, then give the same times again. The
-    crossings are put in their real order, as far as the laps tell it: a warning says
-    when they do not. ``Time`` stays the session time, so it can decrease.
+    crossings are put in their real order if the time of day proves it for all of them.
+    Otherwise they stay in the order of the session clock, with a warning if it is
+    doubtful. ``Time`` stays the session time, so it can decrease.
     """
     if len(laps) == 0:
         return changes(laps, pd.Series(dtype="timedelta64[ns]"))
-    order, certain = ordering_times(laps)
     flags = laps["TrackStatus"].astype("string").str.strip().fillna("")
     seen = laps["Time"].notna() & flags.ne("")
-    if not certain[seen].all():
+    order, certain = ordering_times(laps, seen)
+    if seen.any() and not certain:
         LOGGER.warning(
-            "The session clock stopped or went back, and the laps do not tell the "
-            "place of every crossing: the order of some flags is uncertain."
+            "The session clock may have stopped, and the laps do not prove the real "
+            "order of all the crossings: the order of some flags is uncertain."
         )
     return changes(laps, order)
 

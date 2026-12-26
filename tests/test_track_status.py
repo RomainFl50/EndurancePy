@@ -12,7 +12,7 @@ from endurancepy.alkamel.analysis import read_analysis
 from endurancepy.core import Laps
 from endurancepy.reporting._header import _neutralisations
 from endurancepy.reporting._race import read_race
-from endurancepy.track_status import from_laps, status_for_flag
+from endurancepy.track_status import changes, from_laps, status_for_flag
 
 FIXTURE = Path(__file__).parent / "fixtures" / "analysis_sample.csv"
 
@@ -120,72 +120,79 @@ def test_the_order_of_the_rows_does_not_matter() -> None:
     assert from_laps(laps)["Status"].tolist() == IN_ORDER
 
 
-def test_lap_times_are_enough_without_the_time_of_day(
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    laps = _stopped(hour="")
-    assert laps["Hour"].isna().all()
-    assert from_laps(laps)["Status"].tolist() == IN_ORDER
-    assert not caplog.records
-
-
-def test_the_time_of_day_places_a_car_whose_laps_are_missing(
-    caplog: pytest.LogCaptureFixture,
-) -> None:
+def test_missing_laps_do_not_matter(caplog: pytest.LogCaptureFixture) -> None:
     laps = _stopped(skip=(("2", 4),))
     assert from_laps(laps)["Status"].tolist() == IN_ORDER
     assert not caplog.records
 
 
-def test_an_order_that_cannot_be_known_is_reported(
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    from_laps(_stopped(hour="", skip=(("2", 4),)))
-    assert "order of some flags is uncertain" in caplog.text
-
-
-def test_a_warning_needs_a_flag(caplog: pytest.LogCaptureFixture) -> None:
-    laps = _stopped(hour="", skip=(("2", 4),))
-    assert from_laps(laps.assign(TrackStatus=pd.NA)).empty
+def test_one_car_is_enough(caplog: pytest.LogCaptureFixture) -> None:
+    assert from_laps(_stopped().pick_cars("1"))["Status"].tolist() == IN_ORDER[:5]
     assert not caplog.records
 
 
-def test_a_time_of_day_to_the_minute_cannot_place_a_car_after_missing_laps(
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    assert from_laps(_stopped(hour="%H:%M"))["Status"].tolist() == IN_ORDER
-    assert not caplog.records
-    from_laps(_stopped(hour="%H:%M", skip=(("2", 4),)))
-    assert "uncertain" in caplog.text
+def _by_session_clock(laps: Laps) -> list[str]:
+    return changes(laps, laps["Time"])["Message"].tolist()
 
 
-def test_a_few_laps_are_enough(caplog: pytest.LogCaptureFixture) -> None:
-    laps = _stopped().iloc[[7, 3, 4]]  # one before the restart, two after it
-    assert from_laps(laps)["Message"].tolist() == ["RF", "SF", "GF"]
-    assert not caplog.records
-
-
-def test_a_car_that_goes_back_in_time_is_reported(
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    rows = ["1;1;100;100;;GF", "1;2;100;200;;RF", "1;4;100;180;;SF"]
-    from_laps(_laps(*rows))
-    assert "uncertain" in caplog.text
-
-
-@pytest.mark.parametrize("hours", [("16:01", "16:03"), ("", "")])
-def test_one_wrong_lap_time_is_not_a_stopped_clock(
-    hours: tuple[str, str], caplog: pytest.LogCaptureFixture
-) -> None:
-    first, second = hours
-    laps = _laps(
-        f"1;1;100;100;{first};GF",
-        f"1;2;130;200;{second};FCY",
-        f"2;1;110;110;{first};GF",
-        f"2;2;100;210;{second};FF",
+def _hours(laps: Laps, rows: list[int], hours: float) -> Laps:
+    """The laps with the time of day of some rows moved."""
+    return laps.assign(
+        Hour=laps["Hour"].mask(laps.index.isin(rows), laps["Hour"] + hours)
     )
-    assert from_laps(laps)["Message"].tolist() == ["GF", "FCY", "FF"]
-    assert "uncertain" in caplog.text  # nothing else proves which one is right
+
+
+@pytest.mark.parametrize(
+    "laps",
+    [
+        pytest.param(_stopped(hour=""), id="no time of day"),
+        pytest.param(_stopped(hour="%H:%M"), id="time of day to the minute"),
+        pytest.param(_stopped(hour="", skip=(("2", 4),)), id="and a missing lap"),
+        pytest.param(_stopped(hour="").iloc[:8], id="and a car retired under red"),
+        pytest.param(_stopped().iloc[[7, 3, 4]], id="one car on each side"),
+        pytest.param(_hours(_stopped(), [3, 4], float("nan")), id="partly missing"),
+        pytest.param(_hours(_stopped(), [3], -3680 / 3600), id="other side"),
+        pytest.param(_hours(_stopped(), [3, 4], -3680 / 3600), id="other side twice"),
+        pytest.param(_hours(_stopped(), [3, 4, 8, 9], 7), id="very long stop"),
+        pytest.param(
+            _laps("1;1;100;100;;GF", "1;2;100;200;;RF", "1;4;100;180;;SF"),
+            id="a car goes back in time",
+        ),
+        pytest.param(
+            _laps(
+                "1;1;100;100;;GF",
+                "1;2;130;200;;FCY",
+                "2;1;210;210;;SF",
+                "2;2;130;310;;FF",
+            ),
+            id="the same wrong lap time twice",
+        ),
+        pytest.param(
+            _laps(
+                "1;1;100;100;;RF",
+                "1;2;3710;210;;SF",
+                "2;1;110;110;;RF",
+                "2;2;3710;220;;SF",
+                "3;1;3920;320;;FF",
+            ),
+            id="first lap after the stop",
+        ),
+        pytest.param(
+            _laps(
+                "1;1;100.1;100.1;13:01:40.1;GF",
+                "1;2;100;200.1;13:03:20.1;FCY",
+                "1;3;100;300.1;13:05:00.1;FF",
+                "2;1;110.1;110.1;14:01:50.1;GF",
+            ),
+            id="a wrong time of day on a last lap",
+        ),
+    ],
+)
+def test_without_a_proof_nothing_moves_and_a_warning_tells(
+    laps: Laps, caplog: pytest.LogCaptureFixture
+) -> None:
+    assert from_laps(laps)["Message"].tolist() == _by_session_clock(laps)
+    assert "order of some flags is uncertain" in caplog.text
 
 
 @pytest.mark.parametrize("hour", ["15:00:00", ""])
@@ -203,93 +210,19 @@ def test_one_wrong_time_of_day_is_ignored(
     assert not caplog.records
 
 
-@pytest.mark.parametrize("last", [3, 1])
-def test_missing_times_of_day_do_not_hide_a_stop(
-    last: int, caplog: pytest.LogCaptureFixture
-) -> None:
-    laps = _stopped()
-    from_laps(laps.assign(Hour=laps["Hour"].where(laps["LapNumber"] <= last)))
-    from_laps(laps.iloc[[2, 3, 7]].assign(Hour=laps["Hour"].mask(laps.index == 3)))
-    assert caplog.text.count("uncertain") == 2
-
-
-@pytest.mark.parametrize("lap", [0, 2, 3, 4])
-def test_one_missing_time_of_day_follows_the_lap_times(
-    lap: int, caplog: pytest.LogCaptureFixture
-) -> None:
-    laps = _stopped()
-    ts = from_laps(laps.assign(Hour=laps["Hour"].mask(laps.index == lap)))
-    assert ts["Status"].tolist() == IN_ORDER
-    assert not caplog.records
-
-
-def test_a_wrong_time_of_day_can_match_the_other_side_of_the_stop(
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    laps = _stopped()
-    wrong = laps["Hour"].mask(laps.index == 3, laps["Hour"] - 3680 / 3600)
-    assert from_laps(laps.assign(Hour=wrong))["Status"].tolist() == IN_ORDER
-    assert not caplog.records
-
-
-def test_two_wrong_times_of_day_are_reported(caplog: pytest.LogCaptureFixture) -> None:
-    laps = _stopped()
-    wrong = laps["Hour"].mask(laps.index.isin([3, 4]), laps["Hour"] - 3680 / 3600)
-    laps = laps.assign(Hour=wrong)
-    assert from_laps(laps)["Status"].tolist() != IN_ORDER
-    assert "uncertain" in caplog.text
-
-
-@pytest.mark.parametrize("hour", ["", "%H:%M"])
-def test_a_car_that_retires_under_the_red_flag_proves_nothing(
-    hour: str, caplog: pytest.LogCaptureFixture
-) -> None:
-    from_laps(_stopped(hour=hour).iloc[:8])
-    assert "uncertain" in caplog.text
-
-
-def test_two_wrong_lap_times_at_other_moments_are_not_a_stop(
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    laps = _laps(
-        "1;1;100;100;;GF",
-        "1;2;130;200;;FCY",
-        "2;1;310;310;;GF",
-        "2;2;130;410;;FF",
-        "3;1;105;105;;GF",
-        "3;2;115;220;;SC",
-    )
-    assert from_laps(laps)["Message"].tolist() == ["GF", "FCY", "SC", "GF", "FF"]
-    assert "uncertain" in caplog.text
-
-
-def test_a_stop_of_half_a_day_is_reported(caplog: pytest.LogCaptureFixture) -> None:
-    laps = _laps(
-        "1;3;100;320;13:05:20;RF",
-        "2;4;100;310;2:05:10;SF",
-        "2;5;110;420;2:07:00;GF",
-    )
-    from_laps(laps)
-    assert "uncertain" in caplog.text
-
-
-def test_no_lap_or_no_flag_gives_an_empty_timeline(
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    blank = _stopped(hour="", skip=(("2", 4),)).assign(TrackStatus=" ")
-    for laps in (Laps(), blank):
-        ts = from_laps(laps)
-        assert ts.empty and list(ts.columns) == ["Time", "Status", "Message"]
-    assert not caplog.records
-
-
-def test_the_clocks_can_pass_midnight() -> None:
+def test_the_clocks_can_pass_midnight(caplog: pytest.LogCaptureFixture) -> None:
     laps = _laps(
         "1;1;100;100;23:59:00;GF",
         "1;2;100;200;0:00:40;SC",
         "1;3;100;300;0:02:20;GF",
     )
     assert from_laps(laps)["Message"].tolist() == ["GF", "SC", "GF"]
+    assert not caplog.records
+
+
+def test_absurd_lap_times_are_accepted() -> None:
+    laps = _laps("1;1;100;100;;GF", "1;2;9223372036;90;;SC", "1;3;100;190;;GF")
+    assert from_laps(laps)["Message"].tolist() == ["SC", "GF"]
 
 
 @pytest.mark.parametrize("column", ["Hour", "LapNumber", "LapTime", "CarNumber"])
@@ -298,6 +231,20 @@ def test_an_empty_column_is_accepted(column: str) -> None:
     absent = from_laps(laps.drop(columns=column))  # type: ignore[arg-type]
     pd.testing.assert_frame_equal(from_laps(laps.assign(**{column: pd.NA})), absent)
     assert absent["Message"].iloc[0] == "GF"
+
+
+def test_no_lap_or_no_flag_gives_an_empty_timeline(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    laps = _stopped(hour="")
+    for empty in (
+        Laps(),
+        laps.assign(TrackStatus=" "),
+        laps.assign(TrackStatus=pd.NA),
+    ):
+        ts = from_laps(empty)
+        assert ts.empty and list(ts.columns) == ["Time", "Status", "Message"]
+    assert not caplog.records
 
 
 def test_the_report_never_gives_a_negative_duration() -> None:
