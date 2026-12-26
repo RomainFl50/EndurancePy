@@ -151,7 +151,9 @@ def split(
             doubt = _doubt(own, results, others, earlier.loc[own.index])
         if names and not known:
             doubt = "the class of these cars is unknown"
-        places = own["Position"].where(~is_unclassified(own["Status"]))
+        # As floats: pandas 2.3 also ranks the missing values of an Int64 column.
+        places = own["Position"].astype("float64")
+        places = places.where(~is_unclassified(own["Status"]))
         if not doubt:
             places = places.rank(method="min")
         color = colors.get(name, DEFAULT_COLOR)
