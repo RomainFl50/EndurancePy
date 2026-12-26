@@ -369,6 +369,9 @@ def test_a_file_is_read_whatever_its_name(
         f"u:{_SECRET}@example.test/file.csv",
         f"{_SECRET}@example.test/file.csv",
         f"example.test/file.csv?{_SECRET}",
+        f"user:{_SECRET}@example.test/",
+        f"user:{_SECRET}@example.test",
+        f"file.csv?{_SECRET}",
         f"example.test/file.csv#access_token={_SECRET}",
     ],
 )

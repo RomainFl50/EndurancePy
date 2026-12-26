@@ -319,16 +319,15 @@ _LIKE_URL = re.compile(r"[?#@]|https?\W*:|[a-z][a-z0-9+.-]+:[/\\]", re.I)
 def _read_file(source: str | os.PathLike[str]) -> bytes:
     """Read a local file; an error does not repeat what can be an address.
 
-    A text whose folder exists is a path, and is named as usual.
+    A text that starts with an existing folder is a path, and is named as usual.
     """
-    path = Path(source)
     try:
-        return path.read_bytes()
+        return Path(source).read_bytes()
     except OSError as exc:
         text = re.sub(r"[\t\r\n]", "", str(source))
-        if not _LIKE_URL.search(text) or os.path.isdir(path.parent):
+        if not _LIKE_URL.search(text) or os.path.isdir(os.path.dirname(text)):
             raise
-        hidden = OSError(exc.errno, exc.strerror, "(hidden address)")
+        hidden = OSError(exc.errno, exc.strerror, "(hidden: it can be an address)")
     raise hidden
 
 
