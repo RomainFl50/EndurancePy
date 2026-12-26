@@ -8,6 +8,8 @@ Python ≥ 3.10.
 
 ```
 src/endurancepy/
+  _cli.py            endurancepy report: check options, load a race, call report()
+  __main__.py        python -m endurancepy runs the same command
   core.py            Session / Laps / Lap / SessionResults data objects; the
                      pick_* filters (pick_cars, pick_classes, pick_fastest, …)
   alkamel/           the portal-specific layer:

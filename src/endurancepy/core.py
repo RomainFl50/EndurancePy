@@ -321,6 +321,10 @@ class Session:
     _results_published: bool = False
     #: The start, to within 12 hours, when the laps have no time of day.
     _start_hint: pd.Timestamp | None = None
+    # Keep what discovery found separate from the caller's year and cache key.
+    _loaded_season: str | None = None
+    _event_folder: str | None = None
+    _session_folder: str | None = None
 
     def __init__(
         self,
@@ -522,7 +526,7 @@ class Session:
             replace_laps=laps,
             replace_weather=weather,
             weather_checked=weather,
-            season=next((file.season for file in files.values()), None),
+            archive=next(iter(files.values()), None),
             # As text, because a folder at 00:00 does mean midnight.
             date=start.isoformat() if start else None,
         )
@@ -537,7 +541,7 @@ class Session:
         replace_laps: bool,
         replace_weather: bool,
         weather_checked: bool,
-        season: str | None = None,
+        archive: ResultFile | None = None,
         date: str | dt.date | None = None,
     ) -> None:
         """Parse all requested files before publishing or caching a new snapshot."""
@@ -563,6 +567,9 @@ class Session:
         if loaded is not self._laps:
             self._track_status = None
         self._laps = loaded
+        self._loaded_season = archive.season if archive else None
+        self._event_folder = archive.event if archive else None
+        self._session_folder = archive.session if archive else None
         self._clock = clock
         self._results = results
         if results_source is not None:
@@ -576,9 +583,9 @@ class Session:
         if source is not None:
             start = clock.start if pd.notna(clock.start) else self._start_hint
             if _is_settled(start):
-                self._store(season)
+                self._store()
 
-    def _store(self, season: str | None) -> None:
+    def _store(self) -> None:
         """Cache the parsed tables as one snapshot.
 
         The description is emptied first and written last, so tables of two
@@ -604,7 +611,9 @@ class Session:
                 if self._results is not None
                 else {},
                 "weather_checked": self._weather_checked,
-                "season": season,
+                "season": self._loaded_season,
+                "event_folder": self._event_folder,
+                "session_folder": self._session_folder,
                 "clock": [value.value for value in self._clock],  # nanoseconds
             },
         )
@@ -631,6 +640,9 @@ class Session:
         if "laps" not in tables or "clock" not in info:
             return False
         self._laps = Laps(tables["laps"], session=self)
+        self._loaded_season = season
+        self._event_folder = info.get("event_folder")
+        self._session_folder = info.get("session_folder")
         start, duration = info["clock"]
         self._clock = SessionClock(pd.Timestamp(start), pd.Timedelta(duration))
         self._start_hint = None  # only the sessions of the past are stored

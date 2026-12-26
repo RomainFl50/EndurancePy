@@ -44,6 +44,9 @@ dependencies = [
     "rapidfuzz>=3.0",
 ]
 
+[project.scripts]
+endurancepy = "endurancepy._cli:main"
+
 [project.optional-dependencies]
 plot = ["matplotlib>=3.6"]
 interactive = ["plotly>=5.18"]

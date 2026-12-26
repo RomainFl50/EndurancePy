@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- [`endurancepy report 2024 WEC "Le Mans"`](docs/report.md#from-the-command-line)
+  creates the same HTML report from a terminal. Select a race with `--session`
+  and choose sections with `--sections results,pace` or repeated `--sections`.
+  Choose the output file, season and cache folder. Pass `--overwrite` to replace
+  an existing file.
 - `report()` writes a [race report](docs/report.md): one HTML file with the results,
   race story, gaps, strategy, stops and pace of each class. It opens without a network
   and says what the data does not tell. A finished race has its winners. When the data
@@ -27,6 +32,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The report title and heading use the race's start year when known, including
+  in a season that spans two years. `Session.year` stays as supplied.
+- Malformed CSV fields, invalid quoting and conflicting duplicate laps now raise
+  a subclass of both `ParsingError` and `ValueError`. Existing `ValueError`
+  handlers still work.
 - A car with the status `DQ` or `EXC` is no longer classified. It kept its place in its
   class in `results`, its points in `compute_standings`, and its finish in
   `season_form`. `DSQ`, `Disqualified` and `Excluded` were already right. Stored

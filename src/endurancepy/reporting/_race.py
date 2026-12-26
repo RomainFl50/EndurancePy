@@ -85,6 +85,10 @@ def is_race(session: Session) -> bool:
     return name is not None and not set(name["before"].split()) & _NOT_A_RACE
 
 
+class _NoReportData(ValueError):
+    """There is nothing to show in the requested report."""
+
+
 def read_race(session: Session) -> Race:
     """Sort out what the session holds. Nothing is downloaded.
 
@@ -97,7 +101,9 @@ def read_race(session: Session) -> Race:
         )
     laps, published, split_cars = reconcile(_usable_laps(session), _published(session))
     if laps.empty and published is None:
-        raise ValueError(f"{session!r} has no usable laps or classification to report.")
+        raise _NoReportData(
+            f"{session!r} has no usable laps or classification to report."
+        )
 
     notes = []
     earlier = None

@@ -62,6 +62,19 @@ def test_a_full_report_has_every_section_in_order(full: Page) -> None:
     assert {link[1:] for link in links if link and link.startswith("#")} <= set(ids)
 
 
+@pytest.mark.parametrize("date, year", [(None, 2019), ("2020-06-01", 2020)])
+def test_title_year_without_a_clock(tmp_path, date, year):
+    ep.Cache.enable_cache(tmp_path)
+    session = ep.get_session(2019, "WEC", "Lake", "Race")
+    session.load(source=b"NUMBER;LAP_NUMBER\n1;1", date=date)
+    html = ep.report(session, tmp_path / "year.html", sections="results").read_text(
+        encoding="utf-8"
+    )
+    assert f"Lake {year} (WEC)" in html
+    assert f"World Endurance Championship {year}" in html
+    assert session.year == 2019
+
+
 def test_the_header_sums_up_the_race(full: Page, files: Files) -> None:
     results = load(files).results
     assert full.headings[0][1] == "Lac d'Ambre"

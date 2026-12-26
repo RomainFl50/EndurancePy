@@ -31,7 +31,7 @@ __all__ = [
 ]
 
 #: Parse a season id (``NN_YYYY`` or ``NN_YYYY-YYYY``) into its starting year.
-_SEASON_YEAR_RE = re.compile(r"^\d+_(\d{4})(?:-\d{4})?$")
+_SEASON_YEAR_RE = re.compile(r"^\d+_(\d{4})(?:-(\d{4}))?$")
 
 
 class Series(Enum):
@@ -348,6 +348,8 @@ def _resolve_season(series: Series, year: int) -> str:
     for season_id in seasons:
         if _season_year(season_id) == year:
             return season_id
-    raise SessionNotAvailableError(
+    error = SessionNotAvailableError(
         f"No {series.name} season starts in {year}. Available: {seasons}"
     )
+    error._available_seasons = seasons
+    raise error
