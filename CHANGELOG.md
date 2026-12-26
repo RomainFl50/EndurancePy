@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-26
+
 ### Added
 
 - [`endurancepy report 2024 WEC "Le Mans"`](docs/report.md#from-the-command-line)
@@ -17,7 +19,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `report()` writes a [race report](docs/report.md): one HTML file with the results,
   race story, gaps, strategy, stops and pace of each class. It opens without a network
   and says what the data does not tell. A finished race has its winners. When the data
-  leaves a doubt, no winner is named and the page says why.
+  leaves a doubt, no winner is named and the page says why. Its title has the year of
+  the race, also in a season that spans two years.
 - [CSV and Parquet exports](docs/exports.md) for sessions and fixed-schema
   analyses, with `read_export` to restore values and pandas dtypes.
 - `race-analyst`, a Claude Code agent that answers questions about a race or a season
@@ -34,40 +37,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- The report title and heading use the race's start year when known, including
-  in a season that spans two years. `Session.year` stays as supplied.
 - Malformed CSV fields, invalid quoting and conflicting duplicate laps now raise
   a subclass of both `ParsingError` and `ValueError`. Existing `ValueError`
   handlers still work.
 - A car with the status `DQ` or `EXC` is no longer classified. It kept its place in its
   class in `results`, its points in `compute_standings`, and its finish in
   `season_form`. `DSQ`, `Disqualified` and `Excluded` were already right. Stored
-  sessions are parsed again, once.
+  sessions are parsed again, once. This needs a connection. Load local files again with
+  `source=`.
 - An event folder is exact: `02_IMOLA` raises `SessionNotAvailableError` with the
   choices when it does not exist. It was read as a name, and gave `01_IMOLA`.
-- `report()` checks the name that the archive gives to the session. `Race` can find
-  `Pre-Race` alone, which is refused. A session or a classification file named as
-  provisional has no winner.
-- `report()` only accepts a result counted back when the laps prove that the race ended
-  under the red flag. After a restart, even behind the safety car, an earlier
-  classification is not trusted.
-- `report()` dates a race without laps from the archive. It gives the day, and names no
-  winner while the result of a recent race can change. Each class is judged by the flag
-  of its own first car.
-- `report()` names the cars that have laps and are missing from the classification. A
-  class has no winner if one of them could have won it, or if the number of laps of the
-  first car is unknown.
-- `report()` names no winner when the first car and most others have laps after the
-  classification, and no elapsed times to tell why.
-- `report()` stops the race of each car at its first chequered flag. Later laps made the
-  duration and the laps led too long.
-- `report()` shows every kind of neutralisation of the laps. A red flag could disappear
-  when some crossings had no time. The number and duration of neutralisations, the
-  duration of the race and the laps led are unknown where such a crossing can change
-  them.
-- `report()` keeps the winner of a class after a penalty of five laps or more.
-- The `date` given to `Session.load()` is kept with the stored session, so that a report
-  still has its day when the laps have no time.
+- The `date` given to `Session.load()` is kept with the stored session.
 - The test files shipped with the sources held a few real timing lines. They are now
   invented, like the others.
 
@@ -558,7 +538,8 @@ Le Mans Cup, IMSA) from the Al Kamel archives, with a FastF1-style API.
     `list_classes`/`list_manufacturers` and `setup_mpl` (needs the `plot`
     extra). Colours are organised by class and manufacturer rather than driver.
 
-[Unreleased]: https://github.com/RomainFl50/EndurancePy/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/RomainFl50/EndurancePy/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/RomainFl50/EndurancePy/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/RomainFl50/EndurancePy/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/RomainFl50/EndurancePy/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/RomainFl50/EndurancePy/compare/v0.4.0...v0.5.0

@@ -20,15 +20,17 @@ Guiding principles:
 
 ## Where we are
 
-**0.7.0 is published.** It loads calendars, sessions and whole seasons for WEC,
+**0.8.0 is published.** It loads calendars, sessions and whole seasons for WEC,
 ELMS, Asian Le Mans Series and Le Mans Cup, and provides dated laps, results,
 weather, track status, strategy and race-craft tables (pit stops and costs,
 stints, on-track intervals, undercuts, day/night driver pace), qualifying orders,
-entry metadata, season trends, standings with year-specific points, and
-interactive charts. Samples of its figures were checked against official results,
+entry metadata, season trends, standings with year-specific points, interactive
+charts, a race report in one file (`endurancepy report`) and CSV and Parquet exports.
+Samples of its figures were checked against official results,
 pit-stop documents and the published 2024 WEC standings (see the
-[README](README.md#status), [`docs/test_plan_0.6.0.md`](docs/test_plan_0.6.0.md)
-and [`docs/test_plan_0.7.0.md`](docs/test_plan_0.7.0.md)).
+[README](README.md#status), [`docs/test_plan_0.6.0.md`](docs/test_plan_0.6.0.md),
+[`docs/test_plan_0.7.0.md`](docs/test_plan_0.7.0.md) and
+[`docs/test_plan_0.8.0.md`](docs/test_plan_0.8.0.md)).
 
 What the source does not give shapes the plan below:
 
@@ -111,19 +113,16 @@ Status: shipped in 0.7.0. Verified on WEC 2024 with the
 
 Let people use the result without a notebook.
 
-- **[Race report and CLI](docs/report.md) implemented** — `endurancepy report 2024 WEC "Le Mans"` writes one
+- **[Race report and CLI](docs/report.md)** — `endurancepy report 2024 WEC "Le Mans"` writes one
   HTML file that opens offline: strategy, race trace, gaps, pit stops, results.
   The CLI only wraps a `report(session)` function. The report holds charts and
   summary tables, not the full lap table, and credits the source.
-  CI runs the installed command with and without the interactive extra. The
-  [cases without a winner](docs/report.md#when-no-winner-is-named) follow the review
-  made before the release.
-- **[Exports](docs/exports.md) implemented** — CSV and Parquet for session and
+  CI runs the installed command with and without the interactive extra.
+- **[Exports](docs/exports.md)** — CSV and Parquet for session and
   fixed-schema analysis tables. Both formats have round-trip tests.
-- **Documentation site** — API reference, guides and gallery, built offline in CI.
-  *Progress: the guides, API reference, release notes and [gallery](docs/gallery.md) are
-  ready. The site goes online with the release.*
-- **Readable class charts** (done) — `highlight` on the race trace, gap and strategy
+- **Documentation site** — API reference, guides and [gallery](docs/gallery.md), built offline
+  in CI and published with each version.
+- **Readable class charts** — `highlight` on the race trace, gap and strategy
   charts, for the report to draw one chart per class.
 
 Done when: after `pip install "endurancepy[interactive]"` in a clean environment,
@@ -131,9 +130,8 @@ the command writes a report whose charts work without a network; without Plotly 
 names the missing extra. Exports round-trip in the tests, and the site is online
 (`docs/test_plan_0.8.0.md`).
 
-Status: every feature is implemented. The [test plan](docs/test_plan_0.8.0.md) and its
-[notebook](examples/test_plan_0_8_0.ipynb) run on Le Mans and Fuji 2024. The checks by
-eye and the release remain.
+Status: shipped in 0.8.0. Verified on real races, mainly Le Mans and Fuji 2024, with the
+[test plan](docs/test_plan_0.8.0.md) and its [notebook](examples/test_plan_0_8_0.ipynb).
 
 ## 0.9.0 — Coverage and API freeze
 

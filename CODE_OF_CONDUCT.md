@@ -38,10 +38,12 @@ in public spaces.
 
 ## Reporting
 
-If you experience or witness a problem, please report it privately to the project
-maintainer:
+If you experience or witness a problem, contact the maintainer on GitHub:
+[@RomainFl50](https://github.com/RomainFl50). GitHub has no private messages. To keep a
+report private, open an issue that only asks for a private contact, without any detail.
 
-- **Romain Flambard** — romain.flambard@hotmail.fr
+You can also [report abuse to GitHub](https://docs.github.com/en/communities/maintaining-your-safety-on-github/reporting-abuse-or-spam),
+which is private and does not go through the maintainer.
 
 All reports will be reviewed and handled confidentially. Maintainers are
 obligated to respect the privacy and security of the reporter of any incident.
