@@ -47,7 +47,8 @@ CACHE_ENV_VAR = "ENDURANCEPY_CACHE"
 #: resolves to), to invalidate stage-2 files. 2: ``FP2`` could hold ``FP1``.
 #: 3: ``LapStartDate`` was empty, and ``Hour`` wrong up to 2015.
 #: 4: classification vehicle, tyre supplier and driver categories.
-PARSER_VERSION = 4
+#: 5: a car with the status ``DQ`` or ``EXC`` had a place in its class.
+PARSER_VERSION = 5
 
 _HTTP_CACHE_NAME = "endurancepy_http_cache"
 #: SQLite's own temporary files, next to the database.

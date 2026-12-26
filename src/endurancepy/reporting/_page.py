@@ -150,10 +150,10 @@ def winner(klass: str, color: str, car: str, team: str, crew: str) -> str:
     )
 
 
-def no_winner(klass: str, color: str) -> str:
+def no_winner(klass: str, color: str, reason: str) -> str:
     return (
         f'<li style="--class:{color}"><span class="label">{escape(klass)}</span>'
-        '<span class="who">The published results do not name a winner</span></li>\n'
+        f'<span class="who">No winner named: {escape(reason)}</span></li>\n'
     )
 
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import pandas as pd
+import pytest
 
 from endurancepy.standings import Standings, compute_standings
 
@@ -182,6 +183,15 @@ def test_wec_qualifying_is_independent_of_finish_and_grid() -> None:
     )
     assert result.Points.tolist() == [27, 1]
     assert result.Wins.tolist() == [0, 0]
+
+
+@pytest.mark.parametrize("status", ["DQ", "EXC", "DSQ"])
+def test_a_disqualified_car_scores_nothing(status: str) -> None:
+    race = _round({"a": 1, "b": 2})
+    race["Status"] = [status, "Classified"]
+    result = compute_standings([race]).set_index("CarNumber")
+    assert result.Points.to_dict() == {"b": 18, "a": 0}
+    assert result.Wins.to_dict() == {"b": 0, "a": 0}
 
 
 def test_event_name_fallback_and_explicit_override() -> None:

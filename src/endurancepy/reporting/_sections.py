@@ -8,13 +8,13 @@ from typing import Any
 import pandas as pd
 
 from endurancepy._types import is_unclassified
-from endurancepy.core import Laps
+from endurancepy.core import Laps, _best_lap_times
 from endurancepy.drivers import day_night_pace
 from endurancepy.pit_cost import pit_stop_cost
-from endurancepy.plotting import get_class_color
 from endurancepy.reporting import _charts, _page
+from endurancepy.reporting._classes import RaceClass
 from endurancepy.reporting._page import DASH, Row
-from endurancepy.reporting._race import Race, RaceClass
+from endurancepy.reporting._race import NIGHT, Race
 from endurancepy.strategy import (
     _PACE_COLUMNS,
     _is_clean,
@@ -37,6 +37,12 @@ _CLEAN = (
 _NO_FLAGS = (
     " Here the source has no flags, so slow laps under a neutralisation are among them."
 )
+_BANDS = (
+    " Coloured bands: neutralisations, by the flag shown as the first car of the chart "
+    "completes each lap. So a short neutralisation between two of its crossings has no "
+    "band, while the top of the page counts those that any car saw."
+)
+_NIGHT = "Night: {:02.0f}:00 to {:02.0f}:00 local time".format(*NIGHT)
 
 
 def _text(value: Any) -> str:
@@ -53,6 +59,12 @@ def _where(klass: RaceClass) -> str:
 
 def _plural(count: int, word: str) -> str:
     return f"{count} {word}{'' if count == 1 else 's'}"
+
+
+def _bands(race: Race) -> str:
+    """What the bands of a chart mean, for those that the race can have."""
+    night = f" {_NIGHT}, whatever the daylight." if race.has_night else ""
+    return ("" if race.flag_gap else _BANDS) + night
 
 
 def _by_class(
@@ -75,8 +87,7 @@ def _by_class(
         anchor = f"{name}-class-{n}"
         parts[anchor] = klass.name
         body = body or _page.paragraph("No data for this class.")
-        color = get_class_color(klass.name)
-        blocks.append(_page.block(anchor, klass.name, color, body))
+        blocks.append(_page.block(anchor, klass.name, klass.color, body))
     return _page.section(name, title, intro, whole + "".join(blocks), parts)
 
 
@@ -87,6 +98,8 @@ def results(race: Race) -> str:
         intro = "Estimated from the laps, by distance then time."
     elif race.running:
         intro = "The latest published classification. The race may not be over."
+    elif race.early:
+        intro = "The published classification, which is not the final one."
     else:
         intro = "The published classification. Cars that are not classified come last."
     return _by_class(
@@ -102,10 +115,10 @@ def _results_table(race: Race, klass: RaceClass, title: str) -> str:
     rows = klass.results
     if rows.empty:
         return ""
-    places = klass.places
-    leader = rows[places.eq(1).fillna(False).astype(bool)]
-    first = leader.iloc[0] if len(leader) else None
-    headers = ["Pos.", "Car", "Team and crew", "Laps", "Gap", "Best lap"]
+    places, first = klass.places, klass.first
+    # With a doubt about the first car, only the published places are certain.
+    place = "Overall" if klass.doubt else "Pos."
+    headers = [place, "Car", "Team and crew", "Laps", "Gap", "Best lap"]
     if race.published:
         headers.append("Status")
 
@@ -127,7 +140,7 @@ def _results_table(race: Race, klass: RaceClass, title: str) -> str:
         f"{title}, {_where(klass)}",
         headers,
         lines,
-        numeric=("Pos.", "Laps", "Gap", "Best lap"),
+        numeric=(place, "Laps", "Gap", "Best lap"),
         row_header="Car",
         kind="wide titled",
     )
@@ -176,18 +189,23 @@ def story(race: Race) -> str:
     laps = _charts.chart_laps(race)
     whole = ""
     if len(race.classes) > 1:
+        fig, far = _charts.overview(laps, race)
         whole = _charts.html(
-            _charts.overview(laps, race),
-            "story-all",
-            "All classes: time gained or lost on one constant pace",
+            fig, "story-all", "All classes: time gained or lost on one constant pace"
         )
+        if far:
+            whole += _page.paragraph(_far_text(far))
     intro = (
-        "A rising line gains time, a falling line loses it. For each class, the first "
-        "five cars are drawn: choose another one in the legend to add it. The median "
-        "pace is adjusted to be level with the first car at the start and at the end."
+        "A rising line gains time, a falling line loses it. The level line is an "
+        "imaginary car. In a class, it drives every lap in the median time of the "
+        "cars: half of them were faster on that lap, half slower. Its pace is adjusted "
+        "to start and finish level with the first car. With all the classes, it "
+        "repeats the median lap of the whole field. The first five cars of a class "
+        "are drawn: choose another one in the legend to add it."
     )
-    if not race.flags_known:
+    if race.flag_gap:
         intro += " Neutralisations unknown: slow laps can be due to one."
+    intro += _bands(race)
     return _by_class(
         race,
         "story",
@@ -204,6 +222,15 @@ def story(race: Race) -> str:
     )
 
 
+def _far_text(cars: list[str]) -> str:
+    one = len(cars) == 1
+    return (
+        f"{'Car' if one else 'Cars'} {', '.join(cars)} {'is' if one else 'are'} far "
+        f"behind and {'leaves' if one else 'leave'} the frame, so that the others can "
+        "be told apart. The button of the chart shows every car."
+    )
+
+
 def gaps(race: Race) -> str:
     laps = _charts.chart_laps(race)
     return _by_class(
@@ -211,7 +238,7 @@ def gaps(race: Race) -> str:
         "gaps",
         "Gaps",
         "Time behind the first car to complete each lap. That car can change, for "
-        "instance when the leader stops.",
+        "instance when the leader stops." + _bands(race),
         _class_charts(
             laps,
             "gaps",
@@ -276,7 +303,7 @@ def _stop_cost(race: Race, costs: pd.DataFrame) -> str:
             format_timedelta(green.median(), millis=False),
             f"median cost of a green-flag stop (from {_plural(len(green), 'stop')})",
         )
-    reason = "no complete one" if race.flags_known else "the source has no flags"
+    reason = race.flag_gap or "no complete one"
     return _page.paragraph(f"Cost of a stop under green unknown: {reason}.")
 
 
@@ -325,7 +352,7 @@ def pace(race: Race) -> str:
         race,
         "pace",
         "Pace",
-        _CLEAN + ("" if race.flags_known else _NO_FLAGS),
+        _CLEAN + (_NO_FLAGS if race.laps["TrackStatus"].isna().all() else ""),
         build,
         _class_pace(race, clean) + _fastest_laps(race),
     )
@@ -379,30 +406,44 @@ def _fastest_laps(race: Race) -> str:
 
 
 def _drivers(laps: Laps, clean: pd.Index) -> pd.DataFrame:
-    """Drivers with enough clean laps, by median, with day and night if both exist."""
+    """Drivers with enough clean laps, by median, with day and night if both exist.
+
+    ``Official`` is the best lap among those that the officials marked, if any.
+    """
     keys = ["CarNumber", "Driver"]
     counted = laps.loc[clean].groupby(keys).size().rename("_clean").reset_index()
     table = driver_summary(laps).merge(counted, on=keys)
     table = table[table["_clean"] >= _MIN_LAPS]
-    split = day_night_pace(laps)
+    best = laps[keys].assign(Official=_best_lap_times(laps))
+    if laps["IsPersonalBest"].isna().all():
+        best["Official"] = pd.NaT
+    best = best.dropna().groupby(keys)["Official"].min().reset_index()
+    table = table.merge(best, on=keys, how="left")
+    split = day_night_pace(laps, night_start=NIGHT[0], night_end=NIGHT[1])
     if split["DayMedianLap"].notna().any() and split["NightMedianLap"].notna().any():
         table = table.merge(split[[*keys, "DayMedianLap", "NightMedianLap"]], on=keys)
     return table.sort_values(["MedianLap", *keys], kind="stable")
 
 
 def _drivers_table(klass: RaceClass, drivers: pd.DataFrame) -> str:
+    if klass.laps["Driver"].isna().all():
+        return _page.paragraph(
+            "Driver data unavailable: the source does not name the drivers."
+        )
     if drivers.empty:
         return _page.paragraph(f"No driver has {_MIN_LAPS} clean laps in this class.")
-    times = {"Median lap": "MedianLap", "Best lap": "BestLap"}
+    times = {"Median lap": "MedianLap", "Best official lap": "Official"}
+    note = "Best official lap: the one that the officials marked, for whoever set it."
     if "NightMedianLap" in drivers:
         times |= {"Day median": "DayMedianLap", "Night median": "NightMedianLap"}
+        note += f" {_NIGHT}."
     rows = [
         Row(
             [
                 str(rank),
                 _text(driver["Driver"]),
                 _text(driver["CarNumber"]),
-                _text(driver["Laps"]),
+                str(driver["_clean"]),
                 *(format_laptime(driver[column]) or DASH for column in times.values()),
             ]
         )
@@ -411,11 +452,11 @@ def _drivers_table(klass: RaceClass, drivers: pd.DataFrame) -> str:
     return _page.table(
         f"Drivers, {_where(klass)}: lowest median laps, "
         f"with {_MIN_LAPS} clean laps or more",
-        ["Rank", "Driver", "Car", "Laps", *times],
+        ["Rank", "Driver", "Car", "Clean laps", *times],
         rows,
-        numeric=("Rank", "Car", "Laps", *times),
+        numeric=("Rank", "Car", "Clean laps", *times),
         row_header="Driver",
-    )
+    ) + _page.paragraph(note)
 
 
 def _share(part: float) -> str:

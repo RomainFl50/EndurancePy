@@ -293,7 +293,7 @@ def test_partial_results_and_generator():
     assert ep.season_form([pd.DataFrame({"Position": [1]})]).empty
 
 
-@pytest.mark.parametrize("status", ["DNF", "NC", "Disqualified", "Excluded", "DNS"])
+@pytest.mark.parametrize("status", ["DNF", "NC", "Disqualified", "DQ", "EXC", "DNS"])
 def test_unclassified(status):
     frame = pd.DataFrame({"CarNumber": [7], "Status": [status], "Position": [1]})
     row = ep.season_form([frame]).iloc[0]

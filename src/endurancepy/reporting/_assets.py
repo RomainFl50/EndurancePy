@@ -83,6 +83,12 @@ td small { display: block; color: var(--soft); font-size: .8125rem; }
 .n + :not(.n) { padding-left: 1rem; }
 .out td, .out th { color: var(--soft); }
 .key strong { font-size: 1.75rem; line-height: 1; margin-right: .25rem; }
+figure button { font: inherit; font-weight: 600; margin-bottom: .5rem;
+  padding: .35rem .8rem;
+  color: var(--ink); background: none; border: 2px solid var(--ink); cursor: pointer; }
+figure button:hover { color: var(--paper); background: var(--ink); }
+.chart .legendtoggle:focus { outline: none; stroke: #0b57d0; stroke-width: 3px;
+  stroke-opacity: 1; }
 figure { margin: 0 0 1.75rem; }
 figcaption { margin-bottom: .5rem; font-weight: 600; max-width: 80ch; }
 .chart { width: 100%; }
@@ -95,7 +101,7 @@ footer p { margin-bottom: .5rem; }
 }
 @media print {
   body { background: #fff; padding: 0; font-size: 10pt; }
-  .contents, .parts { display: none; }
+  .contents, .parts, figure button { display: none; }
   .scroll { overflow: visible; }
   main > section { margin-top: 2rem; }
   h2, h3, .intro, caption, figcaption { break-after: avoid; }
@@ -111,7 +117,7 @@ SCRIPT = """
   const short = {'Safety car': 'SC', 'Red flag': 'Red', 'Code 60': 'C60'};
   const config = {
     responsive: true, displaylogo: false, displayModeBar: touch ? false : 'hover',
-    modeBarButtonsToRemove: ['select2d', 'lasso2d', 'autoScale2d'],
+    modeBarButtonsToRemove: ['select2d', 'lasso2d'],
   };
 
   function layoutFor(chart, layout) {
@@ -133,7 +139,55 @@ SCRIPT = """
     const data = document.getElementById(chart.id + '-data');
     const figure = JSON.parse(data.textContent);
     chart.replaceChildren();
-    Plotly.newPlot(chart, figure.data, layoutFor(chart, figure.layout), config);
+    const layout = layoutFor(chart, figure.layout);
+    if (layout.yaxis.range) addWholeView(chart, layout.yaxis.range.slice());
+    Plotly.newPlot(chart, figure.data, layout, config);
+    openLegend(chart);
+    chart.on('plotly_afterplot', () => openLegend(chart));
+  }
+
+  // The first view leaves out the cars far behind: one button shows them.
+  function addWholeView(chart, first) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = 'Show every car';
+    let whole = false;
+    button.addEventListener('click', () => {
+      whole = !whole;
+      button.textContent = whole ? 'Leave out the cars far behind' : 'Show every car';
+      Plotly.relayout(chart, whole
+        ? {'yaxis.autorange': true} : {'yaxis.range': first.slice()});
+    });
+    chart.before(button);
+  }
+
+  // Plotly draws its legend for a mouse only: let the keyboard reach each entry.
+  function openLegend(chart) {
+    const entries = [...chart.querySelectorAll('.legend .traces')];
+    entries.forEach((entry, index) => {
+      const toggle = entry.querySelector('.legendtoggle');
+      const trace = entry.__data__ && entry.__data__[0] && entry.__data__[0].trace;
+      if (!toggle || !trace) return;
+      const name = entry.querySelector('.legendtext').textContent;
+      toggle.setAttribute('tabindex', '0');
+      toggle.setAttribute('role', 'button');
+      toggle.setAttribute('aria-label', name);
+      toggle.setAttribute('aria-pressed', String(trace.visible === true));
+      toggle.onkeydown = event => {
+        if (event.key !== 'Enter' && event.key !== ' ') return;
+        event.preventDefault();
+        const group = trace.legendgroup;
+        const traces = chart.data.map((t, n) => n).filter(
+          n => group ? chart.data[n].legendgroup === group : n === trace.index);
+        chart.dataset.focus = index;
+        Plotly.restyle(
+          chart, {visible: trace.visible === true ? 'legendonly' : true}, traces);
+      };
+    });
+    if (chart.dataset.focus === undefined) return;
+    const next = entries[chart.dataset.focus];
+    delete chart.dataset.focus;
+    if (next) next.querySelector('.legendtoggle').focus({preventScroll: true});
   }
 
   const seen = new IntersectionObserver(entries => {

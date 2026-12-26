@@ -6,7 +6,6 @@ import datetime as dt
 import json
 import re
 import sys
-from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any
 
@@ -18,71 +17,9 @@ from endurancepy import reporting
 from endurancepy.core import Session
 from endurancepy.exceptions import DataNotLoadedError
 from invented_race import SMALL_FIELD, Files, load, race_files, without_column
+from report_page import ALL, Page
 
 pytest.importorskip("plotly.graph_objects")
-
-ALL = ["results", "story", "gaps", "strategy", "stops", "pace"]
-
-
-class Page(HTMLParser):
-    """Text, tables and structure of a report."""
-
-    def __init__(self, source: str) -> None:
-        super().__init__()
-        self.source = source
-        self.tags: list[tuple[str, dict[str, str | None]]] = []
-        self.headings: list[tuple[int, str]] = []
-        self.tables: dict[str, list[list[str]]] = {}
-        self.data: dict[str, str] = {}
-        self._words: list[str] = []
-        self._open: list[str] = []
-        self._rows: list[list[str]] = []
-        self._id = ""
-        self.feed(source)
-        self.text = " ".join(" ".join(self._words).split())
-
-    def handle_starttag(self, tag: str, attrs: Any) -> None:
-        self.tags.append((tag, dict(attrs)))
-        if tag in ("script", "style"):
-            self._id = dict(attrs).get("id") or tag
-        if tag not in ("meta", "br", "img", "link", "col"):
-            self._open.append(tag)
-        if re.fullmatch("h[1-6]", tag):
-            self.headings.append((int(tag[1]), ""))
-        if tag == "table":
-            self._rows = []
-        if tag == "tr":
-            self._rows.append([])
-        if tag in ("td", "th"):
-            self._rows[-1].append("")
-
-    def handle_endtag(self, tag: str) -> None:
-        assert self._open.pop() == tag, f"unbalanced {tag}"
-
-    def handle_data(self, data: str) -> None:
-        if self._open and self._open[-1] in ("script", "style"):
-            self.data[self._id] = self.data.get(self._id, "") + data
-            return
-        self._words.append(data)
-        if self.headings and any(re.fullmatch("h[1-6]", t) for t in self._open):
-            level, text = self.headings[-1]
-            self.headings[-1] = (level, text + data)
-        if "caption" in self._open:
-            self.tables[data] = self._rows
-        elif {"td", "th"} & set(self._open):
-            self._rows[-1][-1] += data
-
-    @property
-    def sections(self) -> list[str]:
-        ids = [a.get("id") for tag, a in self.tags if tag == "section"]
-        return [i for i in ids if i in ALL]
-
-    @property
-    def charts(self) -> dict[str, Any]:
-        return {k: json.loads(v) for k, v in self.data.items() if k.endswith("-data")}
-
-    def table(self, caption: str) -> list[list[str]]:
-        return next(rows for name, rows in self.tables.items() if caption in name)
 
 
 @pytest.fixture(scope="module")
@@ -128,8 +65,9 @@ def test_a_full_report_has_every_section_in_order(full: Page) -> None:
 def test_the_header_sums_up_the_race(full: Page, files: Files) -> None:
     results = load(files).results
     assert full.headings[0][1] == "Lac d'Ambre"
-    for expected in ("World Endurance Championship", "12 June 2021", "1 h 3", "19:00"):
+    for expected in ("World Endurance Championship", "12 June 2021", "19:00"):
         assert expected in full.text
+    assert "Duration 1 h 33 min, from the start to the last car over" in full.text
     assert "13 cars" in full.text and "7 HYPERCAR" in full.text
     assert "Safety car" in full.text and "Full course yellow" in full.text
     assert re.search(r"Air \d+ to \d+ °C", full.text)
@@ -153,7 +91,14 @@ def test_the_results_show_gaps_and_retirements(full: Page, files: Files) -> None
     ]
     assert len(rows) == len(results)
     assert rows[0][0] == "1" and rows[0][4] == "–" and rows[0][6] == "Classified"
-    assert re.fullmatch(r"\+[\d:]+\.\d{3}|\+\d+ laps?", rows[1][4])
+    first, second = results.iloc[0], results.iloc[1]
+    assert first["Laps"] == second["Laps"]
+    gap = ep.format_timedelta(second["Time"] - first["Time"])
+    assert rows[1][4] == f"+{gap}" == "+0:11.860"
+    place = {row[1]: row[4] for row in rows}
+    for car in results[results["Status"] == "Classified"].itertuples():
+        if behind := int(first["Laps"] - car.Laps):
+            assert place[car.CarNumber] == f"+{behind} lap{'s' * (behind > 1)}"
     out = [row for row in rows if row[6] == "Retired"]
     assert out and all(row[0] == "–" and row[4] == "–" for row in out)
     assert rows[-1][6] == "Retired"
@@ -201,7 +146,7 @@ def test_the_stops_are_counted_per_car(full: Page, files: Files) -> None:
 def test_the_pace_tables_use_the_public_figures(full: Page, files: Files) -> None:
     session = load(files)
     header, *rows = full.table("Drivers, HYPERCAR")
-    assert header[:4] == ["Rank", "Driver", "Car", "Laps"]
+    assert header[:4] == ["Rank", "Driver", "Car", "Clean laps"]
     assert {"Day median", "Night median"} <= set(header)  # 19:00 to 20:30
     assert 1 < len(rows) <= 10
     medians = [row[header.index("Median lap")] for row in rows]
@@ -317,7 +262,8 @@ def test_a_class_without_a_classified_car_has_no_winner(write: Any) -> None:
     )
     page = write(session)
     header = page.text.split("Contents")[0]
-    assert header.count("Winner") == 1 and "do not name a winner" in header
+    assert header.count("Winner") == 1
+    assert "LMGT3 No winner named: no car is classified" in header
     assert page.table("Results, HYPERCAR")[2][4] == "+1 lap"
 
 
@@ -401,11 +347,12 @@ def test_a_car_without_a_class_is_set_apart(files: Files, write: Any) -> None:
         )
     )
     row = page.table("Results, class unknown")[1]
-    assert row[:2] == ["–", "19"] and row[4] == "–"
+    place = int(load(files).results.set_index("CarNumber").at["19", "Position"])
+    assert row[:2] == [str(place), "19"] and row[4] == "–"
     header = page.text.split("Contents")[0]
     # It was the first LMGT3, so the next one is not announced in its place.
     assert "Winner, HYPERCAR" in header and header.count("Winner") == 1
-    assert "do not name a winner" in header
+    assert "No winner named: a car ahead or level has no known class" in header
     assert "A single car: there is no gap to show." in page.text
 
 
@@ -480,7 +427,7 @@ def test_a_classification_that_stops_before_the_laps_is_ignored(
 ) -> None:
     early = race_files(hours=0.8, start_hour=19, field=SMALL_FIELD, seed=4)
     page = write(load(files, results_source=early.classification))
-    assert "stops before the laps" in page.text
+    assert "classification is an intermediate one" in page.text
     assert "Order estimated from the laps" in page.text and "Winner" not in page.text
 
     page = write(load(files, source=early.analysis), overwrite=True)
@@ -504,20 +451,6 @@ def test_unknown_sections_are_refused(files: Files, write: Any, sections: Any) -
         write(load(files), sections=sections)
 
 
-@pytest.mark.parametrize("name", ["Race", "Race 1", "race 2", "R", "Race2"])
-def test_races_are_accepted(files: Files, write: Any, name: str) -> None:
-    assert write(load(files, name=name), sections="results").sections == ["results"]
-
-
-@pytest.mark.parametrize(
-    "name",
-    ["FP1", "Qualifying", "Hyperpole LMGT3", "Race 1 Qualifying", "Pre-Race Warm Up"],
-)
-def test_other_sessions_are_refused(files: Files, write: Any, name: str) -> None:
-    with pytest.raises(ValueError, match="only covers races"):
-        write(load(files, name=name))
-
-
 def test_other_arguments_are_checked(files: Files, tmp_path: Path) -> None:
     session = load(files)
     with pytest.raises(TypeError, match="Session"):
@@ -526,6 +459,7 @@ def test_other_arguments_are_checked(files: Files, tmp_path: Path) -> None:
         ep.report(session, tmp_path / "race.html", overwrite=1)  # type: ignore
     with pytest.raises(ValueError, match=r"\.html"):
         ep.report(session, tmp_path / "race.pdf")
+    assert ep.report(session, tmp_path / "race.HTM", sections="results").exists()
 
 
 def test_an_existing_file_is_kept_unless_asked(

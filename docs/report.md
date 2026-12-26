@@ -21,8 +21,10 @@ session.load()
 
 ep.report(session, "spa.html")
 ep.report(session, "spa-short.html", sections=["results", "pace"])
+ep.report(session, "spa-stops.html", sections="stops")
 ```
 
+The file name ends with `.html` or `.htm`. `sections` takes one name or a list.
 `report` returns the path of the file. An existing file raises `FileExistsError` unless
 you pass `overwrite=True`. A failed write leaves no partial file and keeps the old one.
 
@@ -40,8 +42,14 @@ session.load(
 ep.report(session, "my-race.html")
 ```
 
-Only races are covered: `Race`, `Race 1`, `Race 2`… A practice or qualifying session
-raises `ValueError`.
+Only races are covered, and the name of the session tells them. For your own files, you
+choose it in `get_session`:
+
+| Name | Report |
+|---|---|
+| `Race`, `R`, `Race 1`, `Race2`, `Road to Le Mans Race 1`, `Race (Final)`, `Race Results` | Yes |
+| `Race (Provisional)`, `Race 1 Unofficial`, `Race 1 Hour 3`, `Race after 3 hours` | Yes, without a winner. `Interim`, `Intermediate` and `Partial` work the same way |
+| `Pre-Race`, `Race 1 & Race 2`, `Race 1 Qualifying`, `Practice`, any other name | `ValueError` |
 
 ## What is in it
 
@@ -58,11 +66,27 @@ neutralisations and the weather. Then come the sections, always in this order:
 | `pace` | Lap times of the classes, fastest laps, ten best drivers per class, laps led |
 
 - On the `story` and `gaps` charts, the first five cars of a class are drawn. Choose
-  another one in the legend to add it. See
+  another one in the legend to add it, with the mouse, a finger, or the keyboard (Tab,
+  then Enter or Space). See
   [one class of a large field](plotting.md#one-class-of-a-large-field).
+- On the `story` charts, a line shows the time of a car against an imaginary car on a
+  steady pace. In a class, that car takes the median time of the class on every lap, and
+  it starts and finishes level with the first car. With all the classes, it repeats the
+  median lap of the field.
+- A car that spent hours in the pits would squash the other lines of the chart of all
+  the classes. The chart then starts without it, the text names it, and a button shows
+  every car.
+- The coloured bands are the neutralisations, by the flag shown as the first car of the
+  chart completes each lap. A short one between two of its crossings has no band. The
+  header counts those that any car saw, so it can give more. Durations are estimated from
+  the crossings of the line.
+- Night is from 20:00 to 06:00 local time, by the clock: it can still be daylight.
 - Drivers are ranked by median lap, with at least 10 clean laps: no pit entry or exit,
-  started and ended under green, without the opening lap. When the race has both, the
-  table also gives the day and night medians (night is from 20:00 to 06:00).
+  started and ended under green, without the opening lap. The table gives the number of
+  these laps, and the day and night medians when the race has both.
+- The best official lap of a driver is the best one that the officials marked. They mark
+  the best lap of each car, so most drivers have a dash. So does everyone when the source
+  has no such marks.
 - The figures are those of [`pit_stops`, `pit_stop_cost`, `driver_summary` and
   `lead_changes`](usage.md), so you can compute them again yourself.
 
@@ -73,25 +97,44 @@ The report says what is missing instead of filling it in.
 | Missing | What the reader sees |
 |---|---|
 | Published classification, or one that names no car | "Order estimated from the laps", and no winner |
-| A classified car in a class, or the class of a car that finished ahead of it | No winner for that class |
-| Flags | "Neutralisations unknown" |
+| Flags, or flag codes that are not known | "Neutralisations unknown", and why |
+| Elapsed time | The flags that were recorded, without their number or duration |
+| Names of the drivers | "Driver data unavailable" |
 | Duration of the stops | The number of stops, and "duration unknown" |
-| Classes | One order and one set of charts for the whole field |
+| Class of a car in one of the two files | The class that the other file gives |
+| Classes, in both files | One order and one set of charts for the whole field |
 | Laps | The header and the results only |
 | Weather, or the date | "Weather unknown", or "day unknown" |
 
 A section without data is left out and named in the header. If nothing can be shown,
 `report` raises `ValueError` and writes no file.
 
-A race may also be unfinished. The report then announces no winner:
+## When no winner is named
 
-- when the race started less than 3 days ago and no car has taken the chequered flag in
-  the data;
-- when the classification stops well before the laps. It is then an intermediate one, and
-  the order is estimated instead.
+A finished race with a complete classification has its winners. When the data leaves a
+doubt, the report names none and says why. For the whole race:
 
-It cannot tell for a local file loaded without a `date`, if both files stop at the same
-hour.
+- there is no published classification, so the order is estimated;
+- the classification is an earlier snapshot. The cars raced on after the lap **and** the
+  time that it gives. A penalty changes only one of the two, and a result counted back
+  after a red flag is expected, so neither counts as a snapshot;
+- the race started less than 3 days ago and no car has taken the chequered flag in the
+  data. The `date` that you give is enough to know it;
+- the name of the session says that the result is provisional or intermediate.
+
+For one class, or for a race without classes:
+
+- no car is classified, or several cars share the first place;
+- the first car has no number or no laps;
+- a place ahead of it is missing from the classification;
+- a car that finished ahead of it, or level with it, has no known class;
+- most cars of the class raced on after the lap and time of the classification.
+
+The table of that class then shows the published overall places, without gaps: second
+place is never promoted.
+
+The report cannot see that a race is unfinished if both files stop at the same moment and
+nothing gives the date. Load local files with a `date`.
 
 ## Size and speed
 

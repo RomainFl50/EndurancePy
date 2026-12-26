@@ -45,19 +45,23 @@ def report(
 
     Nothing is downloaded: the report uses what ``session.load()`` or your own files
     gave. A section without data is left out and named in the page. When the
-    classification is not published, the order is estimated from the laps and no
-    winner is announced. The same goes for a race that may not be over.
+    classification is not published, the order is estimated from the laps.
+
+    A finished race has its winners. **No winner is named when the data leaves a
+    doubt**, and the page says why: an estimated order, a race that may not be over, a
+    provisional or incomplete classification, or a first place that is not certain.
 
     Parameters
     ----------
     session:
-        A loaded race. Practice and qualifying sessions are refused.
+        A loaded race, named ``Race`` or ``Race 1``. Other sessions are refused.
+        ``Race (Provisional)`` or ``Race 1 Hour 3`` gives a report without a winner.
     path:
-        The ``.html`` file to write. Missing folders are created.
+        The ``.html`` or ``.htm`` file to write. Missing folders are created.
     sections:
         The sections to include, among ``results``, ``story``, ``gaps``,
-        ``strategy``, ``stops`` and ``pace``. All of them by default. The header is
-        always there, and the order of the page does not change.
+        ``strategy``, ``stops`` and ``pace``: a name or a list. All of them by
+        default. The header is always there, and the order of the page does not change.
     overwrite:
         Replace an existing file. A failed write leaves it as it was.
 
@@ -82,7 +86,8 @@ def report(
     wanted = _checked_sections(sections)
     if not is_race(session):
         raise ValueError(
-            f"report() only covers races, and this session is {session.name!r}."
+            f"report() only covers races, and this session is {session.name!r}. "
+            "A race is named 'Race' or 'Race 1', with words before it if you like."
         )
     target = Path(path)
     if target.suffix.lower() not in (".html", ".htm"):

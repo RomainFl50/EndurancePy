@@ -224,3 +224,32 @@ def without_column(csv: bytes, *names: str) -> bytes:
             cells[index] = ""
         lines.append(";".join(cells))
     return "\n".join(lines).encode()
+
+
+def small_race(
+    cars: dict[str, list[tuple[float, str]]],
+    *,
+    classes: dict[str, str] | None = None,
+    order: list[str] | None = None,
+) -> Files:
+    """A few cars whose crossings are given as ``(seconds, flag)``, lap after lap.
+
+    ``order`` gives the rows of the classification, without its header: position,
+    number, class, status, laps and seconds.
+    """
+    classes = classes or {}
+    laps = ["NUMBER;LAP_NUMBER;LAP_TIME;ELAPSED;CLASS;DRIVER_NAME;FLAG_AT_FL;HOUR;"]
+    for car, crossings in cars.items():
+        before = 0.0
+        for lap, (seconds, flag) in enumerate(crossings, 1):
+            laps.append(
+                f"{car};{lap};{_clock(seconds - before)};{_clock(seconds)};"
+                f"{classes.get(car, 'GT')};Driver {car};{flag};"
+                f"{_clock(50400 + seconds)};"
+            )
+            before = seconds
+    table = ["POSITION;NUMBER;CLASS;STATUS;LAPS;TOTAL_TIME;TEAM;"]
+    for row in order or []:
+        *cells, seconds = row.split(";")
+        table.append(";".join([*cells, _clock(float(seconds)), "Team"]) + ";")
+    return Files("\n".join(laps).encode(), "\n".join(table).encode(), b"")
