@@ -49,7 +49,8 @@ def report(
 
     A finished race has its winners. **No winner is named when the data leaves a
     doubt**, and the page says why: an estimated order, a race that may not be over, a
-    provisional or incomplete classification, or a first place that is not certain.
+    provisional or incomplete classification, laps that contradict it, or a first
+    place that is not certain.
 
     Parameters
     ----------
@@ -68,7 +69,8 @@ def report(
     Raises
     ------
     ValueError
-        If the session is not a race, if there is no data for the report, or for an
+        If the session is not a race, or if the archive gave another one under that
+        name, if there is no data for the report, or for an
         unknown section or another file suffix.
     DataNotLoadedError
         If the session is not loaded.
@@ -93,12 +95,13 @@ def _check_report(
     session: Session, target: Path, sections: object, overwrite: bool
 ) -> list[str]:
     """Checks that the command can also run before loading the session."""
-    from endurancepy.reporting._race import is_race
+    from endurancepy.reporting._race import archive_name, is_race
 
     wanted = _checked_sections(sections)
     if not is_race(session):
+        found = archive_name(session) or session.name
         raise ValueError(
-            f"report() only covers races, and this session is {session.name!r}. "
+            f"report() only covers races, and this session is {found!r}. "
             "A race is named 'Race' or 'Race 1', with words before it if you like."
         )
     if target.suffix.lower() not in (".html", ".htm"):

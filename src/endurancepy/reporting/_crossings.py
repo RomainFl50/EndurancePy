@@ -1,0 +1,121 @@
+"""The crossings of the line: which ones belong to the race, and what they prove.
+
+A crossing can lack its elapsed time. A comparison with it is false, whatever the
+truth: what cannot be put in order is unknown here, never proven.
+"""
+
+from __future__ import annotations
+
+import pandas as pd
+
+from endurancepy._clock import CLOCK_TOLERANCE
+from endurancepy.core import Laps
+from endurancepy.track_status import status_for_flag
+
+#: Stands for the time of what comes after the last known crossing.
+NEVER = pd.Timedelta.max
+
+
+def under(laps: Laps, status: str) -> pd.Series:
+    """Whether each lap ended under a status; an unknown flag is not that one."""
+    seen = laps["TrackStatus"].map(status_for_flag, na_action="ignore")
+    return seen.eq(status).fillna(False).astype(bool)
+
+
+def with_classes(laps: Laps, classes: pd.Series) -> Laps:
+    """A copy of the laps with other classes, and the order and gaps that follow."""
+    from endurancepy.alkamel.analysis import _derive_gaps, _derive_positions
+
+    table = pd.DataFrame(laps).assign(Class=classes).reset_index(drop=True)
+    _derive_positions(table)
+    _derive_gaps(table)
+    return Laps(table.astype(laps.dtypes.to_dict()), session=laps.session)
+
+
+def until_the_flag(laps: Laps) -> Laps:
+    """The laps of the race: those of a car after its first chequered flag are not."""
+    flagged = laps[under(laps, "Chequered")].groupby("CarNumber")["LapNumber"].min()
+    after = laps["LapNumber"] > laps["CarNumber"].map(flagged).astype("float64")
+    return with_classes(laps[~after], laps["Class"]) if after.any() else laps
+
+
+def bounds(laps: Laps) -> pd.DataFrame:
+    """The times of the car around each lap, ``After`` and ``Before``.
+
+    Both are the time of the lap itself when it is known. Otherwise the crossing was
+    after the first one and before the second one.
+    """
+    ordered = laps.sort_values(["CarNumber", "LapNumber"], kind="stable")
+    times = ordered["Time"].groupby(ordered["CarNumber"])
+    around = pd.DataFrame({"After": times.ffill(), "Before": times.bfill()})
+    return around.fillna({"After": pd.Timedelta(0), "Before": NEVER}).loc[laps.index]
+
+
+def in_real_time(laps: Laps) -> Laps | None:
+    """The laps with their real times since the start, to put the cars in order.
+
+    The session clock can stop under a red flag, then give the same times again. The
+    dates of the laps tell the real ones. ``None`` if it stopped and they are missing.
+    """
+    session = laps.session
+    if session is None or laps.empty:
+        return laps
+    times, clock = laps["Time"], session._clock
+    real = laps["LapStartDate"] + laps["LapTime"] - clock.start
+    if real.notna().eq(times.notna()).all():
+        stopped = (real - times).abs().gt(CLOCK_TOLERANCE).any()
+        return laps.assign(Time=real.astype(times.dtype)) if stopped else laps
+    lost = clock.observed_duration - session.laps["Time"].max()
+    return None if lost > CLOCK_TOLERANCE else laps
+
+
+def ended_under_red(laps: Laps) -> bool:
+    """Whether the race is proven to end under a red flag: its result is counted back.
+
+    Every other crossing must come before that flag: by its lap for a car that saw
+    it, and else by its real time, as the session clock can go back at a restart.
+    """
+    stopped = under(laps, "RedFlag")
+    red = laps[stopped]
+    if red.empty:
+        return False
+    last = laps["CarNumber"].map(red.groupby("CarNumber")["LapNumber"].max())
+    last = last.astype("float64")
+    before = laps["LapNumber"].lt(last)
+    if (ordered := in_real_time(laps)) is not None:
+        end = ordered.loc[stopped, "Time"].max()
+        before = before.where(last.notna(), bounds(ordered)["Before"].le(end))
+    return bool(before[~stopped].all())
+
+
+def last_laps(laps: Laps) -> Laps:
+    ordered = laps.sort_values("LapNumber", kind="stable")
+    return ordered.drop_duplicates("CarNumber", keep="last")
+
+
+def end_is_timed(laps: Laps) -> bool:
+    """Whether the last crossing of the race is proven to have a time.
+
+    The last lap of a car can lack one if its flag shows that the race went on, up to
+    a chequered flag whose time is known.
+    """
+    last = last_laps(laps)
+    flagged = laps.loc[under(laps, "Chequered"), "Time"].notna().any()
+    earlier = last["TrackStatus"].notna() & ~under(last, "Chequered") & flagged
+    return bool((last["Time"].notna() | earlier).all())
+
+
+def with_known_leaders(laps: Laps, *, in_class: bool) -> Laps:
+    """The laps without the positions of those whose first car is not certain.
+
+    A car without a time on a lap may have ended it first, unless its previous time is
+    already later than the first known one.
+    """
+    if laps["Time"].notna().all():
+        return laps
+    column = "PositionInClass" if in_class else "Position"
+    keys = [laps["LapNumber"], laps["Class"].fillna("")][: 1 + in_class]
+    first = laps["Time"].groupby(keys).transform("min")
+    after = bounds(laps)["After"].where(laps["Time"].isna())
+    doubtful = after.groupby(keys).transform("min") < first
+    return laps.assign(**{column: laps[column].mask(doubtful)})

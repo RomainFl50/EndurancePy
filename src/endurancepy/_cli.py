@@ -27,7 +27,7 @@ from endurancepy.exceptions import (
 from endurancepy.reporting import _SECTIONS, _check_report
 from endurancepy.reporting._header import start_day
 from endurancepy.reporting._page import DATA_NOTICE, UNOFFICIAL
-from endurancepy.reporting._race import _NoReportData, is_race
+from endurancepy.reporting._race import _NoReportData, archive_name, is_race
 
 
 def _nonempty(value: str) -> str:
@@ -214,6 +214,12 @@ def _run(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
     if race._laps is None and race._results is None:
         return _error(
             "Race unavailable: no laps or classification have been published."
+        )
+
+    if not is_race(race):
+        return _error(
+            f"Race unavailable: the archive only has {archive_name(race)!r} under the "
+            f"name {race.name!r}, which is not a race."
         )
 
     season = f", season {race._loaded_season}" if race._loaded_season else ""

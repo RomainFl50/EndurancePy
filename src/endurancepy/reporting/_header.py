@@ -8,13 +8,14 @@ import math
 import pandas as pd
 
 from endurancepy._types import is_unclassified
-from endurancepy.alkamel.discovery import session_datetime
-from endurancepy.core import Session
+from endurancepy.core import Laps, Session
 from endurancepy.events import Series
 from endurancepy.reporting import _page
-from endurancepy.reporting._race import Race
+from endurancepy.reporting._classes import RaceClass
+from endurancepy.reporting._crossings import NEVER, bounds, end_is_timed, in_real_time
+from endurancepy.reporting._race import Race, start_of
 from endurancepy.reporting._sections import _crew, _plural, _team, _text
-from endurancepy.track_status import FLAG_STATUS, status_for_flag
+from endurancepy.track_status import FLAG_STATUS, from_laps, status_for_flag
 
 _SERIES = {
     Series.WEC: "FIA World Endurance Championship",
@@ -41,10 +42,8 @@ def heading(race: Race) -> str:
 
 
 def start_day(session: Session) -> dt.date | None:
-    """Prefer the measured start, then a supplied date or the archive timestamp."""
-    start = session._clock.start
-    if pd.isna(start):
-        start = session._start_hint or session_datetime(session._session_folder or "")
+    """The local date of the start, as far as it is known."""
+    start = start_of(session)
     return start.date() if start is not None else None
 
 
@@ -96,13 +95,13 @@ def _winners(race: Race) -> str:
         if first is not None:
             who = (_text(first["CarNumber"]), _team(first), _crew(first["Crew"]))
             items.append(_page.winner(name, klass.color, *who))
-        elif not klass.results.empty and (klass.known or len(race.classes) == 1):
+        elif klass.known or len(race.classes) == 1:
             items.append(_page.no_winner(name, klass.color, klass.doubt))
     return f'<ul class="winners">{"".join(items)}</ul>\n' if items else ""
 
 
 def _date(race: Race) -> str:
-    start, day = race.session._clock.start, race.session._start_hint
+    start, day = race.session._clock.start, start_day(race.session)
     if pd.notna(start):
         return f"{_page.day(start)}, started at {start:%H:%M} local time"
     if day is not None:
@@ -117,30 +116,34 @@ def _length(duration: pd.Timedelta) -> str:
 
 
 def _duration(race: Race) -> str:
-    if race.laps.empty:
-        longest = race.results["Time"].max()
-        return "Unknown" if pd.isna(longest) else _length(longest)
-    observed = race.session.observed_duration
-    if pd.isna(observed):
+    if pd.isna(race.duration):
         return "Unknown"
-    text = f"{_length(observed)}, from the start to the last car over the line"
+    if race.laps.empty:
+        return _length(race.duration)
+    text = f"{_length(race.duration)}, from the start to the last car over the line"
     return f"{text}, so far" if race.running else text
 
 
-def _count(results: pd.DataFrame) -> int:
-    """The number of cars, those without a number included."""
-    return results["CarNumber"].nunique() + int(results["CarNumber"].isna().sum())
+def _count(race: Race, klass: RaceClass) -> int:
+    """The cars of a class. One without a number can be one that is not listed."""
+    numbers = klass.results["CarNumber"]
+    # A car has the class of its first lap, not to be counted in several ones.
+    first = race.laps.drop_duplicates("CarNumber")
+    unlisted = first.index[first["CarNumber"].isin(race.omitted)]
+    others = int(klass.laps.index.isin(unlisted).sum())
+    return numbers.nunique() + max(int(numbers.isna().sum()), others)
 
 
 def _cars(race: Race) -> str:
-    total = _count(race.results)
-    text = _plural(total, "car")
+    counts = {klass.name: _count(race, klass) for klass in race.classes}
+    text = _plural(sum(counts.values()), "car")
     if any(klass.known for klass in race.classes):
-        counts = [(_count(c.results), c.name) for c in race.classes]
-        text += ": " + ", ".join(f"{count} {name}" for count, name in counts if count)
+        text += ": " + ", ".join(f"{n} {name}" for name, n in counts.items() if n)
     if race.published:
         out = int(is_unclassified(race.results["Status"]).sum())
         text += f". {out} not classified" if out else ""
+        if race.omitted:
+            text += f". {len(race.omitted)} missing from the classification"
     return text
 
 
@@ -158,30 +161,66 @@ def _neutralisations(race: Race) -> str:
 
 def _periods(race: Race, seen: set[str]) -> str:
     """The periods of the statuses that were ``seen``, green included."""
-    names = [name for status, name in _NEUTRALISATIONS.items() if status in seen]
+    names = {k: name for k, name in _NEUTRALISATIONS.items() if k in seen}
     if not names:
         missing = int(race.laps["TrackStatus"].isna().sum())
         return "None recorded" + (
             f", but {missing} laps have no flag" if missing else ""
         )
-    timeline = race.session.track_status
-    if not set(_NEUTRALISATIONS) & set(timeline["Status"]):
+    laps = in_real_time(race.laps)
+    if laps is None:
         return (
-            f"{', '.join(names)}: recorded, but the source has no elapsed times, so "
+            f"{', '.join(names.values())}: recorded, but the session clock stopped, so "
             "their number and duration are unknown"
         )
-    end = race.laps["Time"].max()
-    lengths = timeline["Time"].shift(-1).fillna(end) - timeline["Time"]
+    timeline = from_laps(laps)
+    if timeline.empty:
+        return (
+            f"{', '.join(names.values())}: recorded, but the source has no elapsed "
+            "times, so their number and duration are unknown"
+        )
+    periods = timeline.assign(End=timeline["Time"].shift(-1).fillna(NEVER))
+    unknown = _unproven(laps, periods)
+    lengths = periods["End"].clip(upper=laps["Time"].max()) - periods["Time"]
     parts, timed = [], False
-    for status, name in _NEUTRALISATIONS.items():
-        periods = lengths[timeline["Status"].eq(status)]
-        if len(periods):
-            # The session clock can stop under a red flag.
-            time = "" if status == "RedFlag" else f" ({_length(periods.sum())})"
-            timed |= bool(time)
-            parts.append(f"{name} × {len(periods)}{time}")
+    for status, name in names.items():
+        own = periods["Status"].eq(status)
+        if status in unknown:
+            parts.append(f"{name} (number and duration unknown)")
+            continue
+        # The session clock can stop under a red flag.
+        time = "" if status == "RedFlag" else f" ({_length(lengths[own].sum())})"
+        timed |= bool(time)
+        parts.append(f"{name} × {own.sum()}{time}")
     note = ". Durations estimated from the crossings of the line" if timed else ""
+    if unknown & set(names):
+        note += ". Some crossings have no time"
     return ", ".join(parts) + note
+
+
+def _unproven(laps: Laps, periods: pd.DataFrame) -> set[str]:
+    """The statuses whose periods are not certain, for lack of a time.
+
+    A crossing without a time belongs to a known period of its status, if there is one
+    between the times of the car around it. Otherwise it is a period of its own, which
+    can split any other one of that interval.
+    """
+    around = bounds(laps).assign(
+        Status=laps["TrackStatus"].map(status_for_flag, na_action="ignore")
+    )
+    untimed = around[laps["Time"].isna() & around["Status"].notna()]
+    # What comes after the last known time can make the last period longer.
+    gaps = [] if end_is_timed(laps) else [("", laps["Time"].max(), NEVER)]
+    gaps += untimed.drop_duplicates()[["Status", "After", "Before"]].itertuples(
+        index=False, name=None
+    )
+    unknown: set[str] = set()
+    for status, after, before in gaps:
+        near = periods["Time"].lt(before) & periods["End"].gt(after)
+        found = set(periods.loc[near, "Status"])
+        if status not in found:
+            unknown |= {status, *found}
+    return unknown
 
 
 def _weather(race: Race) -> str:

@@ -25,6 +25,7 @@ connection to load the race. Once written, the file works offline.
 
 Use `endurancepy report YEAR SERIES EVENT [options]`. Quote names with spaces.
 Choose WEC, ELMS, ASLMS or LMC and give an event name, folder or round number.
+A folder name such as `02_IMOLA` must exist as written, in upper or lower case.
 The session defaults to `Race`. If several names match, use one of the choices
 printed by the command, for example `--session "Race 2"` for a double-header. For IMSA,
 use [Python with local files](#from-python).
@@ -110,10 +111,14 @@ choose it in `get_session`:
 | `Race (Provisional)`, `Race 1 Unofficial`, `Race 1 Hour 3`, `Race after 3 hours` | Yes, without a winner. `Interim`, `Intermediate` and `Partial` work the same way |
 | `Pre-Race`, `Race 1 & Race 2`, `Race 1 Qualifying`, `Practice`, any other name | `ValueError` |
 
+For a race of the archive, the name that the archive gives counts too. `Race` can find
+`Pre-Race` alone, which is refused, or `Race (Provisional)`, which has no winner.
+
 ## What is in it
 
 The header gives the date, the duration, the cars, the winner of each class, the
-neutralisations and the weather. Then come the sections, always in this order:
+neutralisations and the weather. The race of a car stops at its first chequered flag:
+its later laps are not in the report. Then come the sections, always in this order:
 
 | Name | Content |
 |---|---|
@@ -158,6 +163,9 @@ The report says what is missing instead of filling it in.
 | Published classification, or one that names no car | "Order estimated from the laps", and no winner |
 | Flags, or flag codes that are not known | "Neutralisations unknown", and why |
 | Elapsed time | The flags that were recorded, without their number or duration |
+| Real time of the laps, after the session clock stopped | The same. Give local files a `date` |
+| Elapsed time of some laps | Their number. "Number and duration unknown" for a neutralisation that they can change, "Unknown" for the duration of the race if one of them can be the last, and no leader for the laps that they can have led |
+| A car in the classification that has laps | Its number, and "missing from the classification" |
 | Names of the drivers | "Driver data unavailable" |
 | Duration of the stops | The number of stops, and "duration unknown" |
 | Class of a car in one of the two files | The class that the other file gives |
@@ -176,18 +184,28 @@ doubt, the report names none and says why. For the whole race:
 - there is no published classification, so the order is estimated;
 - the classification is an earlier snapshot. The cars raced on after the lap **and** the
   time that it gives. A penalty changes only one of the two, and a result counted back
-  after a red flag is expected, so neither counts as a snapshot;
+  when a red flag ends the race is expected, so neither counts as a snapshot. If the
+  race went on after the red flag, even behind the safety car, nothing is counted back;
 - the race started less than 3 days ago and no car has taken the chequered flag in the
-  data. The `date` that you give is enough to know it;
-- the name of the session says that the result is provisional or intermediate.
+  data. The `date` that you give, or the one of the archive, is enough to know it;
+- the name of the session, typed or in the archive, says that the result is provisional or
+  intermediate. So does the name of the classification file, such as
+  `03_Classification_Provisional.CSV`.
 
 For one class, or for a race without classes:
 
 - no car is classified, or several cars share the first place;
-- the first car has no number or no laps;
+- the first car has no number or no laps, or their number is missing and its time is not
+  the one of a lap either;
 - a place ahead of it is missing from the classification;
 - a car that finished ahead of it, or level with it, has no known class;
-- most cars of the class raced on after the lap and time of the classification.
+- the race started less than 3 days ago and the first car of that class has not taken the
+  chequered flag, while another class has finished;
+- most cars of the class raced on after the lap and time of the classification, or one
+  did and could have won;
+- the first car and most of the others have later laps, and no elapsed times to tell why;
+- a car that has laps is missing from the classification, and it was ahead of the first
+  car or level with it. A missing car that was behind is only named.
 
 The table of that class then shows the published overall places, without gaps: second
 place is never promoted.

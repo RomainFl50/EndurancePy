@@ -39,6 +39,11 @@ order and get a new index starting at zero. The result is a plain DataFrame.
 The session link, subclass methods and extra attributes such as qualifying
 issues are lost. Check those issues before exporting.
 
+Text comes back as the pandas `string` dtype. How pandas **stores** that text, with
+Python objects or PyArrow, is not part of the file: it follows the pandas settings
+(`pd.options.mode.string_storage`) and version that read it. The values and missing
+data are the same, but a strict dtype comparison between two storages fails.
+
 For classifications with FIA licences, an extra `DriverCategories` field stores
 each car's driver codes as JSON. The reader moves it to
 `results.attrs["driver_categories"]`, keyed by car number then normalised driver

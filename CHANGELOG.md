@@ -43,6 +43,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   class in `results`, its points in `compute_standings`, and its finish in
   `season_form`. `DSQ`, `Disqualified` and `Excluded` were already right. Stored
   sessions are parsed again, once.
+- An event folder is exact: `02_IMOLA` raises `SessionNotAvailableError` with the
+  choices when it does not exist. It was read as a name, and gave `01_IMOLA`.
+- `report()` checks the name that the archive gives to the session. `Race` can find
+  `Pre-Race` alone, which is refused. A session or a classification file named as
+  provisional has no winner.
+- `report()` only accepts a result counted back when the laps prove that the race ended
+  under the red flag. After a restart, even behind the safety car, an earlier
+  classification is not trusted.
+- `report()` dates a race without laps from the archive. It gives the day, and names no
+  winner while the result of a recent race can change. Each class is judged by the flag
+  of its own first car.
+- `report()` names the cars that have laps and are missing from the classification. A
+  class has no winner if one of them could have won it, or if the number of laps of the
+  first car is unknown.
+- `report()` names no winner when the first car and most others have laps after the
+  classification, and no elapsed times to tell why.
+- `report()` stops the race of each car at its first chequered flag. Later laps made the
+  duration and the laps led too long.
+- `report()` shows every kind of neutralisation of the laps. A red flag could disappear
+  when some crossings had no time. The number and duration of neutralisations, the
+  duration of the race and the laps led are unknown where such a crossing can change
+  them.
+- `report()` keeps the winner of a class after a penalty of five laps or more.
+- The `date` given to `Session.load()` is kept with the stored session, so that a report
+  still has its day when the laps have no time.
 - The test files shipped with the sources held a few real timing lines. They are now
   invented, like the others.
 

@@ -52,7 +52,8 @@ src/endurancepy/
   _types.py          column schemas, empty columns, unclassified statuses
   track_status.py    flag timeline from the laps
   reporting/         report(): _race.py (facts, what is unknown), _classes.py (classes
-                     of both files, doubts about a winner), _header.py, _sections.py,
+                     of both files, doubts about a winner), _crossings.py (what laps
+                     without a time can prove), _header.py, _sections.py,
                      _charts.py, _page.py (HTML, escaping, data notice), _assets.py
                      (CSS, script)
   exports.py         export / read_export and the fixed table schema registry

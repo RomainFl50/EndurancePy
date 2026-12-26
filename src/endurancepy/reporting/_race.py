@@ -2,22 +2,32 @@
 
 from __future__ import annotations
 
+import datetime as dt
 import re
 from dataclasses import dataclass
 
 import pandas as pd
 
+from endurancepy._clock import CLOCK_TOLERANCE
 from endurancepy._types import is_unclassified
+from endurancepy.alkamel.discovery import _session_label, session_datetime
 from endurancepy.alkamel.matching import _normalize_session
 from endurancepy.core import CarResult, Laps, Session, SessionResults, _is_settled
 from endurancepy.exceptions import DataNotLoadedError
 from endurancepy.reporting._classes import (
     LAPS_APART,
+    STILL_RACING,
     RaceClass,
+    compare,
     most,
-    raced_on,
     reconcile,
     split,
+)
+from endurancepy.reporting._crossings import (
+    end_is_timed,
+    last_laps,
+    under,
+    until_the_flag,
 )
 from endurancepy.results import from_laps
 from endurancepy.track_status import FLAG_STATUS, status_for_flag
@@ -32,6 +42,8 @@ _EARLY = (
     r"(?:provisional|unofficial|interim|intermediate|partial|hour \d+"
     r"|after \d+ ?h(?:ours?)?)"
 )
+#: The same in the name of a file, where "Hour 6" can be the end of the race.
+_DRAFT_FILE_RE = re.compile("provisional|unofficial|interim|intermediate|partial", re.I)
 _RACE_RE = re.compile(
     rf"(?P<before>.*?)\brace(?: \d+)?(?: {_EARLY})*"
     r"(?: (?:final|official|results?|classification))*"
@@ -46,14 +58,19 @@ class Race:
     """A race to report on. ``laps`` is empty when only the results are known."""
 
     session: Session
+    #: The laps up to the chequered flag.
     laps: Laps
     results: SessionResults
     #: Whether ``results`` is the published classification, not an estimate.
     published: bool
-    #: Whether the cars may still be racing.
+    #: Whether some cars may still be racing.
     running: bool
-    #: Whether the name of the session says that the result is not the last one.
+    #: Whether the session or the file is named as a result that is not the last one.
     early: bool
+    #: Real time from the start to the last crossing of ``laps``, if it is known.
+    duration: pd.Timedelta
+    #: The cars that have laps and are not in the classification.
+    omitted: list[str]
     classes: list[RaceClass]
     #: What the reader must know before reading the figures.
     notes: list[str]
@@ -65,7 +82,7 @@ class Race:
     @property
     def final(self) -> bool:
         """Whether the order can be the final one."""
-        return self.published and not self.running and not self.early
+        return self.published and not self.early
 
     @property
     def flag_gap(self) -> str:
@@ -80,9 +97,32 @@ class Race:
 
 
 def is_race(session: Session) -> bool:
-    """Whether the name is the one of a single race, provisional or not."""
-    name = _RACE_RE.fullmatch(_normalize_session(session.name))
-    return name is not None and not set(name["before"].split()) & _NOT_A_RACE
+    """Whether the session is a single race, provisional or not.
+
+    Its name says so, and the one that the archive gave once it is loaded: ``Race``
+    can find ``Pre-Race`` alone.
+    """
+    return all(_names_a_race(name) for name in (session.name, archive_name(session)))
+
+
+def _names_a_race(name: str | None) -> bool:
+    if name is None:
+        return True
+    found = _RACE_RE.fullmatch(_normalize_session(name))
+    return found is not None and not set(found["before"].split()) & _NOT_A_RACE
+
+
+def archive_name(session: Session) -> str | None:
+    """The name of the session in the archive, if it was loaded from there."""
+    folder = session._session_folder
+    return None if folder is None else _session_label(folder)
+
+
+def start_of(session: Session) -> dt.datetime | None:
+    """The measured start, else the date given by the caller or by the archive."""
+    if pd.notna(session._clock.start):
+        return session._clock.start
+    return session._start_hint or session_datetime(session._session_folder or "")
 
 
 class _NoReportData(ValueError):
@@ -99,18 +139,20 @@ def read_race(session: Session) -> Race:
         raise DataNotLoadedError(
             "The session is not loaded; call Session.load() before report()."
         )
-    laps, published, split_cars = reconcile(_usable_laps(session), _published(session))
+    usable = _usable_laps(session)
+    finished = until_the_flag(usable)
+    laps, published, split_cars = reconcile(finished, _published(session))
     if laps.empty and published is None:
         raise _NoReportData(
             f"{session!r} has no usable laps or classification to report."
         )
 
     notes = []
-    earlier = None
+    compared = None
     if published is not None:
-        earlier = raced_on(laps, published)
-        if most(earlier):
-            published = earlier = None
+        compared = compare(laps, published)
+        if most(compared.earlier):
+            published = compared = None
             notes.append(
                 "The classification is an intermediate one and is ignored: the cars "
                 "raced on after the lap and time that it gives."
@@ -127,17 +169,21 @@ def read_race(session: Session) -> Race:
             "penalties and retirements are unknown."
         )
     results = from_laps(laps, session=session) if published is None else published
-    running, doubts = _doubts(session, laps, published is not None)
-    classes = split(laps, results, earlier)
+    flagged = _flagged(session, laps)
+    classes = split(laps, results, compared, flagged)
+    running, doubts = _doubts(session, classes, flagged, published is not None)
+    omitted = [] if compared is None else sorted(set(compared.omitted["CarNumber"]))
     return Race(
         session=session,
         laps=laps,
         results=results,
         published=published is not None,
         running=running,
-        early=_is_early(session),
+        early=bool(_early(session)),
+        duration=_duration(session, laps, results, cut=len(finished) < len(usable)),
+        omitted=omitted,
         classes=classes,
-        notes=[*notes, *doubts, *_gaps(laps, classes, split_cars)],
+        notes=[*notes, *doubts, *_gaps(laps, classes, split_cars, omitted)],
     )
 
 
@@ -175,42 +221,95 @@ def _laps_missing(laps: Laps, published: SessionResults) -> bool:
     return most(missing.ge(LAPS_APART).astype("boolean").mask(missing.isna()))
 
 
-def _is_early(session: Session) -> bool:
-    return bool(re.search(rf"\b{_EARLY}\b", _normalize_session(session.name)))
+def _duration(
+    session: Session, laps: Laps, results: SessionResults, *, cut: bool
+) -> pd.Timedelta:
+    """Real time to the end of the race, missing if a later crossing has no time.
+
+    ``laps`` are ``cut`` if some laps follow them. Without laps, the results tell.
+    """
+    if laps.empty:
+        times = results.loc[~is_unclassified(results["Status"]), "Time"]
+        return results["Time"].max() if times.notna().all() else pd.NaT
+    observed = session._clock.observed_duration
+    if not end_is_timed(laps):
+        return pd.NaT
+    if not cut:
+        return observed
+    if abs(observed - session.laps["Time"].max()) <= CLOCK_TOLERANCE:
+        return laps["Time"].max()
+    # The session clock stopped, so only the dates give the real time.
+    last = last_laps(laps)
+    ends = last["LapStartDate"] + last["LapTime"]
+    return ends.max() - session._clock.start if ends.notna().all() else pd.NaT
 
 
-def _doubts(session: Session, laps: Laps, published: bool) -> tuple[bool, list[str]]:
+def _early(session: Session) -> str:
+    """What says that the result is not the last one, or nothing."""
+
+    def early(name: str | None) -> bool:
+        return bool(re.search(rf"\b{_EARLY}\b", _normalize_session(name or "")))
+
+    if early(session.name):
+        return "The name of the session says that it is not the final result"
+    if early(name := archive_name(session)):
+        return f"The archive names this session {name!r}, which is not the final result"
+    file = session._classification_file
+    if file and _DRAFT_FILE_RE.search(file):
+        return f"The classification file, {file!r}, is not the final one"
+    return ""
+
+
+def _flagged(session: Session, laps: Laps) -> set[str] | None:
+    """The cars that have taken the chequered flag, if the race is a recent one."""
+    if _is_settled(start_of(session)):
+        return None
+    return set(laps.loc[under(laps, "Chequered"), "CarNumber"])
+
+
+def _doubts(
+    session: Session,
+    classes: list[RaceClass],
+    flagged: set[str] | None,
+    published: bool,
+) -> tuple[bool, list[str]]:
     """Whether the race may still be running, and what to say of its order."""
     notes = []
-    if _is_early(session):
-        notes.append(
-            "The name of the session says that it is not the final result, so no "
-            "winner is announced."
-        )
-    start = session._clock.start
-    if pd.isna(start):
-        start = session._start_hint
-    if _is_settled(start):
+    if reason := _early(session):
+        notes.append(f"{reason}, so no winner is announced.")
+    if flagged is None:
         return False, notes
-    status = laps["TrackStatus"].map(status_for_flag, na_action="ignore")
-    running = not status.eq("Chequered").any()
-    if running:
+    racing = [klass.name for klass in classes if klass.doubt == STILL_RACING]
+    if not flagged:
         notes.append(
             "The race may not be over: it started less than 3 days ago and no car "
             "has taken the chequered flag in this data. The order can change, so no "
             "winner is announced."
         )
-    elif published:
+    elif racing:
+        notes.append(
+            "The race may not be over: it started less than 3 days ago and the first "
+            f"car of {', '.join(racing)} has not taken the chequered flag in this data."
+        )
+    if flagged and published:
         notes.append(
             "The race started less than 3 days ago: the published classification can "
             "still be corrected."
         )
-    return running, notes
+    return bool(racing or not flagged), notes
 
 
-def _gaps(laps: Laps, classes: list[RaceClass], split_cars: list[str]) -> list[str]:
+def _gaps(
+    laps: Laps, classes: list[RaceClass], split_cars: list[str], omitted: list[str]
+) -> list[str]:
     """What is missing or contradictory in the data."""
     notes = []
+    if omitted:
+        cars = f"car{'s' * (len(omitted) > 1)} {', '.join(omitted)}"
+        notes.append(
+            f"The classification does not list {cars}, although the data has laps for "
+            f"{'them' if len(omitted) > 1 else 'it'}. The reason is unknown."
+        )
     if not any(c.known for c in classes):
         notes.append("Classes unknown: the cars are compared as one field.")
     if split_cars:
@@ -218,6 +317,11 @@ def _gaps(laps: Laps, classes: list[RaceClass], split_cars: list[str]) -> list[s
         notes.append(
             f"The data gives several classes for {cars}: the results follow the "
             "classification, and the rest follows the laps."
+        )
+    if untimed := int(laps["Time"].isna().sum()):
+        notes.append(
+            f"{untimed} lap{' has' if untimed == 1 else 's have'} no elapsed time: the "
+            "gaps, the charts and the estimated places only know the others."
         )
     if len(laps) and (gap := _flag_gap(laps)):
         notes.append(

@@ -455,7 +455,8 @@ def find_event(
 
     ``year`` separates events that a season visits twice. Raises
     :class:`SessionNotAvailableError`, listing the choices, when nothing matches
-    or when several different events do.
+    or when several different events do. A folder name is exact: ``02_SPA`` never
+    stands for ``01_SPA``.
     """
     if not events:
         raise SessionNotAvailableError("No events were discovered for this season.")
@@ -465,6 +466,8 @@ def find_event(
         return events[folders.index(query.lower())]
     if query.isdigit():
         hits = [e for e in events if e.round == int(query)]
+    elif _EVENT_PREFIX_RE.match(query):
+        hits = []  # no such folder, and another one is another event
     else:
         hits = [events[i] for i in match_event(query, [e.name for e in events])]
     if len(hits) == 1:
