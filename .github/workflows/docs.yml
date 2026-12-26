@@ -32,7 +32,10 @@ jobs:
       - name: Check that no page loads from elsewhere, and that only the gallery loads Plotly
         working-directory: docs/_build/html
         run: |
-          ! grep -rE --include='*.html' '<(script|link)[^>]* (src="|rel="stylesheet"[^>]* href=")(https?:)?//' .
+          if grep -rnoE --include='*.html' '<(script[^>]* src|link[^>]* rel="stylesheet"[^>]* href)="(https?:)?//[^"]*' .; then
+            echo "::error::These pages load a script or a style from elsewhere."
+            exit 1
+          fi
           test "$(grep -rl --include='*.html' 'src="[^"]*plotly' .)" = ./gallery.html
       - uses: actions/upload-pages-artifact@v5
         with:

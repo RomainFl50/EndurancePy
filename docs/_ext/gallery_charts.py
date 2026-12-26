@@ -6,6 +6,7 @@ The race comes from ``tests/invented_race.py``: no team, driver or result is rea
 from __future__ import annotations
 
 import os
+import pickle
 import re
 import sys
 import tempfile
@@ -32,10 +33,40 @@ EVENT, NAME = "Lac d'Ambre (invented race)", "Invented Race"
 #: The seed of each race of the invented season. The race of the page is the first one.
 SEASON = (7, 3, 24, 5, 15)
 
+#: What a report says of any race, and what is true of this one: pattern -> text. Each
+#: pattern is found exactly once, or the build stops.
+_CORRECTIONS = {
+    # The championship is as invented as the race.
+    r'(?<=<p class="overline">)FIA World Endurance Championship(?= )': (
+        "Invented Endurance Championship"
+    ),
+    r"(?<= )\(WEC\) (?=– Race report</title>)": "",
+    # The source. No date either: the page must not change with the day of the build.
+    r"<p>Source: timing data by Al Kamel Systems\. (Made with EndurancePy \S+)"
+    r" on \d+ [A-Z][a-z]+ \d{4}\.</p>": (
+        r"<p>The timing data of this report is fictional and was generated for this "
+        r"example. All teams, drivers and results are invented. \1.</p>"
+    ),
+}
+
+
+def invented_data() -> dict[str, Any]:
+    """What the code of the page can use, besides its own variables.
+
+    The races are new objects each time: a piece of code cannot change the next one.
+    """
+    races = pickle.loads(_pickled_races())
+    return {
+        "ep": ep,
+        "plotting": plotting,
+        "session": races[0],
+        "rounds": [race.results.pick_classes("HYPERCAR") for race in races],
+    }
+
 
 @lru_cache(maxsize=1)
-def invented_data() -> dict[str, Any]:
-    """What the code of the page can use, besides its own variables."""
+def _pickled_races() -> bytes:
+    """The loaded races. Reading them back is much faster than parsing them again."""
     if str(_TESTS) not in sys.path:
         sys.path.append(str(_TESTS))
     from invented_race import load, race_files
@@ -48,12 +79,12 @@ def invented_data() -> dict[str, Any]:
         )
         for seed in SEASON
     ]
-    return {"ep": ep, "plotting": plotting, "session": races[0], "races": races}
+    return pickle.dumps(races)
 
 
 def run(code: str) -> dict[str, Any]:
     """The variables after ``code``, which starts from the invented data only."""
-    names = dict(invented_data())
+    names = invented_data()
     exec(compile(code, "gallery.md", "exec"), names)
     return names
 
@@ -83,13 +114,19 @@ def write_report(code: str, target: Path) -> None:
         with _working_in(folder):
             run(code)
         page = (Path(folder) / target.name).read_text(encoding="utf-8")
-    # Each report has a random nonce. The same page must give the same site.
-    nonces = set(re.findall(r'<script nonce="([^"]+)"', page))
-    fixed = page
-    for nonce in nonces:
-        fixed = fixed.replace(nonce, "NONCE")
-    digest = sha256(fixed.encode()).hexdigest()[:22]
-    target.write_text(fixed.replace("NONCE", digest), encoding="utf-8", newline="\n")
+    target.write_text(_as_example(page), encoding="utf-8", newline="\n")
+
+
+def _as_example(page: str) -> str:
+    """The report of the invented race: it says so, and is the same at each build."""
+    for pattern, text in _CORRECTIONS.items():
+        page, found = re.subn(pattern, text, page)
+        if found != 1:
+            raise ValueError(f"Found {found} times in the example report: {pattern}")
+    # Each report has a random nonce.
+    [nonce] = set(re.findall(r'<script nonce="([^"]+)"', page))
+    fixed = page.replace(nonce, "")
+    return page.replace(nonce, sha256(fixed.encode()).hexdigest()[:22])
 
 
 @contextmanager

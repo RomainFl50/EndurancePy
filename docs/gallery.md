@@ -31,8 +31,8 @@ ep.report(session, "example-report.html")
 ```
 
 Its notice on the data of Al Kamel Systems is part of every report. This example holds no
-such data, but the report of a real race does: read [the notice](report.md) before you
-share one. From a terminal, one command loads a real race and writes its report:
+such data: its footer and the name of its championship were changed to say so. The report
+of a real race does hold some: read [the notice](report.md) before you share one. From a terminal, one command loads a real race and writes its report:
 
 ```bash
 endurancepy report 2024 WEC Fuji
@@ -40,10 +40,12 @@ endurancepy report 2024 WEC Fuji
 
 ## How did the race unfold?
 
-**Race trace.** Each line is a car, against an imaginary car on a steady pace. A line that
-goes up is gaining time, a drop is a stop, and the distance between two lines is the gap
-between the cars. `highlight` gives the first five their own colours. The other cars are a
-click away in the legend. The bands show the neutralisations and the night.
+**Race trace.** Each line is a car, against an imaginary one that takes the median time of
+the class on every lap, adjusted to start and finish level with the winner. A line that
+goes up gains time on it, and a line that goes down loses some, for example in the pits.
+The distance between two lines is the gap between the cars. `highlight` gives the first
+five their own colours, and the others are a click away in the legend. The bands show the
+neutralisations and the night.
 
 ```{chart} Race trace of the Hypercars
 hypercars = session.laps.pick_classes("HYPERCAR")
@@ -53,8 +55,9 @@ plotting.add_track_status(fig, hypercars)
 plotting.add_day_night(fig, hypercars)
 ```
 
-**Positions.** The leader is at the top. A short dip is a pit stop, and a line that
-ends early is a retirement. A few cars at a time are easier to read than a whole class.
+**Positions.** The leader is at the top, and each step is a place won or lost. Many of them
+come from pit stops, and are given back when the others stop. A few cars at a time are
+easier to read than a whole class: these three all finished.
 
 ```{chart} The podium of a class, lap by lap
 podium = session.results.pick_classes("LMGT3")["CarNumber"].head(3)
@@ -62,8 +65,9 @@ podium = session.results.pick_classes("LMGT3")["CarNumber"].head(3)
 fig = plotting.plot_position_evolution(session.laps.pick_cars(podium), in_class=True)
 ```
 
-**Lap times.** Each line is a car. The tall peaks are pit stops, and a plateau shared by
-all the cars is a neutralisation. Zoom in on the base to compare the pace.
+**Lap times.** Each line is a car. A single slow lap is often a pit stop. Several slow laps
+in a row, for both cars at the same time of the race, suggest a neutralisation. Zoom in on
+the base to compare the pace.
 
 ```{chart} Lap times of the two class winners
 results = session.results
@@ -75,8 +79,8 @@ fig = plotting.plot_lap_evolution(session.laps.pick_cars(winners))
 ## How close was it?
 
 **Gap to the leader.** The leader of the class is at 0, at the top. The lower a line, the
-further behind the car. A sudden drop is a stop, and the line climbs back when the others
-stop in turn.
+further behind the car. A sudden drop is often a stop, and the line climbs back when the
+others stop in turn.
 
 ```{chart} Gap to the leader of the class
 gt3 = session.laps.pick_classes("LMGT3")
@@ -85,12 +89,14 @@ fig = plotting.plot_gap(gt3, in_class=True, highlight=3)
 plotting.add_track_status(fig, gt3)
 ```
 
-**Undercuts.** A triangle marks a car that gained a place because it stopped before
-its rival, a diamond one that gained it by stopping later. Hover over a mark to read the
-two stops and the gaps before and after. See
+**Undercuts.** Two rivals stopped a few laps apart, and their order changed between before
+the first stop and after the second. A triangle marks a car that gained by stopping first,
+a diamond one that gained by stopping second. The chart does not prove that the timing of
+the stops was the cause: a slow stop or a neutralisation can do the same. Hover over a mark
+to read both stops and the gaps. See
 [undercuts on the race trace](plotting.md#undercuts-on-the-race-trace).
 
-```{chart} Places won in the pits
+```{chart} Places that changed across the stops
 exchanges = ep.undercuts(session)
 swaps = exchanges[exchanges["OrderChanged"].eq(True)]
 
@@ -102,7 +108,8 @@ fig = plotting.plot_race_trace(
 ## Who stopped when?
 
 **Stints.** Each row is a car and each bar a stint, so the borders are the pit stops. The
-figure is the time in the pits, and a small triangle marks a change of driver. The cars are in finishing order.
+figure is the time in the pits, and a small triangle marks a change of driver. The cars
+are in finishing order.
 
 ```{chart} Stints of the Hypercars
 fig = plotting.plot_strategy(
@@ -110,8 +117,9 @@ fig = plotting.plot_strategy(
 )
 ```
 
-**Pit stops.** A bubble is a stop, and its size is the time in the pits. A large one is a
-repair. Bubbles in a column show cars that stopped together, often behind the safety car.
+**Pit stops.** A bubble is a stop, and its size is the time in the pits. A large one can be
+a repair, a penalty or anything else that took time: the chart does not tell. Bubbles in a
+column are stops on the same lap number, which slower cars reach later in the race.
 
 ```{chart} Time in the pits, stop by stop
 fig = plotting.plot_pit_stops(session)
@@ -146,8 +154,10 @@ quick = session.laps.pick_quicklaps(1.25)
 fig = plotting.plot_driver_comparison(quick, winner)
 ```
 
-**Within a stint.** Each line is a stint, from its first lap. A line that goes up shows tyres
-that wear out, one that goes down a car that gets lighter as it burns its fuel.
+**Within a stint.** Each line is a stint, lap after lap, without the slow laps that
+`pick_quicklaps` removes. A line that goes up is consistent with tyres that wear out, one
+that goes down with a car that gets lighter. It proves neither: traffic, weather and the
+driver count too.
 
 ```{chart} Lap times of the winner, stint by stint
 winner = session.results.pick_classes("HYPERCAR")["CarNumber"].iloc[0]
@@ -156,7 +166,8 @@ quick = session.laps.pick_quicklaps(1.25)
 fig = plotting.plot_stint_pace(quick, car=winner)
 ```
 
-**Top speeds.** The speed-trap figures of each class, as published.
+**Top speeds.** The highest speed of each lap, by class. Here, the figures are generated
+like the rest. For a real race, they are those of the speed trap in the source.
 
 ```{chart} Top speed by class
 fig = plotting.plot_top_speeds(session)
@@ -165,15 +176,28 @@ fig = plotting.plot_top_speeds(session)
 ## How is the season going?
 
 **Championship.** Each line is a manufacturer, and each point its total after a round.
-Where two lines cross, one passed the other in the standings. Here, `races` holds the five
-races of the invented season. For a real one, pass a [`Season`](standings.md) instead of
-the list. The package knows the colours of the real manufacturers. These do not exist, so
-the code gives them some.
+Where two lines cross, one passed the other in the standings. `rounds` holds one table of
+results per race. For a real season, load it and keep one class:
+
+```python
+season = ep.get_season(2024, "WEC")
+season.load(laps=False)
+
+results = season.results()
+hypercars = results[results["Class"] == "HYPERCAR"]
+rounds = [race for _, race in hypercars.groupby("RoundNumber")]
+```
+
+This scores every car. The official titles leave some out and count the pole: see
+[season standings](standings.md#scoring). Below, `rounds` holds the five races of the
+invented season, scored with the same call:
 
 ```{chart} Manufacturers' title in the Hypercar class
-hypercars = [race.results.pick_classes("HYPERCAR") for race in races]
+fig = plotting.plot_standings_evolution(
+    rounds, points="wec_2024", by="Manufacturer", per_class=True, best_only=True
+)
 
-fig = plotting.plot_standings_evolution(hypercars, by="Manufacturer", best_only=True)
+# Real manufacturers already have their colours. The invented ones need some.
 colors = ["#0072B2", "#D55E00", "#009E73", "#CC79A7", "#7A5C00", "#56B4E9"]
 for line, color in zip(fig.data, colors):
     line.update(line_color=color, marker_color=color)
