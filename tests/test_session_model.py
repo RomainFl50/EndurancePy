@@ -203,6 +203,7 @@ def test_lap_estimates_cannot_identify_retirements() -> None:
 def test_flag_aliases_and_simultaneous_observations() -> None:
     laps = ep.read_analysis(LAPS).iloc[:9].copy()
     laps["Time"] = pd.to_timedelta([3, 1, 2, 4, 5, 6, 6, 7, None], unit="s")
+    laps[["LapTime", "Hour"]] = None  # they would contradict these times
     laps["TrackStatus"] = [" ", "gf", "GF", "C60", "CODE60", "RF", "SC", "SC", "FF"]
     flags = timeline(laps)
     assert flags.Status.tolist() == ["GreenFlag", "Code60", "RedFlag", "SafetyCar"]

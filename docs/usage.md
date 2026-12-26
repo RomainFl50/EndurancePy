@@ -179,6 +179,15 @@ codes keeps the same timeline row. Its `Message` retains the first crossing's
 raw flag, and `laps["TrackStatus"]` retains the flag on each lap. The exact
 time of a flag change can fall between crossings.
 
+A red flag can stop the session clock, which then gives the same times again. Rows
+still follow the real order of the crossings when the time of day of the laps proves it,
+as in the published files that have flags. Otherwise they follow the session clock, and
+a warning is logged if their order is doubtful.
+
+`Time` is the session time, to find the lap in `session.laps`. After such a stoppage it
+can decrease from one row to the next, so the difference between two rows is not always
+a duration.
+
 ```python
 results = session.results  # one row per car/crew
 results.pick_classes("LMGT3")  # filter to a class
