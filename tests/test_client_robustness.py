@@ -244,6 +244,15 @@ def test_invalid_json_and_offline_mode_hide_the_query(
     assert _SECRET not in _all_that_is_shown(caplog, error.value)
 
 
+def test_the_cause_keeps_the_response(portal: _Portal) -> None:
+    portal.replies = [_Reply(404)]
+    with pytest.raises(SessionNotAvailableError) as error:
+        client.download(portal.url)
+    cause = error.value.__cause__
+    assert isinstance(cause, requests.HTTPError)
+    assert cause.response.status_code == 404
+
+
 def test_a_successful_download_logs_no_query(
     portal: _Portal, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -357,6 +366,13 @@ def test_a_file_is_read_whatever_its_name(
         f"example.test/file.csv?token={_SECRET}",
         f"//example.test/file.csv?a=b&token={_SECRET}",
         f"user:{_SECRET}@example.test/file.csv",
+        f"u:{_SECRET}@example.test/file.csv",
+        f"{_SECRET}@example.test/file.csv",
+        f"example.test/file.csv?{_SECRET}",
+        f"user:{_SECRET}@example.test/",
+        f"user:{_SECRET}@example.test",
+        f"file.csv?{_SECRET}",
+        f"example.test/file.csv#access_token={_SECRET}",
     ],
 )
 def test_an_address_without_its_start_is_not_repeated(text: str) -> None:
@@ -365,9 +381,11 @@ def test_an_address_without_its_start_is_not_repeated(text: str) -> None:
     assert _SECRET not in "".join(traceback.format_exception(error.value))
 
 
-@pytest.mark.parametrize("name", ["laps #1.csv", "http/laps.csv", "a@b.csv"])
+@pytest.mark.parametrize(
+    "name", ["laps #1.csv", "http/laps.csv", "a@b.csv", "a?b=c.csv"]
+)
 def test_a_missing_file_is_named(tmp_path: Path, name: str) -> None:
-    with pytest.raises(FileNotFoundError) as error:
+    with pytest.raises(OSError) as error:
         core.Session._read_source(tmp_path / name)
     assert Path(name).name in str(error.value)
 

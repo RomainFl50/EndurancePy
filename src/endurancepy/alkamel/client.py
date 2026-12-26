@@ -99,7 +99,7 @@ def shown(url: object) -> str:
 
 
 def _clean(exc: requests.RequestException, url: str) -> requests.RequestException:
-    """The same kind of error without the address, which its message can repeat."""
+    """The same error, with a message that does not repeat the address."""
     response = exc.response
     if isinstance(exc, requests.HTTPError) and response is not None:
         # Not the reason given by the server: it can repeat the address too.
@@ -112,7 +112,7 @@ def _clean(exc: requests.RequestException, url: str) -> requests.RequestExceptio
         private = re.search(r"[?#].*", url, re.S)
         text = str(exc).replace(private[0], "") if private else str(exc)
         text = type(exc).__name__ if "@" in text else re.sub(r"[?#]\S*", "", text)
-    return type(exc)(text)
+    return type(exc)(text, request=exc.request, response=response)
 
 
 def _check_url(url: str) -> None:

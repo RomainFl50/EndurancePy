@@ -19,9 +19,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
-- Errors, their causes, warnings and logs no longer show the query, the fragment or the
-  credentials of an address. A failed download could print a token given in the URL of
-  `Session.load(source=...)`.
+- `Session.load` and the downloads no longer show the query, the fragment or the
+  credentials of an address in errors, warnings and logs. A failed download could print
+  a token given in the URL of `Session.load(source=...)`. A secret inside the path itself
+  is still shown.
 
 ## [0.8.0] - 2026-12-26
 

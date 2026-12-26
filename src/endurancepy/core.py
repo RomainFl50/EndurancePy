@@ -311,24 +311,23 @@ def _is_settled(start: dt.datetime | None) -> bool:
 #: A single letter is a Windows drive.
 _URL = re.compile(r"\s*[a-z][a-z0-9+.-]+://", re.I)
 
-#: What an address with a typing mistake still holds: ``https:/``, ``https :``…
-#: Only used once the text cannot be read as a file.
-_LIKE_URL = re.compile(
-    r"https?\W*:|https?//|[a-z][a-z0-9+.-]+:[/\\]"  # a scheme
-    r"|\?.*="  # a query
-    r"|[^/\\:]{2,}:[^/\\]+@",  # a name and a password
-    re.I,
-)
+#: What a mistyped address still holds: the sign before or after its private part, or
+#: its scheme.
+_LIKE_URL = re.compile(r"[?#@]|https?\W*:|[a-z][a-z0-9+.-]+:[/\\]", re.I)
 
 
 def _read_file(source: str | os.PathLike[str]) -> bytes:
-    """Read a local file; an error does not repeat what looks like an address."""
+    """Read a local file; an error does not repeat what can be an address.
+
+    A text that starts with an existing folder is a path, and is named as usual.
+    """
     try:
         return Path(source).read_bytes()
     except OSError as exc:
-        if not _LIKE_URL.search(re.sub(r"[\t\r\n]", "", str(source))):
+        text = re.sub(r"[\t\r\n]", "", str(source))
+        if not _LIKE_URL.search(text) or os.path.isdir(os.path.dirname(text)):
             raise
-        hidden = OSError(exc.errno, exc.strerror, "(hidden address)")
+        hidden = OSError(exc.errno, exc.strerror, "(hidden: it can be an address)")
     raise hidden
 
 
