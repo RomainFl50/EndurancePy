@@ -36,11 +36,11 @@ python -m pytest -q -n auto   # attendu : tout passe (tests réseau ignorés)
 
 > **Version exécutable** : le notebook
 > [`examples/test_plan_0_8_0.ipynb`](../examples/test_plan_0_8_0.ipynb) déroule les § 2 à 6
-> et imprime 108 contrôles en ✅/❌. Sa dernière cellule échoue s'il reste un ❌. Restent
+> et imprime 122 contrôles en ✅/❌. Sa dernière cellule échoue s'il reste un ❌. Restent
 > l'installation neuve (§ 1), les points à juger (§ 8) et la mise en ligne (§ 9).
 
 Le cache est dans le dossier temporaire du système, ou dans `ENDURANCEPY_CACHE`. **Ne jamais
-le placer dans le dépôt.** Les chiffres ont été relevés le 2026-12-26 sous Windows 10,
+le placer dans le dépôt** : le notebook s'arrête avant d'écrire si c'est le cas. Les chiffres ont été relevés le 2026-12-26 sous Windows 10,
 Python 3.13, pandas 3.1.2 et Plotly 7.3.0. Le temps dépend de l'ordinateur. Si Al Kamel
 corrige ses fichiers, un écart n'est pas forcément une régression : comparer d'abord le
 nombre de tours.
@@ -71,7 +71,7 @@ C:\Temp\sans-plotly\Scripts\endurancepy report 2024 WEC Imola
 - La seconde n'écrit aucun fichier et finit par
   `pip install "endurancepy[interactive]"`.
 - Relevé pour la première, téléchargement et lecture compris : 12 s avec un cache vide,
-  4 à 6 s ensuite.
+  3 à 6 s ensuite.
 
 ## 2. Le rapport sur 24 h et sur 6 h
 
@@ -87,20 +87,15 @@ ep.report(session, "/chemin/hors/du/depot/le-mans.html")
 
 | Course | Tours | Voitures | Graphiques | Taille | Temps de `report()` |
 |---|---|---|---|---|---|
-| Le Mans 2024 (24 h) | 15 593 | 62 | 11 | **6,07 Mo** | **environ 5 s** |
-| Fuji 2024 (6 h) | 7 042 | 36 | 8 | 5,40 Mo | environ 2 s |
+| Le Mans 2024 (24 h) | 15 593 | 62 | 11 | **6,07 Mo** | **2 à 3 s** |
+| Fuji 2024 (6 h) | 7 042 | 36 | 8 | 5,40 Mo | environ 1 s |
 
 ✅ Critères :
 - Six parties, dans l'ordre : résultats, déroulé, écarts, relais, arrêts, rythme.
 - Vainqueurs du Mans : n° 50 (Hypercar), 22 (LMP2) et 91 (LMGT3). À Fuji : n° 6 et 54.
 - Dans chaque classe, les cinq premiers du classement ont cinq couleurs différentes, les
-  mêmes sur le déroulé, les écarts et les relais :
-
-| | Hypercar | LMP2 | LMGT3 |
-|---|---|---|---|
-| Le Mans | 50, 7, 51, 6, 8 | 22, 34, 28, 183, 10 | 91, 31, 88, 44, 85 |
-| Fuji | 6, 15, 36, 93, 12 | – | 54, 92, 46, 81, 85 |
-
+  mêmes sur le déroulé, les écarts et les relais. Le notebook les lit dans le classement
+  chargé.
 - Le fichier n'appelle aucune adresse extérieure, et interdit au navigateur de le faire.
 
 ## 3. Ce que le rapport ne sait pas
@@ -109,10 +104,13 @@ Le notebook retire une information d'une copie de Fuji. Le Mans 2020 est un vrai
 fichiers n'ont pas de drapeaux.
 
 ✅ Critères :
-- **Sans drapeaux** : « Neutralisations unknown », et ni « None recorded » ni décompte. Les
-  vainqueurs restent.
-- **Sans classement publié** : « Order estimated from the laps », et aucun vainqueur.
-- **Sans durée des arrêts** : leur nombre, et « duration unknown ».
+- **Sans drapeaux** : « Neutralisations unknown », ni « None recorded », ni décompte
+  d'aucun type, ni bande sur les graphiques. Le vainqueur de chaque classe reste.
+- **Sans classement publié** : « Order estimated from the laps », et aucun vainqueur dans
+  aucune classe.
+- **Sans durée des arrêts** : « duration unknown », et le même nombre d'arrêts pour chaque
+  voiture.
+- Les deux notices sont en haut et en bas de chacun de ces rapports.
 
 ## 4. La commande et ses pièges
 
@@ -121,7 +119,7 @@ fichiers n'ont pas de drapeaux.
 | `2024 WEC "Le Mans"` une seconde fois | Refus : le fichier existe. Il reste intact ; `--overwrite` le remplace |
 | `2020 WEC "Le Mans"` | Refus : « 2020 is part of season 09_2019-2020: use 2019 or pass --season 09_2019-2020 » |
 | `2019 WEC "Le Mans"` | La course du **19 septembre 2020**. Le titre dit 2020, le nom du fichier garde 2019 |
-| `2020 WEC "Le Mans" --season 09_2019-2020` | La même course |
+| `2020 WEC "Le Mans" --season 09_2019-2020` | Exactement le même rapport |
 | `2018 WEC Spa` | La course du 5 mai 2018, première des deux de la saison 2018-2019 |
 | `2024 WEC Fuji --session FP1`, puis `Hyperpole` | Refus : ce n'est pas une course |
 | `2024 WEC Atlantis` | Refus, avec la liste des huit manches |
@@ -131,8 +129,9 @@ fichiers n'ont pas de drapeaux.
 pour 2018-2019 et 2019-2020. Lire toujours la ligne « Found … », qui donne la saison et la
 date de la course trouvée.
 
-✅ Critères : chaque refus tient en une phrase, sans texte d'erreur Python, et n'écrit aucun
-fichier.
+✅ Critères : chaque refus tient en une phrase, sans texte d'erreur Python, n'écrit aucun
+fichier et ne modifie aucun de ceux qui existent. Les courses trouvées ont la date, les
+vainqueurs et les tours du classement chargé.
 
 ## 5. Les exports
 
@@ -147,8 +146,8 @@ laps = ep.read_export("/chemin/hors/du/depot/le-mans/laps.csv")
   l'identique dans les deux formats, valeurs et types compris.
 - Les 26 tableaux du [guide](exports.md#supported-tables), calculés sur ces courses et tous
   non vides, sont relus à l'identique dans les deux formats.
-- La n° `007` de Spa 2025 reste `007`, et n'est pas confondue avec la n° 7.
-- Un export existant n'est pas écrasé.
+- La colonne du numéro de la n° `007`, à Spa 2025, ne contient que `007`.
+- Un export existant n'est pas écrasé : après le refus, ses octets sont les mêmes.
 
 ## 6. La notice sur les données
 
@@ -172,7 +171,10 @@ python -m sphinx -W --keep-going -b html docs docs/_build/html
   Git.
 - `tests/test_gallery.py` vérifie que chaque graphique vient de la course inventée, et que
   tous les graphiques Plotly du package y sont.
-- Le rapport d'exemple dit « invented race » dans son titre.
+- Le rapport d'exemple dit « invented race » dans son titre. Son championnat est inventé et
+  son pied de page dit que les données sont fictives. Si `report()` change et que ces
+  remplacements ne trouvent plus leur texte, la construction s'arrête.
+- Deux constructions donnent les mêmes fichiers, quel que soit le jour.
 
 ## 8. À juger à l'œil
 
