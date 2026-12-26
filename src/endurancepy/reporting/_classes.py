@@ -101,6 +101,8 @@ class Comparison:
     counted_back: bool
     #: The laps of the cars that the classification does not list.
     omitted: Laps
+    #: The laps of the cars that raced on after their row was written.
+    raced_on: Laps
 
 
 def compare(laps: Laps, results: SessionResults) -> Comparison:
@@ -130,6 +132,7 @@ def compare(laps: Laps, results: SessionResults) -> Comparison:
         crossed,
         counted_back,
         laps[~laps["CarNumber"].isin(cars.dropna())],
+        laps[laps["CarNumber"].isin(cars[earlier & ~unknown])],
     )
 
 
@@ -267,12 +270,17 @@ def _contradiction(own: SessionResults, compared: Comparison, name: str | None) 
     if unverified[first] and most((earlier | unverified).mask(earlier.isna())):
         return "the cars have later laps, and no times to compare with the results"
 
-    omitted = compared.omitted
-    if name is not None:
-        omitted = omitted[_equals(omitted, name) | omitted["Class"].isna()]
     time = own.at[first, "Time"]
     if pd.isna(time):
         time = compared.crossed[first]
+    later = compared.raced_on
+    later = later[later["CarNumber"].isin(own["CarNumber"].dropna())]
+    if rivals := _level_with(later, count, time, compared.counted_back):
+        return f"{_named(rivals)} classified on an earlier lap and could have won"
+
+    omitted = compared.omitted
+    if name is not None:
+        omitted = omitted[_equals(omitted, name) | omitted["Class"].isna()]
     rivals = _level_with(omitted, count, time, compared.counted_back)
     if (seen := compared.finish[first]) < count:
         rivals = sorted({*rivals, *_still_racing(omitted, seen)})

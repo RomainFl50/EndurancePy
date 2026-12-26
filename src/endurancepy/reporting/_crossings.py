@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import pandas as pd
 
+from endurancepy._clock import CLOCK_TOLERANCE
 from endurancepy.core import Laps
 from endurancepy.track_status import status_for_flag
 
@@ -50,11 +51,29 @@ def bounds(laps: Laps) -> pd.DataFrame:
     return around.fillna({"After": pd.Timedelta(0), "Before": NEVER}).loc[laps.index]
 
 
+def in_real_time(laps: Laps) -> Laps | None:
+    """The laps with their real times since the start, to put the cars in order.
+
+    The session clock can stop under a red flag, then give the same times again. The
+    dates of the laps tell the real ones. ``None`` if it stopped and they are missing.
+    """
+    session = laps.session
+    if session is None or laps.empty:
+        return laps
+    times, clock = laps["Time"], session._clock
+    real = laps["LapStartDate"] + laps["LapTime"] - clock.start
+    if real.notna().eq(times.notna()).all():
+        stopped = (real - times).abs().gt(CLOCK_TOLERANCE).any()
+        return laps.assign(Time=real.astype(times.dtype)) if stopped else laps
+    lost = clock.observed_duration - session.laps["Time"].max()
+    return None if lost > CLOCK_TOLERANCE else laps
+
+
 def ended_under_red(laps: Laps) -> bool:
     """Whether the race is proven to end under a red flag: its result is counted back.
 
     Every other crossing must come before that flag: by its lap for a car that saw
-    it, as the session clock can go back at a restart, and else by its time.
+    it, and else by its real time, as the session clock can go back at a restart.
     """
     stopped = under(laps, "RedFlag")
     red = laps[stopped]
@@ -62,8 +81,10 @@ def ended_under_red(laps: Laps) -> bool:
         return False
     last = laps["CarNumber"].map(red.groupby("CarNumber")["LapNumber"].max())
     last = last.astype("float64")
-    before = bounds(laps)["Before"].le(red["Time"].max())
-    before = before.where(last.isna(), laps["LapNumber"].lt(last))
+    before = laps["LapNumber"].lt(last)
+    if (ordered := in_real_time(laps)) is not None:
+        end = ordered.loc[stopped, "Time"].max()
+        before = before.where(last.notna(), bounds(ordered)["Before"].le(end))
     return bool(before[~stopped].all())
 
 

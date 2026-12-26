@@ -250,6 +250,31 @@ def test_a_class_that_has_finished_does_not_speak_for_another(write: Any) -> Non
     assert "Winner, GT 20" in page.header and "Winner, LMP 7" in page.header
 
 
+@pytest.mark.parametrize("second", ["205", "0"])
+def test_one_car_that_raced_on_can_have_won(write: Any, second: str) -> None:
+    cars = {
+        "1": [(100, GF), (200, GF)],
+        "2": [(105, GF), (205, GF), (310, FF)],
+        "9": [(90, GF), (180, GF), (300, FF)],
+    }
+    order = [
+        "1;9;LMP;Classified;3;300",
+        "2;1;GT;Classified;2;200",
+        f"3;2;GT;Classified;2;{second}",
+    ]
+    race = small_race(cars, classes={"9": "LMP"}, order=order)
+    results = race.classification.replace(b";0:00:00.000;", b";;")
+    page = write(_load(race, results_source=results))
+    assert "Winner, GT" not in page.header and "Winner, LMP 9" in page.header
+    assert "car 2 is classified on an earlier lap and could have won" in page.header
+
+
+def test_a_car_that_raced_on_and_stayed_behind_changes_nothing(write: Any) -> None:
+    cars = {"1": [(100, GF), (200, FF)], "2": [(105, GF), (205, FF)]}
+    order = ["1;1;GT;Classified;2;200", "2;2;GT;Classified;1;105"]
+    assert "Winner, GT 1" in write(_load(small_race(cars, order=order))).header
+
+
 # --- a race stopped, then resumed -------------------------------------------
 def test_a_race_resumed_behind_the_safety_car_is_not_counted_back(write: Any) -> None:
     cars = {
@@ -318,6 +343,53 @@ def test_a_session_clock_set_back_does_not_hide_a_restart(write: Any) -> None:
     order = ["1;1;GT;Classified;2;300", "2;2;GT;Classified;2;310"]
     race = small_race({k: [(t, f) for t, f in v] for k, v in cars.items()}, order=order)
     assert "Winner" not in write(_load(race)).header
+
+
+def _stopped_clock(race: Files, after: float, lost: float) -> bytes:
+    """The laps when the session clock lost ``lost`` seconds at that real time."""
+    header, *rows = race.analysis.decode().split("\n")
+    lines = []
+    for row in rows:
+        cells = row.split(";")
+        real = pd.Timedelta(cells[3])
+        if real.total_seconds() > after:
+            cells[3] = str(real - pd.Timedelta(seconds=lost)).split()[-1]
+        lines.append(";".join(cells))
+    return "\n".join([header, *lines]).encode()
+
+
+@pytest.mark.parametrize("date", ["2021-06-12", None])
+def test_a_clock_set_back_does_not_put_another_car_before_the_red_flag(
+    write: Any, date: str | None
+) -> None:
+    cars = {
+        "1": [(100, GF), (300, RF)],
+        "2": [(105, GF), (3805, SC), (3890, FF)],
+    }
+    order = ["1;1;GT;Classified;1;100", "2;2;GT;Classified;1;105"]
+    race = small_race(cars, order=order)
+    source = _stopped_clock(race, 300, 3600)
+    assert b";00:03:25;" in source
+    assert "Winner" not in write(_load(race, source=source, date=date)).header
+
+
+@pytest.mark.parametrize("date", ["2021-06-12", None])
+def test_neutralisations_are_counted_in_real_time(write: Any, date: str | None) -> None:
+    # After the stop, the session clock gives the times of the first safety car again.
+    laps = [(100, GF), (200, SC), (320, SC), (440, RF), (4000, SC), (4120, GF)]
+    cars = {
+        car: [(t + late, f) for t, f in [*laps, (4240, GF), (4360, FF)]]
+        for car, late in (("1", 0), ("2", 5))
+    }
+    race = small_race(cars, order=["1;1;GT;Classified;8;4360"])
+    source = _stopped_clock(race, 1000, 3700)
+    page = write(_load(race, source=source, date=date))
+    if date:
+        assert "Red flag × 1, Safety car × 2 (6 min)" in page.header
+    else:
+        assert "the session clock stopped" in page.header
+        assert " × " not in page.header
+    assert "Safety car × 2" in write(_load(race)).header
 
 
 # --- cars that the classification forgets -----------------------------------

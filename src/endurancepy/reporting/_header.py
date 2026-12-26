@@ -12,7 +12,7 @@ from endurancepy.core import Laps, Session
 from endurancepy.events import Series
 from endurancepy.reporting import _page
 from endurancepy.reporting._classes import RaceClass
-from endurancepy.reporting._crossings import NEVER, bounds, end_is_timed
+from endurancepy.reporting._crossings import NEVER, bounds, end_is_timed, in_real_time
 from endurancepy.reporting._race import Race, start_of
 from endurancepy.reporting._sections import _crew, _plural, _team, _text
 from endurancepy.track_status import FLAG_STATUS, from_laps, status_for_flag
@@ -167,15 +167,21 @@ def _periods(race: Race, seen: set[str]) -> str:
         return "None recorded" + (
             f", but {missing} laps have no flag" if missing else ""
         )
-    timeline = from_laps(race.laps)
+    laps = in_real_time(race.laps)
+    if laps is None:
+        return (
+            f"{', '.join(names.values())}: recorded, but the session clock stopped, so "
+            "their number and duration are unknown"
+        )
+    timeline = from_laps(laps)
     if timeline.empty:
         return (
             f"{', '.join(names.values())}: recorded, but the source has no elapsed "
             "times, so their number and duration are unknown"
         )
     periods = timeline.assign(End=timeline["Time"].shift(-1).fillna(NEVER))
-    unknown = _unproven(race.laps, periods)
-    lengths = periods["End"].clip(upper=race.laps["Time"].max()) - periods["Time"]
+    unknown = _unproven(laps, periods)
+    lengths = periods["End"].clip(upper=laps["Time"].max()) - periods["Time"]
     parts, timed = [], False
     for status, name in names.items():
         own = periods["Status"].eq(status)
