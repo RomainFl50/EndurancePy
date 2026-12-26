@@ -767,7 +767,9 @@ class Session:
 
         Each row marks the first observed crossing under a new status.
         Both ``SF`` and ``SC`` give ``SafetyCar`` in ``Status``. ``Message`` keeps
-        the finish-line flag from that crossing. Available once laps are loaded.
+        the finish-line flag from that crossing. Rows are in real order. ``Time`` is
+        the session time, which can decrease after a red flag that stopped the
+        session clock. Available once laps are loaded.
         """
         if self._track_status is None:
             if self._laps is None:

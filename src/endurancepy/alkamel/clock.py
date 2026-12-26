@@ -25,6 +25,13 @@ _SECOND = pd.Timedelta(seconds=1)
 _ZERO = pd.Timedelta(0)
 #: Longer session or lap times are errors, and could overflow.
 _LONGEST = pd.Timedelta(days=30)
+#: What tells the real time of a crossing, besides its session time.
+_CLOCK_COLUMNS = {
+    "CarNumber": "string",
+    "LapNumber": "float64",
+    "LapTime": "timedelta64[ns]",
+    "Hour": "float64",
+}
 
 
 class SessionClock(NamedTuple):
@@ -99,6 +106,25 @@ def date_laps(
     :func:`parse_clock`, and ``near`` is within 12 hours of the start. A lap without
     a time of day, session time or lap time has no date.
     """
+    lap_time = laps["LapTime"].where(laps["LapTime"] < _LONGEST)
+    real, zero, _ = _real_times(laps, hour, precision)
+
+    if near is None or zero is pd.NaT:
+        dates = pd.Series(pd.NaT, index=laps.index, dtype="datetime64[ns]")
+        return dates, SessionClock(observed_duration=real.max())
+    start = near + _signed(zero - (near - near.normalize()))
+    dates = (start + real - lap_time).where(hour.notna())
+    return dates, SessionClock(start, real.max())
+
+
+def _real_times(
+    laps: pd.DataFrame, hour: pd.Series, precision: pd.Timedelta
+) -> tuple[pd.Series, pd.Timedelta, pd.Series]:
+    """Real time of each crossing since the start, and the time of day at the start.
+
+    The last value tells which crossings have a known place after a stoppage. The
+    arguments are those of :func:`date_laps`.
+    """
     car = laps["CarNumber"].fillna("")
     time = laps["Time"].where(laps["Time"] < _LONGEST)
     lap_time = laps["LapTime"].where(laps["LapTime"] < _LONGEST)
@@ -128,13 +154,30 @@ def date_laps(
     unseen = unseen.groupby([car, chain]).transform("median").groupby(car).ffill()
     unseen = unseen.where(unseen.abs() >= precision.total_seconds(), 0)
     real = time + stopped + pd.to_timedelta((unseen * 1e6).round(), unit="us")
+    # Without a link to lap 1 or a time of day, a chain of laps can be anywhere.
+    opening = laps["LapNumber"].eq(1) | reliable
+    placed = opening.groupby([car, chain]).transform("any")
+    return real, zero, placed
 
-    if near is None or zero is pd.NaT:
-        dates = pd.Series(pd.NaT, index=laps.index, dtype="datetime64[ns]")
-        return dates, SessionClock(observed_duration=real.max())
-    start = near + _signed(zero - (near - near.normalize()))
-    dates = (start + real - lap_time).where(hour.notna())
-    return dates, SessionClock(start, real.max())
+
+def real_times(laps: pd.DataFrame) -> tuple[pd.Series, bool]:
+    """Real time of each crossing of parsed laps, and whether their order is certain.
+
+    No date is needed. A crossing whose real time is unknown keeps its session time.
+    Times that already are real ones do not change.
+    """
+    table = pd.DataFrame({"Time": laps["Time"]}).reset_index(drop=True)
+    for name, dtype in _CLOCK_COLUMNS.items():
+        known = laps[name].array if name in laps else None
+        table[name] = pd.Series(known, index=table.index, dtype=dtype)
+    table = table.sort_values(["CarNumber", "LapNumber"], kind="stable")
+    seconds = (table["Hour"] * 3600).round(3)
+    hour = pd.to_timedelta(seconds, unit="s").astype("timedelta64[ns]")
+    whole = seconds.notna().any() and seconds.dropna().mod(60).eq(0).all()
+    real, _, placed = _real_times(table, hour, _MINUTE if whole else _SECOND)
+    stopped = (real - table["Time"]).abs().ge(_SECOND).any()
+    certain = not stopped or bool(placed[table["Time"].notna()].all())
+    return real.fillna(table["Time"]).sort_index().set_axis(laps.index), certain
 
 
 def _signed(difference: pd.Series | pd.Timedelta) -> pd.Series | pd.Timedelta:

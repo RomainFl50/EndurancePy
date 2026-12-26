@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- `Session.track_status` no longer repeats a period when a red flag stopped the session
+  clock. WEC Spa 2024 had four safety cars and two red flags instead of three and one.
+  Rows now follow the real order of the crossings, also in a local file without a date.
+  `Time` is still the session time, so it can decrease after such a stoppage. Positions
+  and gaps around the red flag of that race are not corrected yet.
+
 ## [0.8.0] - 2026-12-26
 
 ### Added

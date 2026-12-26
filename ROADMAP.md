@@ -133,6 +133,16 @@ names the missing extra. Exports round-trip in the tests, and the site is online
 Status: shipped in 0.8.0. Verified on real races, mainly Le Mans and Fuji 2024, with the
 [test plan](docs/test_plan_0.8.0.md) and its [notebook](examples/test_plan_0_8_0.ipynb).
 
+## 0.8.1 — Corrections
+
+- **Track status in real order** — a red flag can stop the session clock. The timeline
+  no longer repeats the periods around it (WEC Spa 2024).
+- **Private addresses** — errors, warnings and logs never show the credentials or the
+  query of a URL.
+
+Positions, gaps and what depends on them have the same cause. They change the parsed
+tables, so they are corrected together in 0.9.0.
+
 ## 0.9.0 — Coverage and API freeze
 
 No new theme. This is the release candidate for 1.0.0.
