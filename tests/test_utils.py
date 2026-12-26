@@ -10,7 +10,7 @@ from endurancepy.utils import format_laptime, format_timedelta
 
 
 def test_format_lap_minutes() -> None:
-    assert format_timedelta(pd.Timedelta("0 days 00:01:58.056")) == "1:58.056"
+    assert format_timedelta(pd.Timedelta("0 days 00:01:52.345")) == "1:52.345"
 
 
 def test_format_with_hours() -> None:

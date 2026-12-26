@@ -74,7 +74,7 @@ keeps `007` separate from `7` and avoids interpreting text as formulas. Avoid
 opening untrusted files directly. A spreadsheet can change values on save, so
 the guarantee applies only to the original export.
 
-Durations use hours, minutes and seconds, for example `0:01:58.056` or
+Durations use hours, minutes and seconds, for example `0:01:52.345` or
 `-26:00:00.000000001`. Sort after conversion to durations, since hours can exceed
 24 and fractional seconds have three to nine digits. Missing cells are blank.
 An empty string is `\E`. The writer prefixes possible formula text (`=`, `+`, `-`,

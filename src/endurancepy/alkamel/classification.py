@@ -6,7 +6,7 @@ Targets the race classification layout (verified real header)::
     CLASS;GROUP;DIVISION;STATUS;LAPS;TOTAL_TIME;GAP_FIRST;GAP_PREVIOUS;
     FL_LAPNUM;FL_TIME;FL_KPH;DRIVER_5;
 
-Times use an apostrophe for minutes (e.g. ``5:44'41.101``, ``1'58.056``). The
+Times use an apostrophe for minutes (e.g. ``5:58'12.345``, ``1'52.345``). The
 parser is tolerant: practice/qualifying classifications use a different, wider
 schema with DRIVER1_FIRSTNAME / DRIVER1_SECONDNAME through driver 6.
 Missing columns are left empty. When a Classification CSV is

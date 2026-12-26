@@ -82,10 +82,12 @@ the ACO or the championships.
 Tables in the latest export: {files}
 """
 
+_GUIDE = "https://romainfl50.github.io/EndurancePy/exports.html"
+
 
 def _schema(columns: list[str], kind: str | None) -> dict[str, str]:
     if kind is not None and kind not in _SCHEMAS:
-        raise ValueError(f"Unknown table kind {kind!r}. See docs/exports.md.")
+        raise ValueError(f"Unknown table kind {kind!r}. See {_GUIDE}")
     names = set(columns)
     matches = [
         schema
@@ -103,12 +105,12 @@ def _schema(columns: list[str], kind: str | None) -> dict[str, str]:
         closest = kind or min(_SCHEMAS, key=lambda k: len(names ^ _SCHEMAS[k].keys()))
         expected = _SCHEMAS[closest].keys()
         if names.isdisjoint(expected) and kind is None:
-            raise ValueError("Unsupported table schema. See docs/exports.md.")
+            raise ValueError(f"Unsupported table schema. See {_GUIDE}")
         raise ValueError(
             f"Expected a complete schema (closest: {closest}). "
             f"Missing columns {sorted(expected - names)}, "
             f"unexpected columns {sorted(names - expected, key=str)}. "
-            "See docs/exports.md."
+            f"See {_GUIDE}"
         )
     if len(matches) > 1:
         raise ValueError("Ambiguous table schema. Specify kind= explicitly.")
@@ -436,7 +438,8 @@ def export(
 
     Return the written file or directory path. Session format defaults to
     "csv". For a table, kind checks the schema. Existing files require
-    overwrite=True. See docs/exports.md for supported schemas and limitations.
+    overwrite=True. The supported schemas and the limitations are in the guide:
+    https://romainfl50.github.io/EndurancePy/exports.html
     """
     from endurancepy import __version__
 

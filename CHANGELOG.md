@@ -43,6 +43,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   class in `results`, its points in `compute_standings`, and its finish in
   `season_form`. `DSQ`, `Disqualified` and `Excluded` were already right. Stored
   sessions are parsed again, once.
+- The test files shipped with the sources held a few real timing lines. They are now
+  invented, like the others.
 
 ### Security
 
