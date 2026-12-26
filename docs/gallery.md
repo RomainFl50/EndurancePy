@@ -32,7 +32,8 @@ ep.report(session, "example-report.html")
 
 Its notice on the data of Al Kamel Systems is part of every report. This example holds no
 such data: its footer and the name of its championship were changed to say so. The report
-of a real race does hold some: read [the notice](report.md) before you share one. From a terminal, one command loads a real race and writes its report:
+of a real race does hold some: read [the notice](report.md) before you share one. From a
+terminal, one command loads a real race and writes its report:
 
 ```bash
 endurancepy report 2024 WEC Fuji

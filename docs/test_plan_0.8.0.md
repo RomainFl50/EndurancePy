@@ -40,7 +40,8 @@ python -m pytest -q -n auto   # attendu : tout passe (tests réseau ignorés)
 > l'installation neuve (§ 1), les points à juger (§ 8) et la mise en ligne (§ 9).
 
 Le cache est dans le dossier temporaire du système, ou dans `ENDURANCEPY_CACHE`. **Ne jamais
-le placer dans le dépôt** : le notebook s'arrête avant d'écrire si c'est le cas. Les chiffres ont été relevés le 2026-12-26 sous Windows 10,
+le placer dans le dépôt** : le notebook s'arrête avant d'écrire si c'est le cas. Les
+chiffres ont été relevés le 2026-12-26 sous Windows 10,
 Python 3.13, pandas 3.1.2 et Plotly 7.3.0. Le temps dépend de l'ordinateur. Si Al Kamel
 corrige ses fichiers, un écart n'est pas forcément une régression : comparer d'abord le
 nombre de tours.
