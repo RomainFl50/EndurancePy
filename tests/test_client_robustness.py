@@ -349,9 +349,27 @@ def test_a_file_is_read_whatever_its_name(
     assert core.Session._read_source(Path(name)) == b"local"
 
 
-def test_a_missing_file_is_named(tmp_path: Path) -> None:
-    with pytest.raises(FileNotFoundError, match="laps #1.csv"):
-        core.Session._read_source(tmp_path / "laps #1.csv")
+@pytest.mark.parametrize(
+    "text",
+    [
+        f"https//example.test/file.csv?token={_SECRET}",
+        f"https//example.test/file.csv#{_SECRET}",
+        f"example.test/file.csv?token={_SECRET}",
+        f"//example.test/file.csv?a=b&token={_SECRET}",
+        f"user:{_SECRET}@example.test/file.csv",
+    ],
+)
+def test_an_address_without_its_start_is_not_repeated(text: str) -> None:
+    with pytest.raises(OSError) as error:
+        core.Session._read_source(text)
+    assert _SECRET not in "".join(traceback.format_exception(error.value))
+
+
+@pytest.mark.parametrize("name", ["laps #1.csv", "http/laps.csv", "a@b.csv"])
+def test_a_missing_file_is_named(tmp_path: Path, name: str) -> None:
+    with pytest.raises(FileNotFoundError) as error:
+        core.Session._read_source(tmp_path / name)
+    assert Path(name).name in str(error.value)
 
 
 def test_the_whole_address_is_still_requested(portal: _Portal) -> None:

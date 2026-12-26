@@ -312,7 +312,13 @@ def _is_settled(start: dt.datetime | None) -> bool:
 _URL = re.compile(r"\s*[a-z][a-z0-9+.-]+://", re.I)
 
 #: What an address with a typing mistake still holds: ``https:/``, ``https :``…
-_LIKE_URL = re.compile(r"https?\W*:|[a-z][a-z0-9+.-]+:[/\\]", re.I)
+#: Only used once the text cannot be read as a file.
+_LIKE_URL = re.compile(
+    r"https?\W*:|https?//|[a-z][a-z0-9+.-]+:[/\\]"  # a scheme
+    r"|\?.*="  # a query
+    r"|[^/\\:]{2,}:[^/\\]+@",  # a name and a password
+    re.I,
+)
 
 
 def _read_file(source: str | os.PathLike[str]) -> bytes:
