@@ -5,6 +5,8 @@ colours are keyed by **class / manufacturer / team** (not driver), and the
 signature charts are **interactive** because a 50-car, 24-hour race is unreadable
 as a static image.
 
+The [gallery](gallery.md) shows every interactive chart, drawn from an invented race.
+
 Two backends, behind optional extras:
 
 ```bash
