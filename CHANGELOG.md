@@ -28,7 +28,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   colour, and the others are a click away. Charts do not change without it. See
   [the guide](docs/plotting.md#one-class-of-a-large-field).
 - A [documentation site](https://romainfl50.github.io/EndurancePy/) with the guides, the
-  API reference and these release notes, published with each version.
+  API reference and these release notes, published with each version. Its
+  [gallery](docs/gallery.md) shows every chart, the code that draws it and a complete
+  example report, on an invented race.
 
 ### Fixed
 

@@ -119,7 +119,8 @@ Let people use the result without a notebook.
 - **[Exports](docs/exports.md) implemented** — CSV and Parquet for session and
   fixed-schema analysis tables. Both formats have round-trip tests.
 - **Documentation site** — API reference, guides and gallery, built offline in CI.
-  *Progress: guides, API reference and release notes are ready. The gallery follows.*
+  *Progress: the guides, API reference, release notes and [gallery](docs/gallery.md) are
+  ready. The site goes online with the release.*
 - **Readable class charts** (done) — `highlight` on the race trace, gap and strategy
   charts, for the report to draw one chart per class.
 
@@ -127,6 +128,10 @@ Done when: after `pip install "endurancepy[interactive]"` in a clean environment
 the command writes a report whose charts work without a network; without Plotly it
 names the missing extra. Exports round-trip in the tests, and the site is online
 (`docs/test_plan_0.8.0.md`).
+
+Status: every feature is implemented. The [test plan](docs/test_plan_0.8.0.md) and its
+[notebook](examples/test_plan_0_8_0.ipynb) run on Le Mans and Fuji 2024. The checks by
+eye and the release remain.
 
 ## 0.9.0 — Coverage and API freeze
 
