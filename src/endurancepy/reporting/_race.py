@@ -141,7 +141,7 @@ def read_race(session: Session) -> Race:
         )
     usable = _usable_laps(session)
     finished = until_the_flag(usable)
-    laps, published, split_cars = reconcile(finished, _published(session))
+    laps, published, split_cars = reconcile(finished, _published(session), usable)
     if laps.empty and published is None:
         raise _NoReportData(
             f"{session!r} has no usable laps or classification to report."

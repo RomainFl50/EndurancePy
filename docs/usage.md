@@ -128,6 +128,22 @@ You can also parse a file directly, without a `Session`:
 laps = ep.read_analysis("path/to/23_Analysis_Race.CSV")
 ```
 
+### Positions and gaps
+
+`Position` ranks the car as it crosses the line. `GapToLeader` measures the time
+since the first car completed **that same lap**. The first car has a gap of
+zero. `PositionInClass` and `GapToLeaderInClass` use only cars in the same class.
+
+A red flag can stop the session clock. When the time of day establishes the
+order of the crossings, positions follow that order, even without a session
+date. A gap is missing (`NaT`) if the leader completed the lap before the stop
+and the car completed it after the restart. The class gap can still be known
+if both cars in that comparison crossed after the restart.
+
+If the laps suggest a stoppage but cannot establish the order, EndurancePy
+keeps the session clock order and logs a warning on load, including from the
+cache. A stop that leaves no evidence in the laps can go undetected.
+
 ### Dates and duration
 
 `LapStartDate` is the date and local time, without a time zone, at which each lap

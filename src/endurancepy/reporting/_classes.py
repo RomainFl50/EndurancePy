@@ -12,7 +12,7 @@ from endurancepy._types import is_unclassified
 from endurancepy.core import CarResult, Laps, SessionResults, _name_key
 from endurancepy.plotting import CLASS_COLORS, DEFAULT_COLOR, get_class_color
 from endurancepy.plotting.colors import _HIGHLIGHT_COLORS
-from endurancepy.reporting._crossings import ended_under_red, under, with_classes
+from endurancepy.reporting._crossings import ended_under_red, rerank, under
 
 #: From this many laps between the two files, for most cars, one of them stops before
 #: the end. A result counted back or a penalty moves a car by a lap or two.
@@ -50,12 +50,13 @@ def _key(name: object) -> str | None:
 
 
 def reconcile(
-    laps: Laps, results: SessionResults | None
+    laps: Laps, results: SessionResults | None, all_laps: Laps
 ) -> tuple[Laps, SessionResults | None, list[str]]:
     """Both tables with one spelling per class, and the classes that one of them lacks.
 
     A car takes a missing class from the other table if that leaves no choice. The
     cars that have several classes are returned: their rows stay as they are.
+    Recompute positions and gaps once if laps were excluded or classes changed.
     """
     spelling: dict[str, str] = {}
     found: dict[str, set[str]] = {}
@@ -77,8 +78,8 @@ def reconcile(
     if results is not None:
         results = results.assign(Class=classes(results))
     named = classes(laps)
-    if not named.equals(laps["Class"].astype("string")):
-        laps = with_classes(laps, named)
+    if len(laps) != len(all_laps) or not named.equals(laps["Class"].astype("string")):
+        laps = rerank(laps, named, all_laps)
     return laps, results, [car for car, keys in found.items() if len(keys) > 1]
 
 

@@ -150,6 +150,9 @@ only WEC Spa 2024 changes.
 
 No new theme. This is the release candidate for 1.0.0.
 
+- **Stopped session clock** — lap positions and gaps now use the same ordering
+  rule as track status. The gap chart and the report leave a break across a
+  stoppage. Next, check estimated results, battles, chart overlays and laps led.
 - **Coverage** — for the four series that load automatically, check at least one
   race of every season that publishes CSV files. Publish the result as a table:
   laps, classification, flags, weather, driver categories. Every format quirk found

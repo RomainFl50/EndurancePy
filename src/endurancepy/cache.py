@@ -48,7 +48,8 @@ CACHE_ENV_VAR = "ENDURANCEPY_CACHE"
 #: 3: ``LapStartDate`` was empty, and ``Hour`` wrong up to 2015.
 #: 4: classification vehicle, tyre supplier and driver categories.
 #: 5: a car with the status ``DQ`` or ``EXC`` had a place in its class.
-PARSER_VERSION = 5
+#: 6: positions and gaps in the real order after a stopped session clock.
+PARSER_VERSION = 6
 
 _HTTP_CACHE_NAME = "endurancepy_http_cache"
 #: SQLite's own temporary files, next to the database.

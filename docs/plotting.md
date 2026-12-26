@@ -42,7 +42,7 @@ session.load()
 | `plot_pace(session, kind="box"\|"violin")` | Lap-time distribution per class. |
 | `plot_stint_pace(session, car=...)` | Lap time vs lap-in-stint — tyre/fuel degradation (pass `car` to isolate and distinguish each stint). |
 | `plot_position_evolution(session, in_class=False)` | Position lap-by-lap (P1 on top). |
-| `plot_gap(session, in_class=False, highlight=False)` | Gap to the (class) leader over the laps (leader on top). |
+| `plot_gap(session, in_class=False, highlight=False)` | Gap to the overall or class leader at equal lap count, with the leader on top. A missing gap breaks the line. An isolated value appears as a point. |
 | `plot_race_trace(session, undercuts=False, highlight=False)` | Cumulative delta to a constant reference pace, with undercuts and overcuts marked on request. |
 | `plot_fastest_laps(session)` | Each car's official best lap as a bar (delta to overall best); a car without one is left out. |
 | `plot_driver_comparison(session, car, kind="box"\|"violin")` | Pace distribution per driver in a crew. |

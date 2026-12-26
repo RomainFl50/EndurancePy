@@ -91,6 +91,17 @@ def _car_lines(
         }
         if highlight is not None:
             trace |= _highlighted_line(highlight, car, style)
+        if trace_mode == "lines" and g[ycol].isna().any():
+            # A single point between breaks needs a marker to be visible.
+            drawn = g[ycol].notna()
+            alone = (
+                drawn
+                & ~drawn.shift(fill_value=False)
+                & ~drawn.shift(-1, fill_value=False)
+            )
+            if alone.any():
+                trace["mode"] = "lines+markers"
+                trace["marker"]["size"] = np.where(alone, 6, 0)
         if customcols:
             if len(customcols) == 1:
                 trace["customdata"] = g[customcols[0]].tolist()
@@ -225,6 +236,8 @@ def plot_gap(
 ) -> go.Figure:
     """Gap to the (class) leader in seconds vs lap number, one line per car.
 
+    A missing gap breaks the line. An isolated value appears as a point.
+
     ``highlight`` brings out a few cars and raises ``ValueError`` as in
     :func:`plot_race_trace`. Use it on the laps of one class, with ``in_class=True``.
     A highlighted car that has laps but no gap is named on the chart. A ``source``
@@ -245,7 +258,9 @@ def plot_gap(
     else:
         secs = _to_timedelta_series(raw_gap).dt.total_seconds()
     frame["_gap"] = secs
-    frame = frame.dropna(subset=["_gap"]).copy()
+    # An empty gap cuts the line. A car without any gap has none.
+    known = frame["_gap"].notna().groupby(frame["_car"]).transform("any")
+    frame = frame[known.astype(bool)].copy()
     if frame.empty:
         return _blank(fig, chosen)
 
