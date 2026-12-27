@@ -186,8 +186,8 @@ def _periods(race: Race, seen: set[str]) -> str:
     laps = in_real_time(race.laps)
     if laps is None:
         return (
-            f"{', '.join(names.values())}: recorded, but the session clock stopped, so "
-            "their number and duration are unknown"
+            f"{', '.join(names.values())}: recorded, but the session clock stopped or "
+            "may have stopped, so their number and duration are unknown"
         )
     timeline = changes(laps, laps["Time"])  # already real times
     if timeline.empty:

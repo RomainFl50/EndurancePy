@@ -78,8 +78,8 @@ def in_real_time(laps: Laps) -> Laps | None:
         stopped = (real - times).abs().gt(CLOCK_TOLERANCE).any()
         return laps.assign(Time=real.astype(times.dtype)) if stopped else laps
     lost = clock.observed_duration - session.laps["Time"].max()
-    certain = real_order(laps, laps)[1]
-    return None if lost > CLOCK_TOLERANCE or not certain else laps
+    known = is_unbroken(laps) or real_order(laps, laps)[1]
+    return None if lost > CLOCK_TOLERANCE or not known else laps
 
 
 def ended_under_red(laps: Laps) -> bool:

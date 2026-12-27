@@ -253,8 +253,9 @@ def _is_complete(
     done |= published["Time"].le(end)
     absent = compared.count.fillna(0).eq(0) & is_unclassified(published["Status"])
     out = published["CarNumber"].isin(retired(published))
-    done |= absent | (out & ~published["Time"].gt(end))
-    return bool(done.all())
+    # The time of a classified car can include a penalty.
+    later = published["Time"].gt(end) & (out | absent)
+    return bool(((done | absent | out) & ~later).all())
 
 
 def _duration(
