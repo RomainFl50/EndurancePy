@@ -17,6 +17,7 @@ from endurancepy.exceptions import DataNotLoadedError
 from endurancepy.reporting._classes import (
     LAPS_APART,
     STILL_RACING,
+    Comparison,
     RaceClass,
     compare,
     most,
@@ -25,7 +26,9 @@ from endurancepy.reporting._classes import (
 )
 from endurancepy.reporting._crossings import (
     end_is_timed,
+    is_unbroken,
     last_laps,
+    retired,
     under,
     until_the_flag,
 )
@@ -69,6 +72,8 @@ class Race:
     early: bool
     #: Real time from the start to the last crossing of ``laps``, if it is known.
     duration: pd.Timedelta
+    #: Whether the laps are proven to go on until the end of the race.
+    complete: bool
     #: The cars that have laps and are not in the classification.
     omitted: list[str]
     classes: list[RaceClass]
@@ -181,6 +186,7 @@ def read_race(session: Session) -> Race:
         running=running,
         early=bool(_early(session)),
         duration=_duration(session, laps, results, cut=len(finished) < len(usable)),
+        complete=_is_complete(laps, published, compared, early=bool(_early(session))),
         omitted=omitted,
         classes=classes,
         notes=[*notes, *doubts, *_gaps(laps, classes, split_cars, omitted)],
@@ -221,6 +227,31 @@ def _laps_missing(laps: Laps, published: SessionResults) -> bool:
     return most(missing.ge(LAPS_APART).astype("boolean").mask(missing.isna()))
 
 
+def _is_complete(
+    laps: Laps,
+    published: SessionResults | None,
+    compared: Comparison | None,
+    *,
+    early: bool,
+) -> bool:
+    """Whether no car is known to have crossed the line after the last known lap.
+
+    A classified car has its published laps, has taken the flag, or finished before
+    that lap by its published time. A flag must be known without a classification, or
+    with an ``early`` one, which can stop with the laps.
+    """
+    flagged = laps.loc[under(laps, "Chequered"), "CarNumber"]
+    if laps.empty:
+        return True
+    if flagged.empty and (published is None or early):
+        return False
+    if published is None or compared is None:
+        return True
+    done = compared.finish.ge(compared.count) | published["CarNumber"].isin(flagged)
+    done |= published["Time"].le(laps["Time"].max() + CLOCK_TOLERANCE)
+    return bool((done | is_unclassified(published["Status"])).all())
+
+
 def _duration(
     session: Session, laps: Laps, results: SessionResults, *, cut: bool
 ) -> pd.Timedelta:
@@ -232,7 +263,11 @@ def _duration(
         times = results.loc[~is_unclassified(results["Status"]), "Time"]
         return results["Time"].max() if times.notna().all() else pd.NaT
     observed = session._clock.observed_duration
-    if not end_is_timed(laps):
+    if not end_is_timed(laps, retired(results)):
+        return pd.NaT
+    # Without the time of day, only an unbroken chain of lap times tells what the
+    # session clock lost.
+    if not (is_unbroken(laps) or real_order(laps, laps)[1]):
         return pd.NaT
     if not cut:
         return observed

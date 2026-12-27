@@ -6,13 +6,15 @@ truth: what cannot be put in order is unknown here, never proven.
 
 from __future__ import annotations
 
+from collections.abc import Collection
+
 import pandas as pd
 
 from endurancepy._clock import (
     CLOCK_TOLERANCE,
     real_order,
 )
-from endurancepy.core import Laps
+from endurancepy.core import Laps, SessionResults
 from endurancepy.track_status import status_for_flag
 
 #: Stands for the time of what comes after the last known crossing.
@@ -102,15 +104,30 @@ def last_laps(laps: Laps) -> Laps:
     return ordered.drop_duplicates("CarNumber", keep="last")
 
 
-def end_is_timed(laps: Laps) -> bool:
+def is_unbroken(laps: Laps) -> bool:
+    """Whether every car has all its laps from the first one, with their lap times."""
+    numbers = laps.groupby("CarNumber")["LapNumber"].agg(["max", "nunique"])
+    whole = numbers["max"].eq(numbers["nunique"]).all()
+    return bool(whole and laps["LapTime"].notna().all())
+
+
+def retired(results: SessionResults) -> set[str]:
+    """The cars that the results say to have stopped before the end."""
+    status = results["Status"].astype("string").str.strip().str.casefold()
+    out = status.isin(["retired", "did not finish", "dnf"])
+    return set(results.loc[out, "CarNumber"].dropna())
+
+
+def end_is_timed(laps: Laps, retired: Collection[str] = ()) -> bool:
     """Whether the last crossing of the race is proven to have a time.
 
-    The last lap of a car can lack one if its flag shows that the race went on, up to
-    a chequered flag whose time is known.
+    The last lap of a car can lack one if the car ``retired``, or if its flag shows
+    that the race went on, up to a chequered flag whose time is known.
     """
     last = last_laps(laps)
     flagged = laps.loc[under(laps, "Chequered"), "Time"].notna().any()
     earlier = last["TrackStatus"].notna() & ~under(last, "Chequered") & flagged
+    earlier |= last["CarNumber"].isin(retired)
     return bool((last["Time"].notna() | earlier).all())
 
 

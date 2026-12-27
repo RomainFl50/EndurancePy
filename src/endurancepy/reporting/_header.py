@@ -12,7 +12,13 @@ from endurancepy.core import Laps, Session
 from endurancepy.events import Series
 from endurancepy.reporting import _page
 from endurancepy.reporting._classes import RaceClass
-from endurancepy.reporting._crossings import NEVER, bounds, end_is_timed, in_real_time
+from endurancepy.reporting._crossings import (
+    NEVER,
+    bounds,
+    end_is_timed,
+    in_real_time,
+    retired,
+)
 from endurancepy.reporting._race import Race, start_of
 from endurancepy.reporting._sections import _crew, _plural, _team, _text
 from endurancepy.track_status import FLAG_STATUS, changes, status_for_flag
@@ -120,6 +126,11 @@ def _duration(race: Race) -> str:
         return "Unknown"
     if race.laps.empty:
         return _length(race.duration)
+    if not (race.complete or race.running):
+        return (
+            f"Unknown. The last known crossing is after {_length(race.duration)}, and "
+            "nothing proves that it ended the race"
+        )
     text = f"{_length(race.duration)}, from the start to the last car over the line"
     return f"{text}, so far" if race.running else text
 
@@ -156,6 +167,8 @@ def _neutralisations(race: Race) -> str:
         code for code in codes if status_for_flag(code) not in FLAG_STATUS.values()
     ]
     text = _periods(race, {status_for_flag(code) for code in codes})
+    if not (race.complete or race.running):
+        text = f"Up to the last known lap: {text}"
     return f"{text}. Unknown flag codes: {', '.join(unknown)}" if unknown else text
 
 
@@ -180,7 +193,7 @@ def _periods(race: Race, seen: set[str]) -> str:
             "times, so their number and duration are unknown"
         )
     periods = timeline.assign(End=timeline["Time"].shift(-1).fillna(NEVER))
-    unknown = _unproven(laps, periods)
+    unknown = _unproven(laps, periods, retired(race.results))
     lengths = periods["End"].clip(upper=laps["Time"].max()) - periods["Time"]
     parts, timed = [], False
     for status, name in names.items():
@@ -198,29 +211,41 @@ def _periods(race: Race, seen: set[str]) -> str:
     return ", ".join(parts) + note
 
 
-def _unproven(laps: Laps, periods: pd.DataFrame) -> set[str]:
+def _unproven(laps: Laps, periods: pd.DataFrame, retired: set[str]) -> set[str]:
     """The statuses whose periods are not certain, for lack of a time.
 
     A crossing without a time belongs to a known period of its status, if there is one
-    between the times of the car around it. Otherwise it is a period of its own, which
-    can split any other one of that interval.
+    between the times of the car around it, after the one of the previous crossing.
+    Otherwise it is a period of its own, which can split any other one of that interval.
     """
     around = bounds(laps).assign(
         Status=laps["TrackStatus"].map(status_for_flag, na_action="ignore")
     )
     untimed = around[laps["Time"].isna() & around["Status"].notna()]
+    untimed = untimed.assign(Car=laps["CarNumber"], Lap=laps["LapNumber"])
+    untimed = untimed.sort_values(["Car", "Lap"], kind="stable")
     # What comes after the last known time can make the last period longer.
-    gaps = [] if end_is_timed(laps) else [("", laps["Time"].max(), NEVER)]
-    gaps += untimed.drop_duplicates()[["Status", "After", "Before"]].itertuples(
-        index=False, name=None
-    )
+    end = end_is_timed(laps, retired)
+    gaps = set() if end else {(("",), laps["Time"].max(), NEVER)}
+    for (_, after, before), rows in untimed.groupby(["Car", "After", "Before"]):
+        gaps.add((tuple(rows["Status"]), after, before))
     unknown: set[str] = set()
-    for status, after, before in gaps:
+    for statuses, after, before in gaps:
         near = periods["Time"].lt(before) & periods["End"].gt(after)
-        found = set(periods.loc[near, "Status"])
-        if status not in found:
-            unknown |= {status, *found}
+        found = periods.loc[near, "Status"].tolist()
+        if not _in_order(statuses, found):
+            unknown |= {*statuses, *found}
     return unknown
+
+
+def _in_order(statuses: tuple[str, ...], periods: list[str]) -> bool:
+    """Whether successive crossings can all be in these periods, one after another."""
+    place = 0
+    for status in statuses:
+        if status not in periods[place:]:
+            return False
+        place = periods.index(status, place)
+    return True
 
 
 def _weather(race: Race) -> str:

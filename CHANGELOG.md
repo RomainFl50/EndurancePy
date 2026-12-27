@@ -20,6 +20,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   gives no time gap between them.
 - When the order is doubtful, the race report says so and no longer counts the
   laps led.
+- The race report no longer gives the duration of a race whose laps stop before the
+  end: it says "Unknown", with the time of the last known crossing. The end is
+  proven by the published classification, or by a chequered flag without one. The
+  neutralisations are then given "up to the last known lap".
+- The report no longer counts one safety car when successive laps without a time
+  show that there were two. A retired car without a time or a flag on its last lap
+  no longer hides the duration.
 - Sessions cached by earlier versions need to be parsed again. This may require
   a connection. For a local file, pass the source again.
 
