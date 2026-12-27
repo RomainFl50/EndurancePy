@@ -15,9 +15,6 @@ from endurancepy.reporting._classes import RaceClass
 from endurancepy.reporting._crossings import (
     NEVER,
     bounds,
-    end_is_timed,
-    in_real_time,
-    retired,
 )
 from endurancepy.reporting._race import Race, start_of
 from endurancepy.reporting._sections import _crew, _plural, _team, _text
@@ -124,9 +121,8 @@ def _length(duration: pd.Timedelta) -> str:
 def _duration(race: Race) -> str:
     if pd.isna(race.duration):
         return "Unknown"
-    if race.laps.empty:
-        doubt = " in this classification, which is not the final one"
-        return _length(race.duration) + ("" if race.complete else doubt)
+    if race.laps.empty and race.complete:
+        return _length(race.duration)
     if not (race.complete or race.running):
         return (
             f"Unknown. The last known crossing is after {_length(race.duration)}, and "
@@ -183,7 +179,7 @@ def _periods(race: Race, seen: set[str]) -> str:
         return "None recorded" + (
             f", but {missing} laps have no flag" if missing else ""
         )
-    laps = in_real_time(race.laps)
+    laps = race.timed
     if laps is None:
         return (
             f"{', '.join(names.values())}: recorded, but the session clock stopped or "
@@ -196,7 +192,7 @@ def _periods(race: Race, seen: set[str]) -> str:
             "times, so their number and duration are unknown"
         )
     periods = timeline.assign(End=timeline["Time"].shift(-1).fillna(NEVER))
-    unknown = _unproven(laps, periods, retired(race.results))
+    unknown = _unproven(laps, periods, end_timed=race.end_timed)
     lengths = periods["End"].clip(upper=laps["Time"].max()) - periods["Time"]
     parts, timed = [], False
     for status, name in names.items():
@@ -214,7 +210,7 @@ def _periods(race: Race, seen: set[str]) -> str:
     return ", ".join(parts) + note
 
 
-def _unproven(laps: Laps, periods: pd.DataFrame, retired: set[str]) -> set[str]:
+def _unproven(laps: Laps, periods: pd.DataFrame, *, end_timed: bool) -> set[str]:
     """The statuses whose periods are not certain, for lack of a time.
 
     A crossing without a time belongs to a known period of its status, if there is one
@@ -228,8 +224,7 @@ def _unproven(laps: Laps, periods: pd.DataFrame, retired: set[str]) -> set[str]:
     untimed = untimed.assign(Car=laps["CarNumber"], Lap=laps["LapNumber"])
     untimed = untimed.sort_values(["Car", "Lap"], kind="stable")
     # What comes after the last known time can make the last period longer.
-    end = end_is_timed(laps, retired)
-    gaps = set() if end else {(("",), laps["Time"].max(), NEVER)}
+    gaps = set() if end_timed else {(("",), laps["Time"].max(), NEVER)}
     for (_, after, before), rows in untimed.groupby(["Car", "After", "Before"]):
         gaps.add((tuple(rows["Status"]), after, before))
     unknown: set[str] = set()

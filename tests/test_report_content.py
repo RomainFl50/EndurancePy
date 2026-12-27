@@ -73,6 +73,12 @@ def _flagged(*flags: str) -> Files:
         (
             [GF, "SF", FF],
             ("ELAPSED",),
+            "Safety car × 1 (2 min). Durations estimated from the crossings of the "
+            "line",
+        ),
+        (
+            [GF, "SF", FF],
+            ("ELAPSED", "LAP_TIME"),
             "Safety car: recorded, but the source has no elapsed times, so their "
             "number and duration are unknown",
         ),

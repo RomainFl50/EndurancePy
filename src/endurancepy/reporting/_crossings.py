@@ -6,7 +6,7 @@ truth: what cannot be put in order is unknown here, never proven.
 
 from __future__ import annotations
 
-from collections.abc import Collection
+from collections.abc import Collection, Iterator
 
 import pandas as pd
 
@@ -19,6 +19,9 @@ from endurancepy.track_status import status_for_flag
 
 #: Stands for the time of what comes after the last known crossing.
 NEVER = pd.Timedelta.max
+_ZERO = pd.Timedelta(0)
+_MINUTE = pd.Timedelta(minutes=1)
+_DAY = pd.Timedelta(days=1)
 
 
 def under(laps: Laps, status: str) -> pd.Series:
@@ -63,23 +66,114 @@ def bounds(laps: Laps) -> pd.DataFrame:
 
 
 def in_real_time(laps: Laps) -> Laps | None:
-    """The laps with their real times since the start, to put the cars in order.
+    """The laps with their real times since the start, or ``None`` if not proven.
 
     The session clock can stop under a red flag, then give the same times again. The
-    dates of the laps tell the real ones. ``None`` if they are missing and it stopped,
-    or may have stopped.
+    dates of the laps tell the real times, else the times of day, else the lap times.
+    They also give the time of most laps that have no session time.
     """
-    session = laps.session
-    if session is None or laps.empty:
+    if laps.empty:
         return laps
-    times, clock = laps["Time"], session._clock
-    real = laps["LapStartDate"] + laps["LapTime"] - clock.start
-    if real.notna().eq(times.notna()).all():
-        stopped = (real - times).abs().gt(CLOCK_TOLERANCE).any()
-        return laps.assign(Time=real.astype(times.dtype)) if stopped else laps
-    lost = clock.observed_duration - session.laps["Time"].max()
-    known = is_unbroken(laps) or real_order(laps, laps)[1]
-    return None if lost > CLOCK_TOLERANCE or not known else laps
+    ordered = laps.sort_values(["CarNumber", "LapNumber"], kind="stable")
+    driven = _driven(ordered)
+    at_least = driven.groupby(ordered["CarNumber"]).ffill()
+    for times in _clocks(ordered, driven):
+        shift = _shift(ordered, times)
+        # The lap times cannot last longer than the race.
+        if shift is None or (at_least - times).gt(CLOCK_TOLERANCE).any():
+            continue
+        real = _completed(ordered, times, shift).loc[laps.index]
+        return laps.assign(Time=real.astype(laps["Time"].dtype))
+    return None
+
+
+def _clocks(laps: Laps, driven: pd.Series) -> Iterator[pd.Series]:
+    """The real times that each clock gives, if it knows them all, the best first."""
+    timed = laps["Time"].notna()
+    if not timed.any():
+        yield driven if driven.notna().all() else laps["Time"]
+        return
+    if laps.session is not None:
+        dates = laps["LapStartDate"] + laps["LapTime"] - laps.session._clock.start
+        if dates.notna().eq(timed).all():
+            yield dates
+    order, certain = real_order(laps, laps)
+    # Without the time of day, nothing tells that the clock stopped under a red flag.
+    seen = _time_of_day(laps)[timed].notna().mean() > 0.5
+    if certain and (seen or not under(laps, "RedFlag").any()):
+        yield order
+    if driven.notna().all():
+        yield driven
+
+
+def _driven(laps: Laps) -> pd.Series:
+    """The time of each crossing by the lap times, if the car has all of them."""
+    car = laps["CarNumber"]
+    known = laps["LapTime"].notna() & laps["LapNumber"].eq(
+        laps.groupby("CarNumber").cumcount() + 1
+    )
+    total = laps["LapTime"].fillna(_ZERO).groupby(car).cumsum()
+    return total.where(known.groupby(car).cummin())
+
+
+def _shift(laps: Laps, times: pd.Series) -> pd.Timedelta | None:
+    """The time of day at the start: ``NaT`` if unknown, ``None`` if it varies.
+
+    One time of day can be wrong, two of them show that the times are.
+    """
+    hour = _time_of_day(laps)
+    shifts = ((hour - times) % _DAY).dropna()
+    if shifts.empty:
+        return pd.NaT
+    around = (shifts - shifts.iloc[0] + _DAY / 2) % _DAY
+    middle = around.median()
+    limit = _MINUTE if _to_the_minute(hour) else CLOCK_TOLERANCE
+    if (around - middle).abs().gt(limit).sum() > 1:
+        return None
+    return (middle + shifts.iloc[0] - _DAY / 2) % _DAY
+
+
+def _time_of_day(laps: Laps) -> pd.Series:
+    if "Hour" not in laps:  # removed by the user
+        return pd.Series(pd.NaT, index=laps.index, dtype="timedelta64[ns]")
+    return pd.to_timedelta((laps["Hour"] * 3_600_000).round(), unit="ms")
+
+
+def _to_the_minute(hour: pd.Series) -> bool:
+    return bool((hour.dropna() % _MINUTE).lt(pd.Timedelta(milliseconds=2)).all())
+
+
+def _completed(laps: Laps, times: pd.Series, shift: pd.Timedelta) -> pd.Series:
+    """The times, with those of other laps from the time of day and the lap times.
+
+    A time that they do not agree on, or that is not between those of the car around
+    it, stays unknown.
+    """
+    car, missing = laps["CarNumber"], times.isna()
+    if not missing.any():
+        return times
+    around = bounds(laps.assign(Time=times))
+    hour = _time_of_day(laps)
+    if _to_the_minute(hour):  # not precise enough
+        hour = hour.mask(hour.notna())
+    by_hour = around["After"] + (hour - shift - around["After"]) % _DAY
+    # From the last known crossing, as long as all the lap times are known.
+    follows = laps["LapNumber"].groupby(car).diff().eq(1) & laps["LapTime"].notna()
+    chain = [car, (~follows | ~missing).groupby(car).cumsum()]
+    lasted = laps["LapTime"].where(missing, _ZERO).fillna(_ZERO).groupby(chain).cumsum()
+    by_laps = times.groupby(chain).transform("first") + lasted
+    by_laps = by_laps.fillna(_driven(laps))
+    agreed = ~(by_hour - by_laps).abs().gt(CLOCK_TOLERANCE)
+    found = by_hour.fillna(by_laps).where(agreed)
+    return times.fillna(found.where(found.between(around["After"], around["Before"])))
+
+
+def crossing_order(laps: Laps) -> tuple[pd.Series, bool]:
+    """Like ``real_order``; lap times can also prove that the clock never stopped."""
+    order, certain = real_order(laps, laps)
+    if not certain and (real := in_real_time(laps)) is not None:
+        certain = not (real["Time"] - laps["Time"]).abs().gt(CLOCK_TOLERANCE).any()
+    return order, certain
 
 
 def ended_under_red(laps: Laps) -> bool:
@@ -106,20 +200,6 @@ def last_laps(laps: Laps) -> Laps:
     return ordered.drop_duplicates("CarNumber", keep="last")
 
 
-def is_unbroken(laps: Laps) -> bool:
-    """Whether every car has all its laps from the first one, with their times."""
-    numbers = laps.groupby("CarNumber")["LapNumber"].agg(["max", "nunique"])
-    whole = numbers["max"].eq(numbers["nunique"]).all()
-    return bool(whole and laps[["LapTime", "Time"]].notna().all(axis=None))
-
-
-def driven(laps: Laps) -> pd.Timedelta:
-    """The longest time of a car from its lap times, for the cars that have them all."""
-    cars = laps.groupby("CarNumber")
-    total = cars["LapTime"].sum()
-    return total[cars["LapTime"].count().eq(cars["LapNumber"].max())].max()
-
-
 def retired(results: SessionResults) -> set[str]:
     """The cars that the results say to have stopped before the end."""
     status = results["Status"].astype("string").str.strip().str.casefold()
@@ -127,16 +207,16 @@ def retired(results: SessionResults) -> set[str]:
     return set(results.loc[out, "CarNumber"].dropna())
 
 
-def end_is_timed(laps: Laps, retired: Collection[str] = ()) -> bool:
+def end_is_timed(laps: Laps, stopped: Collection[str] = ()) -> bool:
     """Whether the last crossing of the race is proven to have a time.
 
     The last lap of a car can lack one if the race went on, up to a chequered flag
-    whose time is known: the car ``retired``, or its flag was another one.
+    whose time is known: the car had ``stopped`` before, or its flag was another one.
     """
     last = last_laps(laps)
     flagged = laps.loc[under(laps, "Chequered"), "Time"].notna().any()
     earlier = last["TrackStatus"].notna() & ~under(last, "Chequered")
-    earlier |= last["CarNumber"].isin(retired)
+    earlier |= last["CarNumber"].isin(stopped)
     return bool((last["Time"].notna() | (earlier & flagged)).all())
 
 
@@ -156,7 +236,7 @@ def with_known_leaders(laps: Laps, *, in_class: bool) -> Laps:
     clock stopped and the laps do not prove the real order.
     """
     column = "PositionInClass" if in_class else "Position"
-    order, certain = real_order(laps, laps)
+    order, certain = crossing_order(laps)
     if not certain:
         return laps.assign(**{column: laps[column].mask(laps[column].notna())})
     if laps["Time"].notna().all():
