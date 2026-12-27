@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Lap positions and gaps, overall and in class, now follow the actual order at
+  the line when the time of day confirms that the session clock stopped.
+  A gap across a stoppage is left empty and breaks the line on the chart,
+  including in the race report. `Time` still holds the official session time.
+  If the order is doubtful, the session clock is used and a warning is logged.
+- Sessions cached by earlier versions need to be parsed again. This may require
+  a connection. For a local file, pass the source again.
+
 ## [0.8.1] - 2026-12-26
 
 ### Fixed

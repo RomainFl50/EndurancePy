@@ -133,6 +133,9 @@ its later laps are not in the report. Then come the sections, always in this ord
   another one in the legend to add it, with the mouse, a finger, or the keyboard (Tab,
   then Enter or Space). See
   [one class of a large field](plotting.md#one-class-of-a-large-field).
+- On the `gaps` charts, the line breaks where the gap is unknown. This includes
+  laps where the session clock stopped between the leader's crossing and the
+  car's crossing. See [positions and gaps](usage.md#positions-and-gaps).
 - On the `story` charts, a line shows the time of a car against an imaginary car on a
   steady pace. In a class, that car takes the median time of the class on every lap, and
   it starts and finishes level with the first car. With all the classes, it repeats the

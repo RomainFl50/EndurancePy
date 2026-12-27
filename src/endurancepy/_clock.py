@@ -6,6 +6,8 @@ from itertools import combinations
 
 import pandas as pd
 
+from endurancepy.logger import LOGGER
+
 CLOCK_TOLERANCE = pd.Timedelta(seconds=1)
 _DAY = pd.Timedelta(days=1)
 _ZERO = pd.Timedelta(0)
@@ -59,6 +61,26 @@ def ordering_times(laps: pd.DataFrame, used: pd.Series) -> tuple[pd.Series, bool
             doubtful = True
     doubtful |= _goes_back(timed, times.reindex(timed.index))
     return times.sort_index().set_axis(laps.index), not doubtful
+
+
+def crossing_order(laps: pd.DataFrame) -> tuple[pd.Series, bool]:
+    """Only rankable crossings can confirm or contradict a clock stoppage."""
+    ranked = laps["CarNumber"].notna() & laps["LapNumber"].gt(0) & laps["Time"].notna()
+    if not ranked.any():
+        return laps["Time"].where(ranked), True
+    seen = laps[ranked]
+    order, certain = ordering_times(seen, pd.Series(True, index=seen.index))
+    return order.reindex(laps.index), certain
+
+
+def warn_if_order_uncertain(certain: bool) -> None:
+    """Warn about the laps actually returned, including those from the cache."""
+    if not certain:
+        LOGGER.warning(
+            "The session clock may have stopped. The laps do not establish the "
+            "order of all crossings, so positions and gaps may be wrong around "
+            "the stoppage."
+        )
 
 
 def _clock_table(laps: pd.DataFrame) -> pd.DataFrame:

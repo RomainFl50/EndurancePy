@@ -19,6 +19,7 @@ from urllib.parse import quote, unquote, urlsplit
 
 import pandas as pd
 
+from endurancepy._clock import warn_if_order_uncertain
 from endurancepy.alkamel.clock import SessionClock, approximate_start
 from endurancepy.cache import Cache
 from endurancepy.exceptions import DataNotLoadedError, SessionNotAvailableError
@@ -355,6 +356,8 @@ class Session:
     #: Whether ``_results`` is the classification of the source, not an estimate.
     #: Set here so that a session pickled by an older version has it too.
     _results_published: bool = False
+    #: Whether the order at the line is reliable for the loaded laps.
+    _order_certain: bool = True
     #: The start, to within 12 hours, when the laps have no time of day.
     _start_hint: pd.Timestamp | None = None
     # Keep what discovery found separate from the caller's year and cache key.
@@ -481,24 +484,28 @@ class Session:
             weather_checked=self._weather_checked or source is not None,
             date=date,
         )
+        if laps:
+            warn_if_order_uncertain(self._order_certain)
 
     def _load_default(self, *, laps: bool, weather: bool) -> None:
         """Load from memory, else the parsed cache, else the public archive."""
         if laps and self._laps is None:
             self._restore()
         loaded = self._laps is not None or (not laps and self._results is not None)
-        if loaded and (self._weather_checked or not weather):
-            return
+        if not loaded or (weather and not self._weather_checked):
+            from endurancepy.events import _resolve_season
 
-        from endurancepy.events import _resolve_season
-
-        try:
-            season = self.default_season or _resolve_season(self.series, self.year)
-            self._load_via_discovery(season, laps=laps, weather=weather)
-        except SessionNotAvailableError as exc:
-            if not loaded:
-                raise
-            LOGGER.warning("Using the loaded session without weather: %s", exc)
+            try:
+                season = self.default_season or _resolve_season(self.series, self.year)
+                self._load_via_discovery(season, laps=laps, weather=weather)
+                return
+            except SessionNotAvailableError as exc:
+                if not loaded:
+                    raise
+                LOGGER.warning("Using the loaded session without weather: %s", exc)
+        # A weather refresh can replace the cached laps. Only warn if we kept them.
+        if laps:
+            warn_if_order_uncertain(self._order_certain)
 
     def _load_via_discovery(self, season: str, *, laps: bool, weather: bool) -> None:
         from endurancepy.alkamel import discovery
@@ -570,6 +577,8 @@ class Session:
             # As text, because a folder at 00:00 does mean midnight.
             date=start.isoformat() if start else None,
         )
+        if laps:
+            warn_if_order_uncertain(self._order_certain)
 
     def _load_sources(
         self,
@@ -594,9 +603,10 @@ class Session:
         results = None if replace_laps else self._results
         weather = None if replace_weather else self._weather_data
         clock = SessionClock() if loaded is None else self._clock
+        certain = True if loaded is None else self._order_certain
         if source is not None:
             raw = read_alkamel_csv(self._read_source(source))
-            loaded, clock = parse_laps(raw, session=self, date=date)
+            loaded, clock, certain = parse_laps(raw, session=self, date=date)
             LOGGER.info("Parsed %d laps", len(loaded))
         if results_source is not None:
             results = read_classification(
@@ -614,6 +624,7 @@ class Session:
             self._session_folder = archive.session if archive else None
         self._laps = loaded
         self._clock = clock
+        self._order_certain = certain
         self._results = results
         if results_source is not None:
             self._results_published = True
@@ -660,6 +671,7 @@ class Session:
                 if self._results is not None
                 else {},
                 "weather_checked": self._weather_checked,
+                "order_certain": self._order_certain,
                 "season": self._loaded_season,
                 "event_folder": self._event_folder,
                 "session_folder": self._session_folder,
@@ -690,9 +702,10 @@ class Session:
             if table is None:
                 return False
             tables[name] = table.copy()
-        if "laps" not in tables or "clock" not in info:
+        if "laps" not in tables or "clock" not in info or "order_certain" not in info:
             return False
         self._laps = Laps(tables["laps"], session=self)
+        self._order_certain = info["order_certain"]
         self._loaded_season = season
         self._event_folder = info.get("event_folder")
         self._session_folder = info.get("session_folder")

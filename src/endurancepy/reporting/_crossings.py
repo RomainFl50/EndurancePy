@@ -8,7 +8,11 @@ from __future__ import annotations
 
 import pandas as pd
 
-from endurancepy._clock import CLOCK_TOLERANCE
+from endurancepy._clock import (
+    CLOCK_TOLERANCE,
+    crossing_order,
+    warn_if_order_uncertain,
+)
 from endurancepy.core import Laps
 from endurancepy.track_status import status_for_flag
 
@@ -22,21 +26,29 @@ def under(laps: Laps, status: str) -> pd.Series:
     return seen.eq(status).fillna(False).astype(bool)
 
 
-def with_classes(laps: Laps, classes: pd.Series) -> Laps:
-    """A copy of the laps with other classes, and the order and gaps that follow."""
+def rerank(laps: Laps, classes: pd.Series, all_laps: Laps) -> Laps:
+    """Recompute positions and gaps after trimming laps or reconciling classes.
+
+    Even a lap after the flag can confirm a clock stoppage. Establish the order
+    on the full session, then keep only the crossings that count for the race.
+    """
     from endurancepy.alkamel.analysis import _derive_gaps, _derive_positions
 
     table = pd.DataFrame(laps).assign(Class=classes).reset_index(drop=True)
-    _derive_positions(table)
-    _derive_gaps(table)
+    order, certain = crossing_order(all_laps)
+    if laps.session is None or laps.session._order_certain:
+        warn_if_order_uncertain(certain)  # not yet said when the laps were loaded
+    order = order.loc[laps.index].reset_index(drop=True)
+    _derive_positions(table, order)
+    _derive_gaps(table, order)
     return Laps(table.astype(laps.dtypes.to_dict()), session=laps.session)
 
 
 def until_the_flag(laps: Laps) -> Laps:
-    """The laps of the race: those of a car after its first chequered flag are not."""
+    """Exclude laps after each car's first chequered flag, retaining the row indices."""
     flagged = laps[under(laps, "Chequered")].groupby("CarNumber")["LapNumber"].min()
     after = laps["LapNumber"] > laps["CarNumber"].map(flagged).astype("float64")
-    return with_classes(laps[~after], laps["Class"]) if after.any() else laps
+    return laps[~after] if after.any() else laps
 
 
 def bounds(laps: Laps) -> pd.DataFrame:

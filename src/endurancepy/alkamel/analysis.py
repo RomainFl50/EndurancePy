@@ -26,6 +26,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 import pandas as pd
 
+from endurancepy._clock import crossing_order, warn_if_order_uncertain
 from endurancepy._types import LAPS_COLUMNS, LAPS_COMPAT_COLUMNS, empty_column
 from endurancepy.alkamel.clock import (
     SessionClock,
@@ -73,13 +74,19 @@ def to_laps(
     duplicates raise ValueError. Positions and gaps require a car, a positive
     lap number and elapsed time. Class metrics also require a known class.
 
+    If a red flag stopped the session clock, they follow the real order of the
+    crossings when the time of day proves it, and a gap across the stoppage is
+    empty. Otherwise they follow the session clock, with a warning if it is doubtful.
+
     IsPersonalBest marks LAP_IMPROVEMENT 1, 2 or 3 (including the session
     best). A faster unmarked time remains in LapTime. It is missing on every lap
     when the file has no such column or leaves it blank.
 
     ``date`` fills LapStartDate, as in :func:`read_analysis`.
     """
-    return parse_laps(raw, session=session, date=date)[0]
+    laps, _, certain = parse_laps(raw, session=session, date=date)
+    warn_if_order_uncertain(certain)
+    return laps
 
 
 def parse_laps(
@@ -87,8 +94,8 @@ def parse_laps(
     *,
     session: Session | None = None,
     date: str | dt.date | None = None,
-) -> tuple[Laps, SessionClock]:
-    """:func:`to_laps`, with the start and the real duration of the session."""
+) -> tuple[Laps, SessionClock, bool]:
+    """Return laps, session timing and whether the crossing order is reliable."""
     near = approximate_start(date)
     n = len(raw)
     index = pd.RangeIndex(n)
@@ -168,13 +175,14 @@ def parse_laps(
     )
     _derive_sector_session_times(df)
     _derive_driver_change(df)
-    _derive_positions(df)
-    _derive_gaps(df)
+    order, certain = crossing_order(df)
+    _derive_positions(df, order)
+    _derive_gaps(df, order)
     _derive_accuracy(df, out_lap)
     df["LapStartDate"], clock = date_laps(df, df["_Clock"], precision, near)
 
     df = df.drop(columns=["_Pitted", "_Clock"])
-    return _finalize(df, session=session), clock
+    return _finalize(df, session=session), clock, certain
 
 
 def _derive_stints_and_pits(df: pd.DataFrame, *, has_crossings: bool) -> pd.Series:
@@ -222,17 +230,16 @@ def _derive_driver_change(df: pd.DataFrame) -> None:
     df["DriverChange"] = df.groupby("CarNumber")["DriverNumber"].transform(changed)
 
 
-def _derive_positions(df: pd.DataFrame) -> None:
-    """Reconstruct overall and in-class position at each line crossing."""
+def _derive_positions(df: pd.DataFrame, order: pd.Series) -> None:
+    """Rank each car at the line in the order given by ``crossing_order``."""
     # Keep only each car's latest crossing. Iterating tuples avoids repeated
     # scalar DataFrame access on long races.
-    crossings = df[["CarNumber", "LapNumber", "Time", "Class"]]
-    valid = crossings.dropna(subset=["CarNumber", "LapNumber", "Time"])
-    order = valid[valid["LapNumber"] > 0].sort_values("Time", kind="stable")
+    crossings = df[["CarNumber", "LapNumber"]].assign(Order=order, Class=df["Class"])
+    crossings = crossings[order.notna()].sort_values("Order", kind="stable")
     latest: dict[str, tuple[float, pd.Timedelta, str | None]] = {}
     position = np.full(len(df), np.nan)
     position_in_class = np.full(len(df), np.nan)
-    for idx, car, lap, time, cls in order.itertuples(name=None):
+    for idx, car, lap, time, cls in crossings.itertuples(name=None):
         if pd.isna(cls):
             cls = None
         latest[car] = lap, time, cls
@@ -250,18 +257,21 @@ def _derive_positions(df: pd.DataFrame) -> None:
     df["PositionInClass"] = position_in_class
 
 
-def _derive_gaps(df: pd.DataFrame) -> None:
+def _derive_gaps(df: pd.DataFrame, order: pd.Series) -> None:
     """Elapsed-time gap to the leader at equal lap count, overall and per class.
 
-    At each lap number the "leader" is the car with the smallest cumulative
-    ``Time`` for that many laps; the gap is this car's ``Time`` minus that
-    minimum (``0`` for the leader). The in-class variant compares within ``Class``.
+    The first car to complete a lap leads it. The difference in crossing times
+    is meaningful only if both cars have lost the same time to clock stoppages.
     """
-    time = df["Time"].where(df["CarNumber"].notna() & (df["LapNumber"] > 0))
-    leader = time.groupby(df["LapNumber"]).transform("min")
-    df["GapToLeader"] = time - leader
-    leader_in_class = time.groupby([df["LapNumber"], df["Class"]]).transform("min")
-    df["GapToLeaderInClass"] = time - leader_in_class
+    lost = order - df["Time"]
+
+    def gap(keys: list[pd.Series]) -> pd.Series:
+        leader = order.groupby(keys).transform("min")
+        lost_by_leader = lost.where(order.eq(leader)).groupby(keys).transform("min")
+        return (order - leader).where(lost.eq(lost_by_leader))
+
+    df["GapToLeader"] = gap([df["LapNumber"]])
+    df["GapToLeaderInClass"] = gap([df["LapNumber"], df["Class"]])
 
 
 def _derive_accuracy(df: pd.DataFrame, out_lap: pd.Series) -> None:

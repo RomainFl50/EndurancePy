@@ -290,6 +290,7 @@ def test_no_lap_or_no_flag_gives_an_empty_timeline(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     laps = _stopped(hour="")
+    caplog.clear()  # the positions are doubtful
     for empty in (
         Laps(),
         laps.assign(TrackStatus=" "),
