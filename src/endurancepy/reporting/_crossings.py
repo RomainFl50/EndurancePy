@@ -10,8 +10,7 @@ import pandas as pd
 
 from endurancepy._clock import (
     CLOCK_TOLERANCE,
-    crossing_order,
-    warn_if_order_uncertain,
+    real_order,
 )
 from endurancepy.core import Laps
 from endurancepy.track_status import status_for_flag
@@ -35,9 +34,7 @@ def rerank(laps: Laps, classes: pd.Series, all_laps: Laps) -> Laps:
     from endurancepy.alkamel.analysis import _derive_gaps, _derive_positions
 
     table = pd.DataFrame(laps).assign(Class=classes).reset_index(drop=True)
-    order, certain = crossing_order(all_laps)
-    if laps.session is None or laps.session._order_certain:
-        warn_if_order_uncertain(certain)  # not yet said when the laps were loaded
+    order, _ = real_order(all_laps, all_laps)
     order = order.loc[laps.index].reset_index(drop=True)
     _derive_positions(table, order)
     _derive_gaps(table, order)
@@ -117,15 +114,28 @@ def end_is_timed(laps: Laps) -> bool:
     return bool((last["Time"].notna() | earlier).all())
 
 
+def lost_at_the_end(laps: Laps) -> pd.Series:
+    """What the session clock had lost when each car ended its last lap."""
+    order, _ = real_order(laps, laps)
+    last = last_laps(laps)
+    lost = (order - laps["Time"]).loc[last.index]
+    return lost.set_axis(last["CarNumber"])
+
+
 def with_known_leaders(laps: Laps, *, in_class: bool) -> Laps:
     """The laps without the positions of those whose first car is not certain.
 
     A car without a time on a lap may have ended it first, unless its previous time is
-    already later than the first known one.
+    already later than the first known one. No first car is certain if the session
+    clock stopped and the laps do not prove the real order.
     """
+    column = "PositionInClass" if in_class else "Position"
+    order, certain = real_order(laps, laps)
+    if not certain:
+        return laps.assign(**{column: laps[column].mask(laps[column].notna())})
     if laps["Time"].notna().all():
         return laps
-    column = "PositionInClass" if in_class else "Position"
+    laps = laps.assign(Time=order.astype(laps["Time"].dtype))
     keys = [laps["LapNumber"], laps["Class"].fillna("")][: 1 + in_class]
     first = laps["Time"].groupby(keys).transform("min")
     after = bounds(laps)["After"].where(laps["Time"].isna())

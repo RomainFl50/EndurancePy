@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from itertools import combinations
+from typing import Any
 
 import pandas as pd
 
@@ -13,6 +14,8 @@ _DAY = pd.Timedelta(days=1)
 _ZERO = pd.Timedelta(0)
 #: Longer session or lap times are errors, and could overflow.
 _LONGEST = pd.Timedelta(days=30)
+#: What tells the real order of the crossings.
+_CLOCK_COLUMNS = ("CarNumber", "LapNumber", "Time", "LapTime", "Hour")
 
 
 def cumulative_offset(car: pd.Series, gap: pd.Series) -> pd.Series:
@@ -81,6 +84,62 @@ def warn_if_order_uncertain(certain: bool) -> None:
             "order of all crossings, so positions and gaps may be wrong around "
             "the stoppage."
         )
+
+
+def real_order(laps: pd.DataFrame, source: Any) -> tuple[pd.Series, bool]:
+    """Times that sort ``laps`` in their real order, and whether it is certain.
+
+    ``laps`` come from ``source``: a session, its laps or a plain table. Some of the
+    laps can prove less than all of them, so those of the session decide when they
+    include these ones. A doubt that the load has not told is logged. ``Time`` must
+    hold durations.
+    """
+    crossings = pd.DataFrame(
+        {name: laps[name].array if name in laps else None for name in _CLOCK_COLUMNS},
+        index=laps.index,
+    )
+    for name in ("LapNumber", "Hour"):
+        numbers = pd.to_numeric(crossings[name], errors="coerce")
+        crossings[name] = numbers.astype("float64")
+    session = getattr(source, "session", source)
+    if getattr(session, "_laps", None) is not None:
+        times, certain = _session_order(session)
+        own = _rankable(crossings)
+        rows = times.index.get_indexer(_crossing_key(own))
+        if (rows >= 0).all():
+            if not certain and session._order_certain:
+                warn_if_order_uncertain(certain)  # the laps were edited after the load
+                session._order_certain = False
+            found = pd.Series(times.array[rows], index=own.index)
+            return found.reindex(crossings.index).fillna(crossings["Time"]), certain
+    order, certain = crossing_order(crossings)
+    warn_if_order_uncertain(certain)
+    return order.fillna(crossings["Time"]), certain
+
+
+def _session_order(session: Any) -> tuple[pd.Series, bool]:
+    """The real order of the crossings of a session, computed again if they change."""
+    laps = session._laps
+    known = laps[[name for name in _CLOCK_COLUMNS if name in laps]]
+    hashes = pd.util.hash_pandas_object(pd.DataFrame(known), index=False)
+    state = (len(known.columns), hashes.to_numpy().tobytes())
+    if session._order is None or session._order[0] != state:
+        order, certain = crossing_order(laps)
+        lines = _rankable(laps.astype({"LapNumber": "float64"}))
+        times = order.loc[lines.index].set_axis(_crossing_key(lines))
+        session._order = state, times[~times.index.duplicated()], certain
+    _, times, certain = session._order
+    return times, certain
+
+
+def _rankable(laps: pd.DataFrame) -> pd.DataFrame:
+    known = laps[["CarNumber", "LapNumber", "Time"]].notna().all(axis=1)
+    return laps[known & laps["LapNumber"].gt(0)]
+
+
+def _crossing_key(laps: pd.DataFrame) -> pd.MultiIndex:
+    columns = [laps["CarNumber"].astype("object"), laps["LapNumber"], laps["Time"]]
+    return pd.MultiIndex.from_arrays(columns)
 
 
 def _clock_table(laps: pd.DataFrame) -> pd.DataFrame:

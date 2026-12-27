@@ -358,6 +358,8 @@ class Session:
     _results_published: bool = False
     #: Whether the order at the line is reliable for the loaded laps.
     _order_certain: bool = True
+    #: The real order of the laps: ``_clock`` keeps it while they do not change.
+    _order: tuple[Any, pd.Series, bool] | None = None
     #: The start, to within 12 hours, when the laps have no time of day.
     _start_hint: pd.Timestamp | None = None
     # Keep what discovery found separate from the caller's year and cache key.

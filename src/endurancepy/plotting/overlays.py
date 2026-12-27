@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 import pandas as pd
 
+from endurancepy._clock import real_order
 from endurancepy.plotting._common import (
     _has_columns,
     _laps_frame,
@@ -30,6 +31,18 @@ _NEUTRAL_STATUS: dict[str, tuple[str, str]] = {
 }
 
 
+def _in_order(source: Any) -> pd.DataFrame:
+    """The laps of ``source`` with ``_order``, the times that sort them, if known.
+
+    Every lap can help to prove the real order: find it before leaving some out.
+    """
+    frame = _laps_frame(source)
+    if not _has_columns(frame, "CarNumber", "LapNumber", "Time"):
+        return frame
+    frame["Time"] = _to_timedelta_series(frame["Time"])
+    return frame.assign(_order=real_order(frame, source)[0].array)
+
+
 def _leader_crossings(frame: pd.DataFrame) -> pd.DataFrame | None:
     """The first crossing of each lap; ``None`` without any elapsed time.
 
@@ -38,10 +51,11 @@ def _leader_crossings(frame: pd.DataFrame) -> pd.DataFrame | None:
     """
     if "Time" not in frame.columns:
         return None
-    elapsed = _to_timedelta_series(frame["Time"])
-    if elapsed.isna().all():
+    column = "_order" if "_order" in frame.columns else "Time"
+    order = _to_timedelta_series(frame[column])
+    if order.isna().all():
         return None
-    ordered = frame.assign(_elapsed=elapsed).sort_values("_elapsed", kind="mergesort")
+    ordered = frame.assign(_order=order).sort_values("_order", kind="mergesort")
     return ordered.drop_duplicates("LapNumber").sort_values("LapNumber")
 
 
@@ -68,7 +82,7 @@ def add_track_status(fig: go.Figure, source: Any) -> go.Figure:
     is the most frequent one. A no-op when no flags are present (e.g. older
     seasons). Returns ``fig`` for chaining.
     """
-    frame = _laps_frame(source)
+    frame = _in_order(source)
     if frame.empty or not _has_columns(frame, "LapNumber", "TrackStatus"):
         return fig
     flags = frame.dropna(subset=["LapNumber", "TrackStatus"]).copy()
@@ -131,7 +145,7 @@ def add_day_night(
     have completed it at night. A no-op when ``Hour`` is absent or the race ran
     entirely in daylight. Returns ``fig`` for chaining.
     """
-    frame = _laps_frame(source)
+    frame = _in_order(source)
     if frame.empty or not _has_columns(frame, "LapNumber", "Hour"):
         return fig
     hours = frame.dropna(subset=["LapNumber", "Hour"])

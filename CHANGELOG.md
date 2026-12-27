@@ -14,6 +14,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   A gap across a stoppage is left empty and breaks the line on the chart,
   including in the race report. `Time` still holds the official session time.
   If the order is doubtful, the session clock is used and a warning is logged.
+- Estimated results, `battles`, the flag and night bands and the order of the
+  highlighted cars follow the same rule. Two cars on either side of a stoppage are
+  not in a battle, and have no gap in the estimated order of the race report.
+- When the order is doubtful, the race report says so and no longer counts the
+  laps led.
 - Sessions cached by earlier versions need to be parsed again. This may require
   a connection. For a local file, pass the source again.
 
