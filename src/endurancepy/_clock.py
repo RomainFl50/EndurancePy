@@ -14,8 +14,8 @@ _DAY = pd.Timedelta(days=1)
 _ZERO = pd.Timedelta(0)
 #: Longer session or lap times are errors, and could overflow.
 _LONGEST = pd.Timedelta(days=30)
-#: What tells the real order of the crossings.
-_CLOCK_COLUMNS = ("CarNumber", "LapNumber", "Time", "LapTime", "Hour")
+#: A larger lap number or time of day is an error, and could overflow.
+_LARGEST = 1_000_000
 
 
 def cumulative_offset(car: pd.Series, gap: pd.Series) -> pd.Series:
@@ -91,55 +91,99 @@ def real_order(laps: pd.DataFrame, source: Any) -> tuple[pd.Series, bool]:
 
     ``laps`` come from ``source``: a session, its laps or a plain table. Some of the
     laps can prove less than all of them, so those of the session decide when they
-    include these ones. A doubt that the load has not told is logged. ``Time`` must
-    hold durations.
+    include these ones, unchanged. A doubt is logged once per session.
+
+    A row that is not a lap of a known car has its own time, or none if the clock
+    stopped: nothing then tells its place.
     """
-    crossings = pd.DataFrame(
-        {name: laps[name].array if name in laps else None for name in _CLOCK_COLUMNS},
-        index=laps.index,
-    )
-    for name in ("LapNumber", "Hour"):
-        numbers = pd.to_numeric(crossings[name], errors="coerce")
-        crossings[name] = numbers.astype("float64")
+    crossings = _crossings(laps)
     session = getattr(source, "session", source)
-    if getattr(session, "_laps", None) is not None:
-        times, certain = _session_order(session)
-        own = _rankable(crossings)
-        rows = times.index.get_indexer(_crossing_key(own))
-        if (rows >= 0).all():
-            if not certain and session._order_certain:
-                warn_if_order_uncertain(certain)  # the laps were edited after the load
-                session._order_certain = False
-            found = pd.Series(times.array[rows], index=own.index)
-            return found.reindex(crossings.index).fillna(crossings["Time"]), certain
-    order, certain = crossing_order(crossings)
-    warn_if_order_uncertain(certain)
-    return order.fillna(crossings["Time"]), certain
+    session = getattr(session, "_order_from", None) or session
+    found = None
+    if getattr(session, "_laps", None) is None:
+        session = None
+    else:
+        found = _order_in_session(crossings, session)
+    order, certain = found or _order_of(crossings)
+    if not certain and (
+        session is None or (session._order_certain and not session._order_warned)
+    ):
+        warn_if_order_uncertain(certain)
+        if session is not None:
+            session._order_warned = True
+    return order.set_axis(laps.index), certain
 
 
-def _session_order(session: Any) -> tuple[pd.Series, bool]:
-    """The real order of the crossings of a session, computed again if they change."""
-    laps = session._laps
-    known = laps[[name for name in _CLOCK_COLUMNS if name in laps]]
-    hashes = pd.util.hash_pandas_object(pd.DataFrame(known), index=False)
-    state = (len(known.columns), hashes.to_numpy().tobytes())
+def _order_in_session(
+    crossings: pd.DataFrame, session: Any
+) -> tuple[pd.Series, bool] | None:
+    """The order of ``crossings`` among the laps of a session, if it has them all.
+
+    The order of the session is kept as long as its laps do not change.
+    """
+    whole = _crossings(session._laps)
+    rows = _row_hashes(whole)
+    state = rows.tobytes()
     if session._order is None or session._order[0] != state:
-        order, certain = crossing_order(laps)
-        lines = _rankable(laps.astype({"LapNumber": "float64"}))
-        times = order.loc[lines.index].set_axis(_crossing_key(lines))
-        session._order = state, times[~times.index.duplicated()], certain
-    _, times, certain = session._order
-    return times, certain
+        order, certain = _order_of(whole)
+        order = order.set_axis(rows)
+        session._order = state, order[~order.index.duplicated()], certain
+    _, order, certain = session._order
+    found = order.index.get_indexer(pd.Index(_row_hashes(crossings)))
+    if (found < 0).any():
+        return None
+    return pd.Series(order.array[found], index=crossings.index), certain
 
 
-def _rankable(laps: pd.DataFrame) -> pd.DataFrame:
-    known = laps[["CarNumber", "LapNumber", "Time"]].notna().all(axis=1)
-    return laps[known & laps["LapNumber"].gt(0)]
+def _order_of(crossings: pd.DataFrame) -> tuple[pd.Series, bool]:
+    order, certain = crossing_order(crossings)
+    moved = (order - crossings["Time"]).fillna(_ZERO).ne(_ZERO).any()
+    return order if moved else crossings["Time"], certain
 
 
-def _crossing_key(laps: pd.DataFrame) -> pd.MultiIndex:
-    columns = [laps["CarNumber"].astype("object"), laps["LapNumber"], laps["Time"]]
-    return pd.MultiIndex.from_arrays(columns)
+def _crossings(laps: pd.DataFrame) -> pd.DataFrame:
+    """What tells the order of the laps, with a new index.
+
+    What is not a number or a duration is missing: any table can be passed.
+    """
+
+    def column(name: str) -> pd.Series:
+        values = laps[name].array if name in laps else None
+        return pd.Series(
+            values, index=range(len(laps)), dtype=None if name in laps else "object"
+        )
+
+    def number(name: str) -> pd.Series:
+        values = column(name)
+        if values.dtype.kind in "mM":
+            return pd.Series(float("nan"), index=values.index)
+        values = pd.to_numeric(values, errors="coerce").astype("float64")
+        return values.where(values.abs() < _LARGEST)
+
+    def duration(name: str) -> pd.Series:
+        values = column(name)
+        try:
+            values = pd.to_timedelta(values, errors="coerce")
+        except TypeError:  # dates, which is also what a column of NaT can hold
+            values = pd.Series(None, index=values.index, dtype="timedelta64[ns]")
+        return values.astype("timedelta64[ns]")
+
+    car = column("CarNumber")
+    return pd.DataFrame(
+        {
+            "CarNumber": car.astype("object").where(car.notna(), None),
+            "LapNumber": number("LapNumber"),
+            "Time": duration("Time"),
+            "LapTime": duration("LapTime"),
+            "Hour": number("Hour"),
+        }
+    )
+
+
+def _row_hashes(crossings: pd.DataFrame) -> Any:
+    cars = crossings["CarNumber"].fillna("").astype(str)
+    table = crossings.assign(CarNumber=cars)
+    return pd.util.hash_pandas_object(table, index=False).to_numpy()
 
 
 def _clock_table(laps: pd.DataFrame) -> pd.DataFrame:

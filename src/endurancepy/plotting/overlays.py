@@ -39,7 +39,6 @@ def _in_order(source: Any) -> pd.DataFrame:
     frame = _laps_frame(source)
     if not _has_columns(frame, "CarNumber", "LapNumber", "Time"):
         return frame
-    frame["Time"] = _to_timedelta_series(frame["Time"])
     return frame.assign(_order=real_order(frame, source)[0].array)
 
 

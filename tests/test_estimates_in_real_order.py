@@ -118,6 +118,77 @@ def test_laps_edited_in_place_change_the_order() -> None:
     assert ep.battles(session, within=11, min_laps=1)["ToLap"].tolist() == [3]
 
 
+# -- any table can be passed --------------------------------------------------
+@pytest.mark.parametrize("plain", [False, True])
+def test_a_repeated_index_changes_nothing(plain: bool) -> None:
+    laps = _load(stops=()).laps.pick_laps(3).copy()
+    laps.loc[laps["CarNumber"] == "1", "Time"] = pd.NaT
+    laps.index = pd.Index([1, 1, 3, 4])
+    table = pd.DataFrame(laps) if plain else laps
+    assert from_laps(table)["CarNumber"].tolist() == ["2", "3", "4", "1"]
+
+
+def test_a_session_can_have_a_repeated_index() -> None:
+    session = _load()
+    session.laps.index = pd.Index([0] * len(session.laps))
+    assert session.results["CarNumber"].tolist() == ["1", "2", "3", "4"]
+    assert ep.battles(session, within=11, min_laps=1)["ToLap"].tolist() == [2]
+    assert read_race(session).results["CarNumber"].tolist() == ["1", "2", "3", "4"]
+
+
+def test_a_copy_keeps_its_own_order_after_a_reload() -> None:
+    ordinary = {
+        **SHORT,
+        "3": ("H", (150, 280, 290)),
+        "4": ("G", (155, 295, 318)),
+    }
+    session = _load(cars=ordinary, stops=())
+    old = session.laps.copy()
+    expected = ["3", "1", "4", "2"]
+    assert from_laps(old)["CarNumber"].tolist() == expected
+    session.load(source=_csv(SHORT))
+    assert from_laps(old)["CarNumber"].tolist() == expected
+    assert session.results["CarNumber"].tolist() == ["1", "2", "3", "4"]
+
+
+def test_a_lap_without_a_class_still_proves_the_order(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    laps = pd.DataFrame(_load().laps)
+    laps.loc[laps["CarNumber"].eq("4"), "Class"] = pd.NA
+    table = ep.battles(laps, within=15, min_laps=1)
+    assert table[["CarA", "CarB", "ToLap"]].to_numpy().tolist() == [["1", "2", 2]]
+    assert not _warnings(caplog)
+
+
+@pytest.mark.parametrize(
+    "columns",
+    [{"Hour": pd.NaT}, {"Hour": "bad"}, {"Hour": 1e300}, {"LapTime": "bad"}],
+    ids=str,
+)
+def test_an_unusable_column_proves_nothing(columns: dict[str, object]) -> None:
+    laps = pd.DataFrame(_load(stops=()).laps).assign(**columns)
+    if "LapTime" not in columns:
+        assert from_laps(laps)["CarNumber"].tolist() == ["1", "2", "3", "4"]
+    assert len(ep.battles(laps, within=11, min_laps=1)) == 1
+
+
+def test_lap_numbers_can_be_texts() -> None:
+    session = _load()
+    session._laps = session.laps.assign(LapNumber=session.laps["LapNumber"].astype(str))
+    assert from_laps(session.laps)["CarNumber"].tolist() == ["1", "2", "3", "4"]
+
+
+def test_a_changed_selection_does_not_repeat_the_warning(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    laps = _load(hour="").laps.pick_classes("H")
+    laps.loc[laps["CarNumber"].eq("1"), "CarNumber"] = "11"
+    from_laps(laps)
+    ep.battles(laps)
+    assert _warnings(caplog) == 1
+
+
 # -- the charts ---------------------------------------------------------------
 def test_the_bands_follow_the_real_leader() -> None:
     go = pytest.importorskip("plotly.graph_objects")
@@ -129,6 +200,16 @@ def test_the_bands_follow_the_real_leader() -> None:
     # The leader ends lap 3 at 13:05, cars 3 and 4 after 14:06.
     night = add_day_night(go.Figure(), session, night_start=14, night_end=15)
     assert not night.layout.shapes
+
+
+def test_a_crossing_without_a_car_has_no_place_after_a_stoppage() -> None:
+    go = pytest.importorskip("plotly.graph_objects")
+    from endurancepy.plotting import add_track_status
+
+    # It comes after the restart, at 291 seconds on the reset clock.
+    unnamed = ";H;3;01:02:00;00:04:51;14:06:11;SC"
+    figure = add_track_status(go.Figure(), _load(extra=(unnamed,)))
+    assert not figure.layout.shapes
 
 
 def test_the_highlighted_cars_are_the_first_ones() -> None:
@@ -152,14 +233,33 @@ def test_the_report_estimates_the_real_order() -> None:
 
 
 def test_an_untimed_lap_is_compared_in_real_time() -> None:
-    session = ep.get_session(2024, "WEC", "Lac d'Ambre", "Race")
-    session.load(source=_csv(SHORT))
+    session = _load(cars={**SHORT, "5": ("G", (155, 296, 3999))})
     untimed = session.laps["CarNumber"].eq("4") & session.laps["LapNumber"].eq(3)
     session.laps.loc[untimed, "Time"] = pd.NaT
     # Car 4 ended lap 2 at 295: after 290, the reset time of car 3, but before 300.
-    laps = with_known_leaders(read_race(session).laps, in_class=False)
-    third = laps[laps["LapNumber"].eq(3)]
-    assert third["Position"].isna().all()
+    race = read_race(session).laps
+    laps = with_known_leaders(race, in_class=False)
+    assert laps.loc[laps["LapNumber"].eq(3), "Position"].isna().all()
+    assert laps.loc[laps["LapNumber"].lt(3), "Position"].notna().all()
+    pd.testing.assert_series_equal(laps["Time"], race["Time"])
+
+
+def test_the_charts_of_the_report_use_the_laps_after_the_flag(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    go = pytest.importorskip("plotly.graph_objects")
+    from endurancepy.plotting import add_track_status
+    from endurancepy.plotting._common import _prep
+    from endurancepy.plotting._highlight import _finishing_order
+    from endurancepy.reporting._charts import chart_laps
+
+    race = read_race(_load(flags={("4", 2): "FF", ("3", 3): "SC"}))
+    charts = chart_laps(race)
+    assert _finishing_order(charts, _prep(charts))[:2] == ["1", "2"]
+    assert not add_track_status(
+        go.Figure(), charts[charts["LapNumber"].eq(3)]
+    ).layout.shapes
+    assert not _warnings(caplog)
 
 
 def test_the_report_does_not_count_the_laps_led_without_a_proof() -> None:

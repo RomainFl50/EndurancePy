@@ -46,6 +46,7 @@ def chart_laps(race: Race) -> Laps:
     if the report uses one.
     """
     view = copy.copy(race.session)
+    view._order_from = race.session  # the laps after the flag can prove the order
     view._results_published = race.published
     numbered = race.results[race.results["CarNumber"].notna()]
     view._results = _escaped(numbered) if race.published else None

@@ -18,7 +18,6 @@ from endurancepy.plotting._common import (
     _clean_car_series,
     _clean_class_series,
     _is_flag,
-    _to_timedelta_series,
 )
 from endurancepy.plotting.colors import _DASHES, _HIGHLIGHT_COLORS
 
@@ -138,8 +137,7 @@ def _finishing_order(source: Any, frame: pd.DataFrame) -> list[str]:
     class_of = _class_by_car(frame)
     order: Any = pd.NaT
     if "Time" in frame.columns:
-        timed = frame.assign(Time=_to_timedelta_series(frame["Time"]))
-        order = real_order(timed, source)[0].array
+        order = real_order(frame, source)[0].array
     last = (
         frame[["_car", "LapNumber"]]
         .assign(_order=order)

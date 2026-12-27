@@ -146,8 +146,8 @@ cache. The tables, the charts and the report log it too when laps edited after t
 no longer establish the order. A stop that leaves no evidence in the laps can go undetected.
 
 Estimated results, `battles`, the flag and night bands and the order of the
-highlighted cars follow the same rule. Two cars that crossed the line on either
-side of a stoppage are not in a battle.
+highlighted cars follow the same rule. If the stoppage is proven, two cars
+that crossed the line on either side of it are not in a battle.
 
 ### Dates and duration
 

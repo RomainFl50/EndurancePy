@@ -135,9 +135,9 @@ def with_known_leaders(laps: Laps, *, in_class: bool) -> Laps:
         return laps.assign(**{column: laps[column].mask(laps[column].notna())})
     if laps["Time"].notna().all():
         return laps
-    laps = laps.assign(Time=order.astype(laps["Time"].dtype))
+    timed = laps.assign(Time=order.astype(laps["Time"].dtype))
     keys = [laps["LapNumber"], laps["Class"].fillna("")][: 1 + in_class]
-    first = laps["Time"].groupby(keys).transform("min")
-    after = bounds(laps)["After"].where(laps["Time"].isna())
+    first = timed["Time"].groupby(keys).transform("min")
+    after = bounds(timed)["After"].where(laps["Time"].isna())
     doubtful = after.groupby(keys).transform("min") < first
     return laps.assign(**{column: laps[column].mask(doubtful)})

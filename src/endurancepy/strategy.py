@@ -444,12 +444,10 @@ def battles(
     splits a battle in two.
 
     The session clock can stop during a red flag. Two cars that crossed the line on
-    either side of the stoppage are not compared, as far as the laps prove it.
+    either side of the stoppage are not compared, if the laps prove their order.
     """
     keys = ["LapNumber", "Class"] if in_class else ["LapNumber"]
-    laps = _typed_laps(
-        source, required=("CarNumber", "Time", *keys), optional=("LapTime", "Hour")
-    )
+    laps = _typed_laps(source, required=("CarNumber", "Time", *keys))
     if laps is None or laps.empty:
         return _empty(_BATTLE_DTYPES)
 
@@ -457,8 +455,10 @@ def battles(
     cars = sorted(laps["CarNumber"].unique(), key=_car_key)
     rank = {car: i for i, car in enumerate(cars)}
     laps = laps.assign(_Car=laps["CarNumber"].map(rank).astype("int64"))
-    order, _ = real_order(laps, source)
-    laps = laps.assign(_Order=order, _Lost=order - laps["Time"])
+    # A lap without a class can still prove the order: ask with all of them.
+    order = real_order(_laps_frame(source), source)[0].reset_index(drop=True)
+    laps = laps.assign(_Order=order.loc[laps.index])
+    laps["_Lost"] = laps["_Order"] - laps["Time"]
     laps = laps.sort_values([*keys, "_Order", "_Car"])
     laps = laps.drop_duplicates(["CarNumber", "LapNumber"])
 
