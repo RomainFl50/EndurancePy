@@ -93,7 +93,8 @@ def real_order(laps: pd.DataFrame, source: Any) -> tuple[pd.Series, bool]:
 
     ``laps`` come from ``source``: a session, its laps or a plain table. Some of the
     laps can prove less than all of them, so those of the session decide when they
-    include these ones, unchanged. A doubt is logged once per session.
+    include these ones, unchanged. Another table can hold several sessions: a lap has
+    to confirm each stoppage. A doubt is logged once per session.
 
     A row that is not a lap of a known car has its own time, or none if the clock
     stopped: nothing then tells its place.
@@ -106,9 +107,12 @@ def real_order(laps: pd.DataFrame, source: Any) -> tuple[pd.Series, bool]:
         session = None
     else:
         found = _order_in_session(crossings, session)
-    if found is None and _is_repeated(crossings):
-        found = crossings["Time"], True  # several sessions, with a clock each
-    order, certain = found or _order_of(crossings)
+    if found is None:
+        order, certain = _order_of(crossings)
+        if not _is_confirmed(crossings, order):
+            order, certain = crossings["Time"], False
+    else:
+        order, certain = found
     if not certain and (
         session is None or (session._order_certain and not session._order_warned)
     ):
@@ -139,11 +143,29 @@ def _order_in_session(
     return pd.Series(order.array[found], index=crossings.index), certain
 
 
-def _is_repeated(crossings: pd.DataFrame) -> bool:
-    """Whether a car ends the same lap at several times."""
-    keys = ["CarNumber", "LapNumber"]
-    known = crossings[[*keys, "Time"]].dropna().drop_duplicates()
-    return bool(known.duplicated(keys).any())
+def _is_confirmed(crossings: pd.DataFrame, order: pd.Series) -> bool:
+    """Whether a lap of a car goes through each stoppage, and lasted as long.
+
+    Two sessions in one table also have clocks that differ, but no such lap.
+    """
+    if order.equals(crossings["Time"]):
+        return True
+    known = crossings["LapNumber"].gt(0) & crossings["CarNumber"].notna()
+    known &= crossings["Time"].between(-_LONGEST, _LONGEST)
+    laps = crossings[known].assign(Order=order[known])
+    laps["Lost"] = laps["Order"] - laps["Time"]
+    laps = laps.sort_values(["CarNumber", "LapNumber"], kind="stable")
+    before = laps.groupby("CarNumber")[["LapNumber", "Order", "Lost"]].shift()
+    lasted = (laps["LapTime"] - (laps["Order"] - before["Order"])).abs()
+    through = laps["LapNumber"].eq(before["LapNumber"] + 1) & lasted.le(CLOCK_TOLERANCE)
+    jumps = pd.DataFrame({"From": before["Lost"], "To": laps["Lost"]})[through]
+    levels = laps["Lost"].drop_duplicates().sort_values()
+    reached = set(levels.iloc[:1])
+    for level in levels.iloc[1:]:
+        if not jumps.loc[jumps["To"].eq(level), "From"].isin(reached).any():
+            return False
+        reached.add(level)
+    return True
 
 
 def _order_of(crossings: pd.DataFrame) -> tuple[pd.Series, bool]:
@@ -179,12 +201,13 @@ def _crossings(laps: pd.DataFrame) -> pd.DataFrame:
     def duration(name: str) -> pd.Series:
         values = column(name)
         if values.dtype.kind == "f":  # nanoseconds
+            values = values.astype("float64")
             values = values.where(values.abs() < _LARGEST_DURATION)
         try:
-            values = pd.to_timedelta(values, errors="coerce")
-        except TypeError:  # dates, which is also what a column of NaT can hold
-            values = pd.Series(None, index=values.index, dtype="timedelta64[ns]")
-        return values.astype("timedelta64[ns]")
+            return pd.to_timedelta(values, errors="coerce").astype("timedelta64[ns]")
+        except (TypeError, ValueError, OverflowError):
+            # Too long, or dates, which is also what a column of NaT can hold.
+            return pd.Series(None, index=values.index, dtype="timedelta64[ns]")
 
     car, lap_time = column("CarNumber"), duration("LapTime")
     return pd.DataFrame(

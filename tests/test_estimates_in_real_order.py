@@ -202,8 +202,44 @@ def test_two_sessions_have_a_clock_each(caplog: pytest.LogCaptureFixture) -> Non
     caplog.clear()
     both = pd.concat(tables, ignore_index=True)
     assert both["Time"].dt.total_seconds().tolist() == [300, 320, 290, 310]
+    # Nothing tells them from a stoppage: the clock decides, with a warning.
     assert from_laps(both)["CarNumber"].tolist() == ["2", "1", "3"]
-    assert not _warnings(caplog)
+    assert _warnings(caplog) == 1
+
+
+@pytest.mark.parametrize("laps", [[3], [2, 3], [1, 2, 3]])
+def test_two_sessions_without_a_common_car(laps: list[int]) -> None:
+    first = _load(cars={"1": SHORT["1"], "2": SHORT["2"]}, stops=())
+    cars = {"4": ("H", (100, 195, 290)), "3": ("H", (110, 205, 310))}
+    second = pd.DataFrame(_load(cars=cars, stops=()).laps)
+    second["Hour"] += 1
+    both = pd.concat([pd.DataFrame(first.laps), second])
+    both = both[both["LapNumber"].isin(laps)]
+    assert from_laps(both)["CarNumber"].tolist() == ["4", "1", "3", "2"]
+
+
+def test_two_stoppages_are_confirmed_one_by_one() -> None:
+    cars = {
+        "1": ("H", (100, 200, 300, 3990, 4100, 9000)),
+        "2": ("H", (110, 210, 320, 4000, 4110, 9010)),
+        "3": ("H", (150, 290, 3995, 4115, 9005, 9150)),
+    }
+    laps = pd.DataFrame(_load(cars=cars, stops=((330, 3680), (4120, 4900))).laps)
+    assert from_laps(laps)["CarNumber"].tolist() == ["1", "2", "3"]
+
+
+def test_a_repeated_lap_zero_changes_nothing() -> None:
+    zero = ("1;H;0;;00:00:01;13:00:01;GF", "1;H;0;;00:00:02;13:00:02;GF")
+    laps = pd.DataFrame(_load(extra=zero).laps)
+    assert from_laps(laps)["CarNumber"].tolist() == ["1", "2", "3", "4"]
+
+
+@pytest.mark.parametrize("dtype", ["Float64", "Float32", "object"])
+def test_an_infinite_lap_time_is_ignored(dtype: str) -> None:
+    laps = pd.DataFrame(_load(stops=()).laps)
+    values = [float("inf"), *[None] * (len(laps) - 1)]
+    laps["LapTime"] = pd.Series(values, index=laps.index, dtype=dtype)
+    assert ep.battles(laps, within=11, min_laps=1)["ToLap"].tolist() == [2]
 
 
 def test_a_session_given_with_a_plain_table_proves_its_order(

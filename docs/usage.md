@@ -147,7 +147,8 @@ no longer establish the order. A stop that leaves no evidence in the laps can go
 
 Estimated results, `battles`, the flag and night bands and the order of the
 highlighted cars follow the same rule. If the stoppage is proven, two cars
-that crossed the line on either side of it are not in a battle.
+that crossed the line on either side of it are not in a battle. Pass a session or
+its laps rather than a plain `DataFrame`: some of the laps alone can lack the proof.
 
 ### Dates and duration
 
