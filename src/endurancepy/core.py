@@ -623,6 +623,7 @@ class Session:
 
         if loaded is not self._laps:
             self._track_status = None
+            self._order_warned = False
         # Tables that stay keep the name and the date of the session they come from.
         if archive or replace_laps or (loaded is None and results_source is not None):
             self._loaded_season = archive.season if archive else None
@@ -631,7 +632,6 @@ class Session:
         self._laps = loaded
         self._clock = clock
         self._order_certain = certain
-        self._order_warned = False
         self._results = results
         if results_source is not None:
             self._results_published = True

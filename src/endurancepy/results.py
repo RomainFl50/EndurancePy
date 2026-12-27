@@ -46,7 +46,11 @@ def from_laps(laps: Laps, *, session: Session | None = None) -> SessionResults:
     )
     frame = pd.DataFrame(laps)
     if not frame.empty:
-        order = pd.NaT if timed else real_order(frame, laps)[0].array
+        order = (
+            pd.NaT
+            if timed
+            else real_order(frame, laps if session is None else session)[0].array
+        )
         frame = frame.assign(_Order=order)
         number = pd.to_numeric(frame["LapNumber"], errors="coerce")
         valid = number.gt(0) & number.mod(1).eq(0) & frame["CarNumber"].notna()

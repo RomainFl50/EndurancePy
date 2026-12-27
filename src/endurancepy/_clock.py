@@ -16,6 +16,8 @@ _ZERO = pd.Timedelta(0)
 _LONGEST = pd.Timedelta(days=30)
 #: A larger lap number or time of day is an error, and could overflow.
 _LARGEST = 1_000_000
+#: In nanoseconds, just below what a duration can hold.
+_LARGEST_DURATION = 9e18
 
 
 def cumulative_offset(car: pd.Series, gap: pd.Series) -> pd.Series:
@@ -104,6 +106,8 @@ def real_order(laps: pd.DataFrame, source: Any) -> tuple[pd.Series, bool]:
         session = None
     else:
         found = _order_in_session(crossings, session)
+    if found is None and _is_repeated(crossings):
+        found = crossings["Time"], True  # several sessions, with a clock each
     order, certain = found or _order_of(crossings)
     if not certain and (
         session is None or (session._order_certain and not session._order_warned)
@@ -135,10 +139,19 @@ def _order_in_session(
     return pd.Series(order.array[found], index=crossings.index), certain
 
 
+def _is_repeated(crossings: pd.DataFrame) -> bool:
+    """Whether a car ends the same lap at several times."""
+    keys = ["CarNumber", "LapNumber"]
+    known = crossings[[*keys, "Time"]].dropna().drop_duplicates()
+    return bool(known.duplicated(keys).any())
+
+
 def _order_of(crossings: pd.DataFrame) -> tuple[pd.Series, bool]:
-    order, certain = crossing_order(crossings)
-    moved = (order - crossings["Time"]).fillna(_ZERO).ne(_ZERO).any()
-    return order if moved else crossings["Time"], certain
+    time = crossings["Time"]
+    usable = time.where(time.between(-_LONGEST, _LONGEST))
+    order, certain = crossing_order(crossings.assign(Time=usable))
+    moved = (order - usable).fillna(_ZERO).ne(_ZERO).any()
+    return order.where(usable.notna(), time) if moved else time, certain
 
 
 def _crossings(laps: pd.DataFrame) -> pd.DataFrame:
@@ -148,10 +161,13 @@ def _crossings(laps: pd.DataFrame) -> pd.DataFrame:
     """
 
     def column(name: str) -> pd.Series:
-        values = laps[name].array if name in laps else None
-        return pd.Series(
-            values, index=range(len(laps)), dtype=None if name in laps else "object"
-        )
+        index = pd.RangeIndex(len(laps))
+        if name not in laps:
+            return pd.Series(None, index=index, dtype="object")
+        values = laps[name]
+        if isinstance(values, pd.DataFrame):  # a repeated column
+            values = values.iloc[:, 0]
+        return values.set_axis(index)
 
     def number(name: str) -> pd.Series:
         values = column(name)
@@ -162,27 +178,29 @@ def _crossings(laps: pd.DataFrame) -> pd.DataFrame:
 
     def duration(name: str) -> pd.Series:
         values = column(name)
+        if values.dtype.kind == "f":  # nanoseconds
+            values = values.where(values.abs() < _LARGEST_DURATION)
         try:
             values = pd.to_timedelta(values, errors="coerce")
         except TypeError:  # dates, which is also what a column of NaT can hold
             values = pd.Series(None, index=values.index, dtype="timedelta64[ns]")
         return values.astype("timedelta64[ns]")
 
-    car = column("CarNumber")
+    car, lap_time = column("CarNumber"), duration("LapTime")
     return pd.DataFrame(
         {
-            "CarNumber": car.astype("object").where(car.notna(), None),
+            "CarNumber": car.astype(str).astype("object").where(car.notna(), None),
             "LapNumber": number("LapNumber"),
             "Time": duration("Time"),
-            "LapTime": duration("LapTime"),
+            "LapTime": lap_time.where(lap_time.between(-_LONGEST, _LONGEST)),
             "Hour": number("Hour"),
         }
     )
 
 
 def _row_hashes(crossings: pd.DataFrame) -> Any:
-    cars = crossings["CarNumber"].fillna("").astype(str)
-    table = crossings.assign(CarNumber=cars)
+    cars = crossings["CarNumber"]
+    table = crossings.assign(CarNumber=cars.where(cars.notna(), ""))
     return pd.util.hash_pandas_object(table, index=False).to_numpy()
 
 

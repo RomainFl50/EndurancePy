@@ -163,7 +163,14 @@ def test_a_lap_without_a_class_still_proves_the_order(
 
 @pytest.mark.parametrize(
     "columns",
-    [{"Hour": pd.NaT}, {"Hour": "bad"}, {"Hour": 1e300}, {"LapTime": "bad"}],
+    [
+        {"Hour": pd.NaT},
+        {"Hour": "bad"},
+        {"Hour": 1e300},
+        {"LapTime": "bad"},
+        {"LapTime": pd.Timedelta.min},
+        {"LapTime": float("inf")},
+    ],
     ids=str,
 )
 def test_an_unusable_column_proves_nothing(columns: dict[str, object]) -> None:
@@ -171,6 +178,53 @@ def test_an_unusable_column_proves_nothing(columns: dict[str, object]) -> None:
     if "LapTime" not in columns:
         assert from_laps(laps)["CarNumber"].tolist() == ["1", "2", "3", "4"]
     assert len(ep.battles(laps, within=11, min_laps=1)) == 1
+
+
+@pytest.mark.parametrize("name", ["Hour", "LapTime"])
+def test_a_repeated_column_changes_nothing(name: str) -> None:
+    laps = pd.DataFrame(_load().laps)
+    table = pd.concat([laps, laps[[name]]], axis=1)
+    assert ep.battles(table, within=11, min_laps=1)["ToLap"].tolist() == [2]
+
+
+def test_an_impossible_time_changes_nothing() -> None:
+    laps = pd.DataFrame(_load(stops=()).laps)
+    laps.loc[laps["LapNumber"].eq(1), "Time"] = pd.Timedelta.min
+    assert from_laps(laps)["CarNumber"].tolist() == ["1", "2", "3", "4"]
+
+
+def test_two_sessions_have_a_clock_each(caplog: pytest.LogCaptureFixture) -> None:
+    first = _load(cars={"1": SHORT["1"], "2": SHORT["2"]}, stops=())
+    later = {"2": ("H", (3800, 3900, 4090)), "3": ("H", (3810, 3910, 4110))}
+    # The second session starts an hour and more later: its clock starts again.
+    second = _load(cars=later, stops=((0, 3800),))
+    tables = [pd.DataFrame(s.laps.pick_laps(3)) for s in (first, second)]
+    caplog.clear()
+    both = pd.concat(tables, ignore_index=True)
+    assert both["Time"].dt.total_seconds().tolist() == [300, 320, 290, 310]
+    assert from_laps(both)["CarNumber"].tolist() == ["2", "1", "3"]
+    assert not _warnings(caplog)
+
+
+def test_a_session_given_with_a_plain_table_proves_its_order(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    session = _load()
+    table = pd.DataFrame(session.laps.pick_cars(["1", "3"]))
+    results = from_laps(table, session=session)
+    assert results["CarNumber"].tolist() == ["1", "3"]
+    assert not _warnings(caplog)
+
+
+def test_new_results_do_not_repeat_the_warning(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    session = _load()
+    session.laps["Hour"] = float("nan")
+    ep.battles(session)
+    session.load(laps=False, results_source=b"POSITION;NUMBER;CLASS\n1;3;H")
+    ep.battles(session)
+    assert _warnings(caplog) == 1
 
 
 def test_lap_numbers_can_be_texts() -> None:
@@ -244,7 +298,9 @@ def test_an_untimed_lap_is_compared_in_real_time() -> None:
     pd.testing.assert_series_equal(laps["Time"], race["Time"])
 
 
+@pytest.mark.parametrize("escaped", [False, True])
 def test_the_charts_of_the_report_use_the_laps_after_the_flag(
+    escaped: bool,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     go = pytest.importorskip("plotly.graph_objects")
@@ -253,9 +309,12 @@ def test_the_charts_of_the_report_use_the_laps_after_the_flag(
     from endurancepy.plotting._highlight import _finishing_order
     from endurancepy.reporting._charts import chart_laps
 
-    race = read_race(_load(flags={("4", 2): "FF", ("3", 3): "SC"}))
+    first = "A&B" if escaped else "1"
+    cars = {first if car == "1" else car: laps for car, laps in SHORT.items()}
+    race = read_race(_load(cars=cars, flags={("4", 2): "FF", ("3", 3): "SC"}))
     charts = chart_laps(race)
-    assert _finishing_order(charts, _prep(charts))[:2] == ["1", "2"]
+    first = "A&amp;B" if escaped else "1"
+    assert _finishing_order(charts, _prep(charts))[:2] == [first, "2"]
     assert not add_track_status(
         go.Figure(), charts[charts["LapNumber"].eq(3)]
     ).layout.shapes
