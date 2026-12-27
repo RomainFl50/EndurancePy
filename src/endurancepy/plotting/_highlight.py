@@ -10,6 +10,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
+from endurancepy._clock import real_order
 from endurancepy._types import is_unclassified
 from endurancepy.core import Session, _name_key
 from endurancepy.plotting._common import (
@@ -17,7 +18,6 @@ from endurancepy.plotting._common import (
     _clean_car_series,
     _clean_class_series,
     _is_flag,
-    _to_timedelta_series,
 )
 from endurancepy.plotting.colors import _DASHES, _HIGHLIGHT_COLORS
 
@@ -129,19 +129,21 @@ def _finishing_order(source: Any, frame: pd.DataFrame) -> list[str]:
 
     The published classification decides, and cars that it does not classify come
     last. Cars without a position there, or all of them without a classification,
-    are in the order of these laps: distance, then elapsed time.
+    are in the order of these laps: distance, then real order at the line.
 
     A car is found by class and number. When its class is unknown, in the laps or in
     the classification, the number alone is enough if a single row can be meant.
     """
     class_of = _class_by_car(frame)
-    elapsed = _to_timedelta_series(frame["Time"]) if "Time" in frame.columns else pd.NaT
+    order: Any = pd.NaT
+    if "Time" in frame.columns:
+        order = real_order(frame, source)[0].array
     last = (
         frame[["_car", "LapNumber"]]
-        .assign(_elapsed=elapsed)
+        .assign(_order=order)
         .sort_values("LapNumber", kind="stable")
         .drop_duplicates("_car", keep="last")
-        .sort_values(["LapNumber", "_elapsed"], ascending=[False, True])
+        .sort_values(["LapNumber", "_order"], ascending=[False, True])
     )
     on_the_road = last["_car"].tolist()
 

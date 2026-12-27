@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 import pandas as pd
 
+from endurancepy._clock import real_order
 from endurancepy._types import LAPS_COLUMNS
 from endurancepy.logger import LOGGER
 
@@ -441,6 +442,9 @@ def battles(
     Gaps are measured at the finish line, whatever the flag: cars queueing behind
     a safety car also count as nose-to-tail. A third car slipping in between
     splits a battle in two.
+
+    The session clock can stop during a red flag. Two cars that crossed the line on
+    either side of the stoppage are not compared, if the laps prove their order.
     """
     keys = ["LapNumber", "Class"] if in_class else ["LapNumber"]
     laps = _typed_laps(source, required=("CarNumber", "Time", *keys))
@@ -451,12 +455,16 @@ def battles(
     cars = sorted(laps["CarNumber"].unique(), key=_car_key)
     rank = {car: i for i, car in enumerate(cars)}
     laps = laps.assign(_Car=laps["CarNumber"].map(rank).astype("int64"))
-    laps = laps.sort_values([*keys, "Time", "_Car"])
+    # A lap without a class can still prove the order: ask with all of them.
+    order = real_order(_laps_frame(source), source)[0].reset_index(drop=True)
+    laps = laps.assign(_Order=order.loc[laps.index])
+    laps["_Lost"] = laps["_Order"] - laps["Time"]
+    laps = laps.sort_values([*keys, "_Order", "_Car"])
     laps = laps.drop_duplicates(["CarNumber", "LapNumber"])
 
     # Every car with the one just ahead of it, at the same lap (and class).
-    ahead = laps.groupby(keys)[["_Car", "Time"]].shift()
-    gap = laps["Time"] - ahead["Time"]
+    ahead = laps.groupby(keys)[["_Car", "Time", "_Lost"]].shift()
+    gap = (laps["Time"] - ahead["Time"]).where(laps["_Lost"].eq(ahead["_Lost"]))
     close = laps.assign(_Gap=gap, _Ahead=ahead["_Car"])[gap <= _duration(within)]
     if close.empty:
         return _empty(_BATTLE_DTYPES)

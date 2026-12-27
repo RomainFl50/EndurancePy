@@ -358,6 +358,12 @@ class Session:
     _results_published: bool = False
     #: Whether the order at the line is reliable for the loaded laps.
     _order_certain: bool = True
+    #: The real order of the laps: ``_clock`` keeps it while they do not change.
+    _order: tuple[bytes, pd.Series, bool] | None = None
+    #: Whether a doubt about that order was logged after the load.
+    _order_warned: bool = False
+    #: The session with all the laps, for a view that only has some of them.
+    _order_from: Session | None = None
     #: The start, to within 12 hours, when the laps have no time of day.
     _start_hint: pd.Timestamp | None = None
     # Keep what discovery found separate from the caller's year and cache key.
@@ -617,6 +623,7 @@ class Session:
 
         if loaded is not self._laps:
             self._track_status = None
+            self._order_warned = False
         # Tables that stay keep the name and the date of the session they come from.
         if archive or replace_laps or (loaded is None and results_source is not None):
             self._loaded_season = archive.season if archive else None
@@ -706,6 +713,7 @@ class Session:
             return False
         self._laps = Laps(tables["laps"], session=self)
         self._order_certain = info["order_certain"]
+        self._order_warned = False
         self._loaded_season = season
         self._event_folder = info.get("event_folder")
         self._session_folder = info.get("session_folder")

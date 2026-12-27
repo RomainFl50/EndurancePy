@@ -8,7 +8,7 @@ from dataclasses import dataclass
 
 import pandas as pd
 
-from endurancepy._clock import CLOCK_TOLERANCE
+from endurancepy._clock import CLOCK_TOLERANCE, real_order
 from endurancepy._types import is_unclassified
 from endurancepy.alkamel.discovery import _session_label, session_datetime
 from endurancepy.alkamel.matching import _normalize_session
@@ -317,6 +317,12 @@ def _gaps(
         notes.append(
             f"The data gives several classes for {cars}: the results follow the "
             "classification, and the rest follows the laps."
+        )
+    if not real_order(laps, laps)[1]:
+        notes.append(
+            "The session clock may have stopped, and the laps do not prove the order "
+            "of all the crossings: positions and gaps may be wrong around the "
+            "stoppage, and the laps led are unknown."
         )
     if untimed := int(laps["Time"].isna().sum()):
         notes.append(

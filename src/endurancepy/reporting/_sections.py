@@ -13,7 +13,7 @@ from endurancepy.drivers import day_night_pace
 from endurancepy.pit_cost import pit_stop_cost
 from endurancepy.reporting import _charts, _page
 from endurancepy.reporting._classes import RaceClass
-from endurancepy.reporting._crossings import with_known_leaders
+from endurancepy.reporting._crossings import lost_at_the_end, with_known_leaders
 from endurancepy.reporting._page import DASH, Row
 from endurancepy.reporting._race import NIGHT, Race
 from endurancepy.strategy import (
@@ -125,6 +125,11 @@ def _results_table(race: Race, klass: RaceClass, title: str) -> str:
 
     lines = []
     ranked = rows.assign(_place=places, _out=is_unclassified(rows["Status"]))
+    if not race.published and first is not None:
+        # Across a stoppage of the session clock, the times give no gap.
+        lost = rows["CarNumber"].map(lost_at_the_end(race.laps))
+        level = lost.eq(lost[first.name])
+        ranked["Time"] = ranked["Time"].where(level)
     for _, car in ranked.sort_values(["_out", "_place"], kind="stable").iterrows():
         cells: list[str | tuple[str, str]] = [
             _text(car["_place"]),

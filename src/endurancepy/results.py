@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING
 
 import pandas as pd
 
+from endurancepy._clock import real_order
 from endurancepy._types import RESULTS_COLUMNS, empty_column
 from endurancepy.core import Laps, SessionResults, _best_lap_times, _name_key
 
@@ -23,7 +24,9 @@ def from_laps(laps: Laps, *, session: Session | None = None) -> SessionResults:
 
     Practice, qualifying and hyperpole sessions rank by best lap. Subtract
     the leader's BestLapTime for the gap. Race and unknown sessions rank by
-    completed laps then elapsed time. The session defaults to the laps' session.
+    completed laps then real order at the line, as far as the laps prove it: the
+    session clock can stop during a red flag. ``Time`` stays the time of that clock.
+    The session defaults to the laps' session.
 
     Best laps are the marked ones: a car without any has no best lap, hence no
     rank in a timed session. The raw minimum is used only when the source has no
@@ -43,6 +46,12 @@ def from_laps(laps: Laps, *, session: Session | None = None) -> SessionResults:
     )
     frame = pd.DataFrame(laps)
     if not frame.empty:
+        order = (
+            pd.NaT
+            if timed
+            else real_order(frame, laps if session is None else session)[0].array
+        )
+        frame = frame.assign(_Order=order)
         number = pd.to_numeric(frame["LapNumber"], errors="coerce")
         valid = number.gt(0) & number.mod(1).eq(0) & frame["CarNumber"].notna()
         frame = frame.loc[valid].assign(LapNumber=number[valid])
@@ -59,9 +68,9 @@ def from_laps(laps: Laps, *, session: Session | None = None) -> SessionResults:
     frame = frame.sort_values("LapNumber", kind="stable")
     groups = frame.groupby("CarNumber", sort=False, observed=True)
     summary = frame.drop_duplicates("CarNumber", keep="last").set_index("CarNumber")
-    summary = summary[["Class", "Manufacturer", "Team", "Time", "LapNumber"]].rename(
-        columns={"Team": "TeamName", "LapNumber": "Laps"}
-    )
+    summary = summary[
+        ["Class", "Manufacturer", "Team", "Time", "LapNumber", "_Order"]
+    ].rename(columns={"Team": "TeamName", "LapNumber": "Laps"})
     times = _best_lap_times(frame)
     summary["BestLapTime"] = times.groupby(frame["CarNumber"], observed=True).min()
     summary["Crew"] = groups["Driver"].agg(
@@ -72,7 +81,7 @@ def from_laps(laps: Laps, *, session: Session | None = None) -> SessionResults:
         summary = summary.sort_values("BestLapTime", kind="stable", ignore_index=True)
     else:
         summary = summary.sort_values(
-            ["Laps", "Time"], ascending=[False, True], ignore_index=True
+            ["Laps", "_Order"], ascending=[False, True], ignore_index=True
         )
     summary["Position"] = summary.index + 1
     classes = summary["Class"].map(_name_key, na_action="ignore")
