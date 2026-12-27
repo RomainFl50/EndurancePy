@@ -123,7 +123,7 @@ def _duration(race: Race) -> str:
         return "Unknown"
     if race.laps.empty and race.complete:
         return _length(race.duration)
-    if not (race.complete or race.running):
+    if not race.complete and (race.laps.empty or not race.running):
         return (
             f"Unknown. The last known crossing is after {_length(race.duration)}, and "
             "nothing proves that it ended the race"

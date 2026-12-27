@@ -165,7 +165,7 @@ The report says what is missing instead of filling it in.
 |---|---|
 | Published classification, or one that names no car | "Order estimated from the laps", and no winner |
 | Flags, or flag codes that are not known | "Neutralisations unknown", and why |
-| Elapsed time | The flags that were recorded, without their number or duration |
+| Elapsed time, and the lap times that replace it | The flags that were recorded, without their number or duration |
 | Real time of the laps, after the session clock stopped | The same, and "Unknown" for the duration. The time of day of the laps proves it, or all their lap times |
 | Proof of the order of the laps, after the session clock stopped | "Positions and gaps may be wrong around the stoppage", and no laps led |
 | The end of the race, in the laps | "Unknown" for the duration, with the last known crossing if its time is certain. The neutralisations are given "up to the last known lap" |

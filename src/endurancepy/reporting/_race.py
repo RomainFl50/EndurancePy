@@ -253,12 +253,14 @@ def _over_before(
 ) -> set[str]:
     """The cars whose published time proves that they stopped before the last crossing.
 
-    That time can be the one of the session clock: it proves nothing if that clock
-    had stopped, nor if the car has more laps than the published ones.
+    That time can be the one of the session clock: it proves nothing unless that
+    clock was right at the last crossing, nor if the car has more laps than published.
     """
     if published is None or timed is None or laps.empty:
         return set()
-    if (timed["Time"] - laps["Time"]).abs().gt(CLOCK_TOLERANCE).any():
+    real = timed["Time"].sort_values()  # the missing ones are last
+    end = real[real.notna()].index[-1:]
+    if not (real - laps["Time"])[end].abs().le(CLOCK_TOLERANCE).all():
         return set()
     last = last_laps(laps).set_index("CarNumber")["LapNumber"].astype("float64")
     seen = published["CarNumber"].map(last).astype("float64")

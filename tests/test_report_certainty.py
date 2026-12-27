@@ -7,6 +7,7 @@ other. The race that is only unusual keeps its winner.
 from __future__ import annotations
 
 import datetime as dt
+import re
 from pathlib import Path, PurePosixPath
 from typing import Any
 
@@ -719,6 +720,9 @@ def test_intermediate_results_alone_do_not_give_the_duration(write: Any) -> None
     race = small_race({}, order=["1;1;GT;Classified;35;3560"])
     page = write(_load(race, source=None, name="Race 1 Hour 1"))
     assert "Duration Unknown. The last known crossing is after 59 min" in page.header
+    session = _load(race, source=None, name="Race 1 Hour 1")
+    session._start_hint = dt.datetime.now() - dt.timedelta(hours=1)
+    assert "Duration Unknown. The last known" in write(session).header
     assert "Duration 59 min Cars" in write(_load(race, source=None)).header
 
 
@@ -925,6 +929,114 @@ def test_the_other_clocks_give_a_missing_elapsed_time(write: Any, lost: str) -> 
     for lap in (2, 3):
         source = _without_cells(source, ("2", lap), "ELAPSED", lost)
     assert "Safety car × 2 (3 min)" in write(_load(race, source=source)).header
+
+
+def test_one_wrong_lap_time_changes_nothing(write: Any) -> None:
+    race = small_race(WHOLE, order=WHOLE_ORDER)
+    lap = b"2;4;0:01:40.000;"
+    source = race.analysis.replace(lap, b"2;4;0:11:40.000;")
+    assert source != race.analysis
+    page = write(_load(race, source=source))
+    assert "Duration 7 min" in page.header and "Safety car × 1" in page.header
+
+    race = small_race({**WHOLE, "3": [(205, SC)]}, order=WHOLE_ORDER)
+    source = race.analysis.replace(b"3;1;0:03:25.000;", b"3;1;0:05:45.000;")
+    assert source != race.analysis
+    page = write(_load(race, source=source))
+    assert "Duration 7 min" in page.header and "Safety car × 1" in page.header
+
+
+def test_a_time_of_day_that_goes_back_is_not_the_next_day(write: Any) -> None:
+    race = small_race(WHOLE, order=WHOLE_ORDER)
+    source = _without_cells(race.analysis, ("2", 4), "ELAPSED", "LAP_TIME")
+    source = source.replace(b";14:06:45.000;", b";14:03:45.000;")
+    assert "Duration Unknown" in write(_load(race, source=source)).header
+
+
+def test_a_stoppage_without_any_elapsed_time_after_it(write: Any) -> None:
+    cars = {
+        "1": [(100, GF), (200, RF), (3900, FF)],
+        "2": [(105, GF), (205, RF), (4000, FF)],
+    }
+    order = ["1;1;GT;Classified;3;190", "2;2;GT;Retired;3;290"]
+    race = small_race(cars, order=order)
+    source = _stopped_clock(race, 205, 3710)
+    for car in cars:
+        source = _without_cells(source, (car, 3), "ELAPSED")
+    assert "Duration 1 h 07 min" in write(_load(race, source=source)).header
+    source = _without_cells(source, ("2", 3), "HOUR", "LAP_TIME", "FLAG_AT_FL")
+    assert "Duration Unknown" in write(_load(race, source=source)).header
+
+
+def test_the_time_of_day_completes_the_lap_times(write: Any) -> None:
+    cars = {
+        "1": [(100, SC), (300, SC), (400, GF), (500, FF)],
+        "2": [(200, GF), (505, FF)],
+    }
+    race = small_race(cars, order=["1;1;GT;Classified;4;500", "2;2;GT;Retired;2;505"])
+    source = _without_cells(_without_times(race), ("2", 1), "LAP_TIME")
+    page = write(_load(race, source=source))
+    assert "Duration 8 min" in page.header and "Safety car × 2 (3 min)" in page.header
+
+
+def test_two_clocks_with_different_holes_complete_each_other(write: Any) -> None:
+    order = ["1;1;GT;Classified;5;220", "2;2;GT;Classified;5;290"]
+    race = small_race(STOPPED, order=order)
+    source = _without_cells(_stopped_clock(race, 305, 3780), ("2", 1), "HOUR")
+    source = _without_cells(source, ("1", 3), "LAP_TIME")
+    page = write(_load(race, source=source))
+    assert "Duration 1 h 08 min" in page.header and "Safety car × 2" in page.header
+
+
+def test_laps_longer_than_the_race_show_that_its_start_is_missing(write: Any) -> None:
+    order = ["1;1;GT;Classified;5;220", "2;2;GT;Classified;5;290"]
+    race = small_race(STOPPED, order=order)
+    header, *rows = _stopped_clock(race, 305, 3780).decode().split("\n")
+    rows = [row for row in rows if row.split(";")[1] in "45"]
+    page = write(_load(race, source="\n".join([header, *rows]).encode()))
+    assert "Duration Unknown" in page.header
+
+
+def test_two_wrong_times_of_day_give_no_number(write: Any) -> None:
+    cars = {
+        "1": [(100, GF), (200, SC), (300, GF), (400, FF)],
+        "2": [(105, GF), (210, GF), (250, SC), (330, FF)],
+    }
+    race = small_race(cars, order=["1;1;GT;Classified;4;400", "2;2;GT;Retired;4;330"])
+    source = race.analysis
+    for right, wrong in ((b"14:03:20", b"14:04:20"), (b"14:05:00", b"14:06:00")):
+        assert right in source
+        source = source.replace(right, wrong)
+    header = write(_load(race, source=source)).header
+    assert " × " not in header and "Duration Unknown" in header
+
+
+def test_one_wrong_time_of_day_is_ignored(write: Any) -> None:
+    race = small_race(WHOLE, order=WHOLE_ORDER)
+    source = race.analysis.replace(b"14:03:25.000", b"14:09:25.000")
+    assert source != race.analysis
+    header = write(_load(race, source=source)).header
+    assert "Safety car × 1 (2 min)" in header and "Duration 7 min" in header
+
+
+def test_a_time_of_day_to_the_minute_does_not_give_a_crossing(write: Any) -> None:
+    race = small_race(WHOLE, order=WHOLE_ORDER)
+    source = re.sub(rb"(;14:\d\d):\d\d\.000;", rb"\1;", race.analysis)
+    assert "Duration 7 min" in write(_load(race, source=source)).header
+    source = _without_cells(source, ("2", 4), "ELAPSED", "LAP_TIME")
+    assert "Duration Unknown" in write(_load(race, source=source)).header
+
+
+def test_a_result_with_fewer_laps_does_not_time_the_last_one(write: Any) -> None:
+    cars = {**WHOLE, "2": [*WHOLE["2"][:3], (500, GF)]}
+    race = small_race(cars, order=[WHOLE_ORDER[0], "2;2;GT;Retired;3;305"])
+    source = _without_cells(_blank_time(race, ("2", 4)), ("2", 4), "FLAG_AT_FL")
+    assert "Duration Unknown" in write(_load(race, source=source)).header
+
+
+def test_a_late_time_of_a_classified_car_can_be_a_penalty(write: Any) -> None:
+    race = small_race(WHOLE, order=[WHOLE_ORDER[0], "2;2;GT;Classified;4;435"])
+    assert "Duration 7 min" in write(_load(race)).header
 
 
 def test_clocks_that_disagree_do_not_give_a_time(write: Any) -> None:

@@ -76,26 +76,30 @@ def in_real_time(laps: Laps) -> Laps | None:
         return laps
     ordered = laps.sort_values(["CarNumber", "LapNumber"], kind="stable")
     driven = _driven(ordered)
-    at_least = driven.groupby(ordered["CarNumber"]).ffill()
     for times in _clocks(ordered, driven):
-        shift = _shift(ordered, times)
-        # The lap times cannot last longer than the race.
-        if shift is None or (at_least - times).gt(CLOCK_TOLERANCE).any():
+        # One time of day can be wrong, unless a lap time can be the wrong one.
+        shift = _shift(ordered, times, wrong=0 if times is driven else 1)
+        if shift is None or _too_short(ordered, times, shift, driven):
             continue
-        real = _completed(ordered, times, shift).loc[laps.index]
-        return laps.assign(Time=real.astype(laps["Time"].dtype))
+        real = _completed(ordered, times, shift)
+        if (real.isna() & ordered["Time"].notna()).any():
+            continue
+        if _loss_is_doubtful(ordered, real, shift):
+            continue
+        return laps.assign(Time=real.loc[laps.index].astype(laps["Time"].dtype))
     return None
 
 
 def _clocks(laps: Laps, driven: pd.Series) -> Iterator[pd.Series]:
-    """The real times that each clock gives, if it knows them all, the best first."""
+    """The real times that each clock gives, the best first. Some can be missing."""
     timed = laps["Time"].notna()
     if not timed.any():
-        yield driven if driven.notna().all() else laps["Time"]
+        yield driven
+        yield laps["Time"]
         return
     if laps.session is not None:
         dates = laps["LapStartDate"] + laps["LapTime"] - laps.session._clock.start
-        if dates.notna().eq(timed).all():
+        if dates.notna().any():
             yield dates
     order, certain = real_order(laps, laps)
     # Without the time of day, nothing tells that the clock stopped under a red flag.
@@ -116,10 +120,51 @@ def _driven(laps: Laps) -> pd.Series:
     return total.where(known.groupby(car).cummin())
 
 
-def _shift(laps: Laps, times: pd.Series) -> pd.Timedelta | None:
+def _too_short(
+    laps: Laps, times: pd.Series, shift: pd.Timedelta, driven: pd.Series
+) -> bool:
+    """Whether the lap times show that the race lasted longer than these times.
+
+    One lap time can be wrong: the time of day of the lap then agrees with ``times``.
+    """
+    car = laps["CarNumber"]
+    if (laps["LapTime"] - times).gt(CLOCK_TOLERANCE).sum() > 1:
+        return True
+    more = driven.groupby(car).ffill() - times
+    agreed = more.where(_confirmed(laps, times, shift)).groupby(car).ffill()
+    return bool((more - agreed.fillna(_ZERO)).gt(CLOCK_TOLERANCE).any())
+
+
+def _confirmed(laps: Laps, times: pd.Series, shift: pd.Timedelta) -> pd.Series:
+    """Whether the time of day of each lap agrees with these times."""
+    hour = _time_of_day(laps)
+    ahead = (hour - shift - times + _DAY / 2) % _DAY - _DAY / 2
+    return ahead.abs().le(_MINUTE if _to_the_minute(hour) else CLOCK_TOLERANCE)
+
+
+def _loss_is_doubtful(laps: Laps, real: pd.Series, shift: pd.Timedelta) -> bool:
+    """Whether a wrong value can explain what the session clock seems to have lost.
+
+    It has lost nothing at the start and never catches up. If only one car shows a
+    loss, a time of day has to confirm it.
+    """
+    lost, car = real - laps["Time"], laps["CarNumber"]
+    known = lost.dropna()
+    if lost.min() > CLOCK_TOLERANCE:
+        return True
+    if known.groupby(car[known.index]).diff().lt(-CLOCK_TOLERANCE).any():
+        return True
+    most = lost.groupby(car).max().dropna().nlargest(2)
+    if len(most) < 2:
+        return False
+    alone = lost.gt(most.iloc[1] + CLOCK_TOLERANCE)
+    return bool(alone.any() and not (alone & _confirmed(laps, real, shift)).any())
+
+
+def _shift(laps: Laps, times: pd.Series, *, wrong: int) -> pd.Timedelta | None:
     """The time of day at the start: ``NaT`` if unknown, ``None`` if it varies.
 
-    One time of day can be wrong, two of them show that the times are.
+    More than ``wrong`` times of day that differ show that the times are not real.
     """
     hour = _time_of_day(laps)
     shifts = ((hour - times) % _DAY).dropna()
@@ -128,7 +173,7 @@ def _shift(laps: Laps, times: pd.Series) -> pd.Timedelta | None:
     around = (shifts - shifts.iloc[0] + _DAY / 2) % _DAY
     middle = around.median()
     limit = _MINUTE if _to_the_minute(hour) else CLOCK_TOLERANCE
-    if (around - middle).abs().gt(limit).sum() > 1:
+    if (around - middle).abs().gt(limit).sum() > wrong:
         return None
     return (middle + shifts.iloc[0] - _DAY / 2) % _DAY
 
@@ -156,7 +201,9 @@ def _completed(laps: Laps, times: pd.Series, shift: pd.Timedelta) -> pd.Series:
     hour = _time_of_day(laps)
     if _to_the_minute(hour):  # not precise enough
         hour = hour.mask(hour.notna())
-    by_hour = around["After"] + (hour - shift - around["After"]) % _DAY
+    # A crossing that seems earlier than the previous one is not a day later.
+    since = (hour - shift - around["After"] + _DAY / 2) % _DAY - _DAY / 2
+    by_hour = around["After"] + since
     # From the last known crossing, as long as all the lap times are known.
     follows = laps["LapNumber"].groupby(car).diff().eq(1) & laps["LapTime"].notna()
     chain = [car, (~follows | ~missing).groupby(car).cumsum()]
