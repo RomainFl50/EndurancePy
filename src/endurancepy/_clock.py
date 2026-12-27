@@ -101,6 +101,8 @@ def real_order(laps: pd.DataFrame, source: Any) -> tuple[pd.Series, bool]:
     """
     crossings = _crossings(laps)
     session = getattr(source, "session", source)
+    if isinstance(session, (pd.DataFrame, pd.Series)):
+        session = None  # a plain table, whatever the names of its columns
     session = getattr(session, "_order_from", None) or session
     found = None
     if getattr(session, "_laps", None) is None:
@@ -159,13 +161,15 @@ def _is_confirmed(crossings: pd.DataFrame, order: pd.Series) -> bool:
     lasted = (laps["LapTime"] - (laps["Order"] - before["Order"])).abs()
     through = laps["LapNumber"].eq(before["LapNumber"] + 1) & lasted.le(CLOCK_TOLERANCE)
     jumps = pd.DataFrame({"From": before["Lost"], "To": laps["Lost"]})[through]
-    levels = laps["Lost"].drop_duplicates().sort_values()
-    reached = set(levels.iloc[:1])
-    for level in levels.iloc[1:]:
-        if not jumps.loc[jumps["To"].eq(level), "From"].isin(reached).any():
-            return False
-        reached.add(level)
-    return True
+    jumps = jumps.drop_duplicates()
+    levels = laps["Lost"].drop_duplicates()
+    # A lap can go through two stoppages: follow the laps from level to level.
+    reached = levels.eq(levels.min())
+    for _ in levels:
+        known = levels[reached]
+        linked = jumps[jumps["From"].isin(known) | jumps["To"].isin(known)]
+        reached |= levels.isin(linked["From"]) | levels.isin(linked["To"])
+    return bool(reached.all())
 
 
 def _order_of(crossings: pd.DataFrame) -> tuple[pd.Series, bool]:
@@ -203,11 +207,16 @@ def _crossings(laps: pd.DataFrame) -> pd.DataFrame:
         if values.dtype.kind == "f":  # nanoseconds
             values = values.astype("float64")
             values = values.where(values.abs() < _LARGEST_DURATION)
+        if values.dtype.kind == "M":  # dates, or a column of NaT
+            values = pd.Series(None, index=values.index, dtype="object")
         try:
             return pd.to_timedelta(values, errors="coerce").astype("timedelta64[ns]")
-        except (TypeError, ValueError, OverflowError):
-            # Too long, or dates, which is also what a column of NaT can hold.
-            return pd.Series(None, index=values.index, dtype="timedelta64[ns]")
+        except (TypeError, ValueError, OverflowError):  # because of some values only
+            return pd.Series(
+                [_duration_or_none(value) for value in values],
+                index=values.index,
+                dtype="timedelta64[ns]",
+            )
 
     car, lap_time = column("CarNumber"), duration("LapTime")
     return pd.DataFrame(
@@ -219,6 +228,14 @@ def _crossings(laps: pd.DataFrame) -> pd.DataFrame:
             "Hour": number("Hour"),
         }
     )
+
+
+def _duration_or_none(value: Any) -> pd.Timedelta | None:
+    try:
+        duration = pd.to_timedelta(value, errors="coerce")
+        return None if pd.isna(duration) else duration.as_unit("ns")
+    except (TypeError, ValueError, OverflowError):
+        return None
 
 
 def _row_hashes(crossings: pd.DataFrame) -> Any:

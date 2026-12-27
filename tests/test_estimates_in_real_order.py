@@ -6,6 +6,7 @@ import pandas as pd
 import pytest
 
 import endurancepy as ep
+from endurancepy._clock import real_order
 from endurancepy.alkamel.analysis import read_analysis
 from endurancepy.core import Session
 from endurancepy.reporting import _sections
@@ -226,6 +227,44 @@ def test_two_stoppages_are_confirmed_one_by_one() -> None:
     }
     laps = pd.DataFrame(_load(cars=cars, stops=((330, 3680), (4120, 4900))).laps)
     assert from_laps(laps)["CarNumber"].tolist() == ["1", "2", "3"]
+
+
+def test_a_lap_through_two_stoppages_confirms_them_with_another() -> None:
+    cars = {
+        "1": ("H", (3720, 3830)),
+        "2": ("H", (3725, 8710)),
+        "3": ("H", (100, 8740)),
+        "4": ("H", (105, 8745)),
+    }
+    laps = pd.DataFrame(_load(cars=cars, stops=((110, 3600), (3850, 4900))).laps)
+    assert from_laps(laps)["CarNumber"].tolist() == ["1", "2", "3", "4"]
+
+
+@pytest.mark.parametrize("value", [float("inf"), True, pd.Timestamp("2024-05-11")])
+def test_one_unusable_time_does_not_remove_the_others(value: object) -> None:
+    cars = {"1": ("H", (100, 210)), "2": ("H", (110, 200))}
+    laps = pd.DataFrame(_load(cars=cars, stops=()).laps)
+    laps["Time"] = [value, *laps["Time"].astype("object").iloc[1:]]
+    order = real_order(laps, laps)[0]
+    assert order.isna().tolist() == [True, False, False, False]
+    assert order.iloc[1] > order.iloc[3]
+
+
+def test_one_too_long_duration_does_not_remove_the_others() -> None:
+    cars = {"1": ("H", (100, 210)), "2": ("H", (110, 200))}
+    laps = pd.DataFrame(_load(cars=cars, stops=()).laps)
+    times = laps["Time"].astype("timedelta64[s]").to_numpy().copy()
+    times[0] = 10**10
+    laps["Time"] = times
+    order = real_order(laps, laps)[0]
+    assert order.isna().tolist() == [True, False, False, False]
+
+
+@pytest.mark.parametrize("name", ["session", "_laps", "_order_from"])
+def test_a_column_can_have_any_name(name: str) -> None:
+    laps = pd.DataFrame(_load().laps).assign(**{name: "a"})
+    assert from_laps(laps, session=None)["CarNumber"].tolist()[0] == "1"
+    assert ep.battles(laps, within=11, min_laps=1)["ToLap"].tolist() == [2]
 
 
 def test_a_repeated_lap_zero_changes_nothing() -> None:
