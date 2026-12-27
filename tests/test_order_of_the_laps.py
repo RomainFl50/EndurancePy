@@ -281,6 +281,42 @@ def test_the_laps_after_the_flag_still_prove_the_order() -> None:
     assert _by_lap(race, "GapToLeader")["3"] == [50, 90, None]
 
 
+def test_the_laps_after_the_flag_do_not_count() -> None:
+    cars = {"1": ("H", (100, 200, 300, 420)), "2": ("H", (110, 210, 290, 400))}
+    session = ep.get_session(2024, "WEC", "Lac d'Ambre", "Race")
+    session.load(source=_csv(cars, (), flags={("2", 3): "FF"}))
+    race = read_race(session).laps
+    assert _by_lap(session.laps, "Position")["1"] == [1, 1, 2, 2]
+    assert _by_lap(race, "Position")["1"] == [1, 1, 2, 1]
+    assert _by_lap(race, "GapToLeader")["1"] == [0, 0, 10, 0]
+
+
+@pytest.mark.parametrize("edited", ["no time of day", "too few laps"])
+def test_the_report_warns_when_edited_laps_lose_the_proof(
+    edited: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    session = ep.get_session(2024, "WEC", "Lac d'Ambre", "Race")
+    session.load(source=_csv(), results_source=b"POSITION;NUMBER;CLASS\n1;3;g")
+    laps = session.laps
+    session._laps = (
+        laps.drop(columns="Hour")
+        if edited == "no time of day"
+        else laps[laps["LapNumber"].le(3) & laps["CarNumber"].ne("4")]
+    )
+    assert not _warnings(caplog)
+    read_race(session)
+    assert _warnings(caplog) == 1
+
+
+def test_the_report_does_not_repeat_the_warning_of_the_load(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    session = ep.get_session(2024, "WEC", "Lac d'Ambre", "Race")
+    session.load(source=_csv(hour=""), results_source=b"POSITION;NUMBER;CLASS\n1;3;g")
+    read_race(session)
+    assert _warnings(caplog) == 1
+
+
 # -- the chart of the gaps ----------------------------------------------------
 @pytest.mark.parametrize("highlight", [False, True])
 @pytest.mark.parametrize("in_class", [False, True])

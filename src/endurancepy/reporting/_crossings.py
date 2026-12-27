@@ -8,7 +8,11 @@ from __future__ import annotations
 
 import pandas as pd
 
-from endurancepy._clock import CLOCK_TOLERANCE, crossing_order
+from endurancepy._clock import (
+    CLOCK_TOLERANCE,
+    crossing_order,
+    warn_if_order_uncertain,
+)
 from endurancepy.core import Laps
 from endurancepy.track_status import status_for_flag
 
@@ -31,7 +35,9 @@ def rerank(laps: Laps, classes: pd.Series, all_laps: Laps) -> Laps:
     from endurancepy.alkamel.analysis import _derive_gaps, _derive_positions
 
     table = pd.DataFrame(laps).assign(Class=classes).reset_index(drop=True)
-    order, _ = crossing_order(all_laps)
+    order, certain = crossing_order(all_laps)
+    if laps.session is None or laps.session._order_certain:
+        warn_if_order_uncertain(certain)  # not yet said when the laps were loaded
     order = order.loc[laps.index].reset_index(drop=True)
     _derive_positions(table, order)
     _derive_gaps(table, order)

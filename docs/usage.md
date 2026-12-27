@@ -142,7 +142,8 @@ if both cars in that comparison crossed after the restart.
 
 If the laps suggest a stoppage but cannot establish the order, EndurancePy
 keeps the session clock order and logs a warning on load, including from the
-cache. A stop that leaves no evidence in the laps can go undetected.
+cache. The report logs it too when laps edited after the load no longer establish
+the order. A stop that leaves no evidence in the laps can go undetected.
 
 ### Dates and duration
 
