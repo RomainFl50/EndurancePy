@@ -25,6 +25,7 @@ from endurancepy.reporting._classes import (
     split,
 )
 from endurancepy.reporting._crossings import (
+    driven,
     end_is_timed,
     is_unbroken,
     last_laps,
@@ -234,25 +235,38 @@ def _is_complete(
     *,
     early: bool,
 ) -> bool:
-    """Whether no car is known to have crossed the line after the last known lap.
+    """Whether no car can have crossed the line after the last known lap.
 
-    A classified car has its published laps, has taken the flag, or finished before
-    that lap by its published time. A flag must be known without a classification, or
-    with an ``early`` one, which can stop with the laps.
+    A car that did not retire has its published laps, has taken the flag, or finished
+    before that lap by its published time. A flag must be known without a
+    classification, or with an ``early`` one, which can stop with the laps.
     """
     flagged = laps.loc[under(laps, "Chequered"), "CarNumber"]
     if laps.empty:
-        return True
+        return not early
     if flagged.empty and (published is None or early):
         return False
     if published is None or compared is None:
         return True
     done = compared.finish.ge(compared.count) | published["CarNumber"].isin(flagged)
-    done |= published["Time"].le(laps["Time"].max() + CLOCK_TOLERANCE)
-    return bool((done | is_unclassified(published["Status"])).all())
+    end = laps["Time"].max() + CLOCK_TOLERANCE
+    done |= published["Time"].le(end)
+    absent = compared.count.fillna(0).eq(0) & is_unclassified(published["Status"])
+    out = published["CarNumber"].isin(retired(published))
+    done |= absent | (out & ~published["Time"].gt(end))
+    return bool(done.all())
 
 
 def _duration(
+    session: Session, laps: Laps, results: SessionResults, *, cut: bool
+) -> pd.Timedelta:
+    """Real time to the end of the race, unless the lap times of a car last longer."""
+    duration = _last_crossing(session, laps, results, cut=cut)
+    lasted = pd.NaT if laps.empty else driven(laps)
+    return pd.NaT if lasted > duration + CLOCK_TOLERANCE else duration
+
+
+def _last_crossing(
     session: Session, laps: Laps, results: SessionResults, *, cut: bool
 ) -> pd.Timedelta:
     """Real time to the end of the race, missing if a later crossing has no time.
@@ -267,7 +281,8 @@ def _duration(
         return pd.NaT
     # Without the time of day, only an unbroken chain of lap times tells what the
     # session clock lost.
-    if not (is_unbroken(laps) or real_order(laps, laps)[1]):
+    stopped = under(laps, "RedFlag").any() and laps["Hour"].isna().all()
+    if not is_unbroken(laps) and (stopped or not real_order(laps, laps)[1]):
         return pd.NaT
     if not cut:
         return observed

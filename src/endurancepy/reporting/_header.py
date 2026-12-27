@@ -125,7 +125,8 @@ def _duration(race: Race) -> str:
     if pd.isna(race.duration):
         return "Unknown"
     if race.laps.empty:
-        return _length(race.duration)
+        doubt = " in this classification, which is not the final one"
+        return _length(race.duration) + ("" if race.complete else doubt)
     if not (race.complete or race.running):
         return (
             f"Unknown. The last known crossing is after {_length(race.duration)}, and "
@@ -167,7 +168,9 @@ def _neutralisations(race: Race) -> str:
         code for code in codes if status_for_flag(code) not in FLAG_STATUS.values()
     ]
     text = _periods(race, {status_for_flag(code) for code in codes})
-    if not (race.complete or race.running):
+    if race.running:
+        text = f"So far: {text}"
+    elif not race.complete:
         text = f"Up to the last known lap: {text}"
     return f"{text}. Unknown flag codes: {', '.join(unknown)}" if unknown else text
 

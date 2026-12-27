@@ -66,7 +66,8 @@ def in_real_time(laps: Laps) -> Laps | None:
     """The laps with their real times since the start, to put the cars in order.
 
     The session clock can stop under a red flag, then give the same times again. The
-    dates of the laps tell the real ones. ``None`` if it stopped and they are missing.
+    dates of the laps tell the real ones. ``None`` if they are missing and it stopped,
+    or may have stopped.
     """
     session = laps.session
     if session is None or laps.empty:
@@ -77,7 +78,8 @@ def in_real_time(laps: Laps) -> Laps | None:
         stopped = (real - times).abs().gt(CLOCK_TOLERANCE).any()
         return laps.assign(Time=real.astype(times.dtype)) if stopped else laps
     lost = clock.observed_duration - session.laps["Time"].max()
-    return None if lost > CLOCK_TOLERANCE else laps
+    certain = real_order(laps, laps)[1]
+    return None if lost > CLOCK_TOLERANCE or not certain else laps
 
 
 def ended_under_red(laps: Laps) -> bool:
@@ -105,10 +107,17 @@ def last_laps(laps: Laps) -> Laps:
 
 
 def is_unbroken(laps: Laps) -> bool:
-    """Whether every car has all its laps from the first one, with their lap times."""
+    """Whether every car has all its laps from the first one, with their times."""
     numbers = laps.groupby("CarNumber")["LapNumber"].agg(["max", "nunique"])
     whole = numbers["max"].eq(numbers["nunique"]).all()
-    return bool(whole and laps["LapTime"].notna().all())
+    return bool(whole and laps[["LapTime", "Time"]].notna().all(axis=None))
+
+
+def driven(laps: Laps) -> pd.Timedelta:
+    """The longest time of a car from its lap times, for the cars that have them all."""
+    cars = laps.groupby("CarNumber")
+    total = cars["LapTime"].sum()
+    return total[cars["LapTime"].count().eq(cars["LapNumber"].max())].max()
 
 
 def retired(results: SessionResults) -> set[str]:
@@ -121,14 +130,14 @@ def retired(results: SessionResults) -> set[str]:
 def end_is_timed(laps: Laps, retired: Collection[str] = ()) -> bool:
     """Whether the last crossing of the race is proven to have a time.
 
-    The last lap of a car can lack one if the car ``retired``, or if its flag shows
-    that the race went on, up to a chequered flag whose time is known.
+    The last lap of a car can lack one if the race went on, up to a chequered flag
+    whose time is known: the car ``retired``, or its flag was another one.
     """
     last = last_laps(laps)
     flagged = laps.loc[under(laps, "Chequered"), "Time"].notna().any()
-    earlier = last["TrackStatus"].notna() & ~under(last, "Chequered") & flagged
+    earlier = last["TrackStatus"].notna() & ~under(last, "Chequered")
     earlier |= last["CarNumber"].isin(retired)
-    return bool((last["Time"].notna() | earlier).all())
+    return bool((last["Time"].notna() | (earlier & flagged)).all())
 
 
 def lost_at_the_end(laps: Laps) -> pd.Series:
