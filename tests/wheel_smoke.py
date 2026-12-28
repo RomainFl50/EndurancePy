@@ -13,6 +13,7 @@ from shutil import which
 
 import endurancepy as ep
 from endurancepy import plotting
+from endurancepy.alkamel import client, discovery
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
@@ -96,10 +97,16 @@ def main() -> None:
 
     with tempfile.TemporaryDirectory() as cache:
         ep.Cache.enable_cache(cache)
-        sources = (FIXTURES / "analysis_sample.csv", None)  # None: from the cache
-        for source in sources:
+        ep.Cache.offline_mode(True)
+        folder = "Results/13_2024/04_LE MANS/267_FIA WEC/202406151600_Race"
+        records = discovery.index_page(f"{folder}/23_Analysis.CSV")
+        discovery.fetch_seasons = lambda host: ["13_2024"]
+        discovery.fetch_index = lambda *args, **kwargs: records
+        downloads = [(FIXTURES / "analysis_sample.csv").read_bytes()]
+        client.download = lambda url: downloads.pop()
+        for _ in range(2):  # from the invented archive, then from the cache
             session = ep.get_session(2024, "WEC", "Le Mans", "Race")
-            session.load(source=source)
+            session.load()
             assert len(session.laps) == 11 and session.cars == ["8", "7", "83"]
         assert not ep.stint_summary(session).empty
 

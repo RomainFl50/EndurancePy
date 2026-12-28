@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import datetime as dt
+import re
 from pathlib import Path
 from typing import Any
 
@@ -322,15 +323,11 @@ def test_season_sessions_are_dated(archive: dict[Any, Any]) -> None:
     assert _dates(season.races()[4].laps) == archive
 
 
-@pytest.mark.parametrize("discovered", [True, False])
 def test_dates_survive_the_parsed_cache(
-    archive: dict[Any, Any], monkeypatch: pytest.MonkeyPatch, discovered: bool
+    archive: dict[Any, Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     first = _session()
-    if discovered:
-        first.load()
-    else:
-        first.load(source=FIXTURE, date="2024-06-15")
+    first.load()
     monkeypatch.setattr(
         "endurancepy.core.Session._load_via_discovery",
         lambda *args, **kwargs: pytest.fail("not read from the cache"),
@@ -351,7 +348,10 @@ def test_laps_parsed_before_dates_existed_are_not_reused(
 ) -> None:
     with monkeypatch.context() as older:
         older.setattr("endurancepy.cache.PARSER_VERSION", 2)
-        _session().load(source=FIXTURE)
+        first = _session()
+        first.load()
+        first.laps["LapStartDate"] = pd.NaT
+        first._store()
         reused = _session()
         reused.load()
         assert reused.laps["LapStartDate"].isna().all()
@@ -360,9 +360,14 @@ def test_laps_parsed_before_dates_existed_are_not_reused(
     assert _dates(session.laps) == archive
 
 
-def test_undated_snapshot_is_reloaded_as_it_was() -> None:
+def test_undated_snapshot_is_reloaded_as_it_was(
+    publish: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Without the time of day, the date of the archive does not give the start.
+    publish(re.sub(rb"\d\d:\d\d:\d\d\.\d{3};", b";", FIXTURE.read_bytes()))
     first = _session()
-    first.load(source=FIXTURE)
+    first.load()
+    monkeypatch.delattr("endurancepy.core.Session._load_via_discovery")
     again = _session()
     again.load()
     assert again.laps["LapStartDate"].dtype == "datetime64[ns]"
@@ -371,9 +376,9 @@ def test_undated_snapshot_is_reloaded_as_it_was() -> None:
     assert again.observed_duration == first.observed_duration
 
 
-@pytest.mark.parametrize(("days", "stored"), [(1, False), (5, True)])
-def test_recent_local_file_is_dated_but_not_stored(
-    monkeypatch: pytest.MonkeyPatch, days: int, stored: bool
+@pytest.mark.parametrize("days", [1, 5])
+def test_a_local_file_is_dated_but_not_stored(
+    monkeypatch: pytest.MonkeyPatch, days: int
 ) -> None:
     day = dt.date.today() - dt.timedelta(days=days)
     session = _session()
@@ -386,17 +391,19 @@ def test_recent_local_file_is_dated_but_not_stored(
         lambda *args, **kwargs: searched.append(args),
     )
     _session().load(weather=False)
-    assert bool(searched) is not stored
+    assert searched
 
 
-@pytest.mark.parametrize(("limit", "stored"), [("14:00", False), ("18:00", True)])
+@pytest.mark.parametrize(("limit", "stored"), [("15:30", False), ("16:30", True)])
 def test_freshness_uses_the_parsed_start(
-    monkeypatch: pytest.MonkeyPatch, limit: str, stored: bool
+    monkeypatch: pytest.MonkeyPatch, publish: Any, limit: str, stored: bool
 ) -> None:
-    # The race starts at 16:00. Its date alone stands for noon.
+    # The race starts at 16:00, and the archive announces it at 15:00.
     age = dt.datetime.now() - dt.datetime.fromisoformat(f"2024-06-15 {limit}")
     monkeypatch.setattr("endurancepy.core._SETTLED_AFTER", age)
-    session = _load(*EARLY_FLAG)
+    publish(_csv(*EARLY_FLAG))
+    session = _session()
+    session.load()
     assert session.start == pd.Timestamp("2024-06-15 16:00")
     assert _session()._restore() is stored
 
@@ -492,8 +499,14 @@ def test_absurd_elapsed_time_after_a_stoppage() -> None:
     assert session.laps["LapStartDate"].isna().tolist() == [False] * 4 + [True]
 
 
-def test_start_does_not_need_lap_times() -> None:
-    session = _load("7;1;;1:40.000;16:01:40.000", "7;2;;3:20.000;16:03:20.000")
+def test_start_does_not_need_lap_times(
+    publish: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rows = ("7;1;;1:40.000;16:01:40.000", "7;2;;3:20.000;16:03:20.000")
+    publish(_csv(*rows))
+    session = _session()
+    session.load()
+    monkeypatch.delattr("endurancepy.core.Session._load_via_discovery")
     assert session.start == pd.Timestamp("2024-06-15 16:00")
     assert session.laps["LapStartDate"].isna().all()
     again = _session()

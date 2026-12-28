@@ -183,15 +183,12 @@ def test_the_address_of_a_file_is_not_its_name(
     race = small_race(CARS, order=ORDER)
     monkeypatch.setattr(client, "download", lambda url: race.classification)
     url = f"https://user:pw@example.test/a%20b/Class_Provisional%20%231.CSV{query}"
-    _load(race, results_source=url)
-    again = ep.get_session(2021, "WEC", "Lac d'Ambre", "Race")
-    again.load()  # from the parsed cache
-    assert again._classification_file == "Class_Provisional #1.CSV"
-    page = write(again)
+    session = _load(race, results_source=url)
+    assert session._classification_file == "Class_Provisional #1.CSV"
+    page = write(session)
     assert "Winner" not in page.header and "Class_Provisional #1.CSV" in page.header
     assert secret not in page.source
-    stored = [p.read_text("utf-8") for p in tmp_path.rglob("*.json")]
-    assert stored and not any(secret in text for text in stored)
+    assert not list(tmp_path.rglob("*.json"))  # a given file is not stored
 
 
 @pytest.mark.parametrize("name", ["100%23_Provisional#1.CSV", "a%2Fb_Provisional.CSV"])
@@ -221,14 +218,21 @@ def test_a_result_of_today_without_laps_may_change(archive: Any, write: Any) -> 
     assert "Championship 2023" in page.header
 
 
-def test_a_given_date_survives_the_cache(write: Any, tmp_path: Path) -> None:
+def test_the_date_of_the_archive_survives_the_cache(
+    write: Any, tmp_path: Path, publish: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
     Cache.enable_cache(tmp_path)
     race = small_race(CARS, order=ORDER)
     source = without_column(race.analysis, "ELAPSED", "HOUR")
-    first = write(_load(race, source=source, date="2020-06-12"))
+    where = {"season": "10_2021", "event": "01_LAC D'AMBRE"}
+    publish(source, race.classification, session="202106121300_Race", **where)
+    session = ep.get_session(2021, "WEC", "Lac d'Ambre", "Race")
+    session.load()
+    first = write(session)
+    monkeypatch.delattr("endurancepy.core.Session._load_via_discovery")
     again = ep.get_session(2021, "WEC", "Lac d'Ambre", "Race")
     again.load()
-    assert "12 June 2020, start time unknown" in first.header
+    assert "12 June 2021, start time unknown" in first.header
     assert write(again).header == first.header
 
 

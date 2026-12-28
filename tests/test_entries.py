@@ -231,11 +231,13 @@ def test_bad_source():
         ep.entry_metadata(ep.get_session(2024, "WEC", "Spa", "Race"))
 
 
-def test_cache_reload_and_replacement(tmp_path):
+def test_cache_reload_and_replacement(tmp_path, publish, monkeypatch):
     ep.Cache.enable_cache(tmp_path)
     assert PARSER_VERSION >= 4
     fp = ep.get_session(2024, "WEC", "Spa", "FP1")
-    fp.load(source=LAPS, results_source=WIDE)
+    publish(LAPS, WIDE, event="03_SPA", session="202405091130_Free Practice 1")
+    fp.load()
+    monkeypatch.delattr("endurancepy.core.Session._load_via_discovery")
     restored = ep.get_session(2024, "WEC", "Spa", "FP1")
     restored.load()
     pd.testing.assert_frame_equal(

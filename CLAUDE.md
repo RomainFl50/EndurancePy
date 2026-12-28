@@ -140,7 +140,8 @@ python -m sphinx -W --keep-going -b html docs docs/_build/html
   uses it. Existing CSV parsers and the legacy URL helper remain unchanged.
 - `Session.load()` without a source/season reuses the parsed laps, classification
   and weather, stored as one snapshot, else resolves the year and discovers the
-  files. A session that started less than 3 days ago is never stored parsed.
+  files. A session that started less than 3 days ago is never stored parsed, and
+  neither are files given by the user.
   `requests-cache` caches settings POSTs as well as GETs. Stale-on-error is
   disabled; HTTP errors, redirects and invalid JSON stop with
   `SessionNotAvailableError`. No guessed endpoint fallback.

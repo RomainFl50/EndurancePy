@@ -366,6 +366,8 @@ class Session:
     _order_from: Session | None = None
     #: The start, to within 12 hours, when the laps have no time of day.
     _start_hint: pd.Timestamp | None = None
+    #: Whether ``_weather_data`` comes from a given file, which is never cached.
+    _weather_given: bool = False
     # Keep what discovery found separate from the caller's year and cache key.
     _loaded_season: str | None = None
     _event_folder: str | None = None
@@ -422,6 +424,9 @@ class Session:
         progress is read again from the archive, through downloads that are
         reused for 12 hours. To get the very latest files, load inside
         ``with endurancepy.Cache.disabled():``.
+
+        Given files only serve this session. They are never kept for the next one,
+        which finds the real session in the archive again.
 
         Parameters
         ----------
@@ -643,11 +648,16 @@ class Session:
         elif results is None:
             self._results_published = False
             self._classification_file = None
+        if weather_source is not None:
+            self._weather_given = archive is None
+        elif weather is None:
+            self._weather_given = False
         self._weather_data = weather
         self._weather_checked = weather is not None or weather_checked
         if replace_laps or date is not None:
             self._start_hint = approximate_start(date)
-        if source is not None:
+        # A given file must not take the place of the real session next time.
+        if source is not None and archive is not None:
             start = clock.start if pd.notna(clock.start) else self._start_hint
             if _is_settled(start):
                 self._store()
@@ -663,7 +673,7 @@ class Session:
         tables = {
             "laps": self._laps,
             "results": self._results,
-            "weather": self._weather_data,
+            "weather": None if self._weather_given else self._weather_data,
         }
         present = [name for name, table in tables.items() if table is not None]
         for name in present:
@@ -677,7 +687,7 @@ class Session:
                 "categories": self._results._categories
                 if self._results is not None
                 else {},
-                "weather_checked": self._weather_checked,
+                "weather_checked": self._weather_checked and not self._weather_given,
                 "order_certain": self._order_certain,
                 "season": self._loaded_season,
                 "event_folder": self._event_folder,
@@ -691,17 +701,19 @@ class Session:
     def _restore(self) -> bool:
         """Read the snapshot written by :meth:`_store`, if it is complete.
 
-        It must come from given files or from the season that ``load()`` would
-        choose: 2019 belongs to two WEC seasons.
+        It must come from the season of the archive that ``load()`` would choose:
+        2019 belongs to two WEC seasons. Older versions also stored given files.
         """
         from endurancepy.events import _season_year
 
         info = Cache.load_metadata(self._cache_key("session")) or {}
         season = info.get("season")
-        if season is not None and season != self.default_season:
+        if season is None:
+            return False
+        if season != self.default_season:
             if self.default_season or _season_year(season) != self.year:
                 return False
-        if season is not None and "classification_file" not in info:
+        if "classification_file" not in info:
             return False  # written before the names of the archive were kept
         tables: dict[str, pd.DataFrame] = {}
         for name in info.get("tables", ()):
@@ -729,6 +741,7 @@ class Session:
             self._results_published = True
         if "weather" in tables:
             self._weather_data = tables["weather"]
+            self._weather_given = False
         self._weather_checked = bool(info.get("weather_checked"))
         self._track_status = None
         return True
