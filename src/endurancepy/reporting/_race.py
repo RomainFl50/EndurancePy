@@ -8,7 +8,7 @@ from dataclasses import dataclass
 
 import pandas as pd
 
-from endurancepy._clock import CLOCK_TOLERANCE, real_order
+from endurancepy._clock import CLOCK_TOLERANCE
 from endurancepy._types import is_unclassified
 from endurancepy.alkamel.discovery import _session_label, session_datetime
 from endurancepy.alkamel.matching import _normalize_session
@@ -17,6 +17,7 @@ from endurancepy.exceptions import DataNotLoadedError
 from endurancepy.reporting._classes import (
     LAPS_APART,
     STILL_RACING,
+    Comparison,
     RaceClass,
     compare,
     most,
@@ -26,9 +27,11 @@ from endurancepy.reporting._classes import (
 from endurancepy.reporting._crossings import (
     end_is_timed,
     last_laps,
+    retired,
     under,
     until_the_flag,
 )
+from endurancepy.reporting._real_time import crossing_order, in_real_time
 from endurancepy.results import from_laps
 from endurancepy.track_status import FLAG_STATUS, status_for_flag
 
@@ -67,8 +70,12 @@ class Race:
     running: bool
     #: Whether the session or the file is named as a result that is not the last one.
     early: bool
-    #: Real time from the start to the last crossing of ``laps``, if it is known.
-    duration: pd.Timedelta
+    #: ``laps`` with their real times since the start, if the clocks prove them.
+    timed: Laps | None
+    #: Whether the last crossing of ``laps`` is proven to have a time in ``timed``.
+    end_timed: bool
+    #: Whether the laps are proven to go on until the end of the race.
+    complete: bool
     #: The cars that have laps and are not in the classification.
     omitted: list[str]
     classes: list[RaceClass]
@@ -83,6 +90,19 @@ class Race:
     def final(self) -> bool:
         """Whether the order can be the final one."""
         return self.published and not self.early
+
+    @property
+    def duration(self) -> pd.Timedelta:
+        """Real time from the start to the last crossing, if it is known.
+
+        Without laps, the results tell.
+        """
+        if self.laps.empty:
+            times = self.results.loc[~is_unclassified(self.results["Status"]), "Time"]
+            return self.results["Time"].max() if times.notna().all() else pd.NaT
+        if self.timed is None or not self.end_timed:
+            return pd.NaT
+        return self.timed["Time"].max()
 
     @property
     def flag_gap(self) -> str:
@@ -173,6 +193,8 @@ def read_race(session: Session) -> Race:
     classes = split(laps, results, compared, flagged)
     running, doubts = _doubts(session, classes, flagged, published is not None)
     omitted = [] if compared is None else sorted(set(compared.omitted["CarNumber"]))
+    timed = in_real_time(laps)
+    before = _over_before(laps, timed, published)
     return Race(
         session=session,
         laps=laps,
@@ -180,7 +202,11 @@ def read_race(session: Session) -> Race:
         published=published is not None,
         running=running,
         early=bool(_early(session)),
-        duration=_duration(session, laps, results, cut=len(finished) < len(usable)),
+        timed=timed,
+        end_timed=timed is not None and end_is_timed(timed, before),
+        complete=_is_complete(
+            laps, timed, published, compared, before, early=bool(_early(session))
+        ),
         omitted=omitted,
         classes=classes,
         notes=[*notes, *doubts, *_gaps(laps, classes, split_cars, omitted)],
@@ -221,27 +247,57 @@ def _laps_missing(laps: Laps, published: SessionResults) -> bool:
     return most(missing.ge(LAPS_APART).astype("boolean").mask(missing.isna()))
 
 
-def _duration(
-    session: Session, laps: Laps, results: SessionResults, *, cut: bool
-) -> pd.Timedelta:
-    """Real time to the end of the race, missing if a later crossing has no time.
+def _over_before(
+    laps: Laps, timed: Laps | None, published: SessionResults | None
+) -> set[str]:
+    """The cars whose published time proves that they stopped before the last crossing.
 
-    ``laps`` are ``cut`` if some laps follow them. Without laps, the results tell.
+    That time can be the one of the session clock: it proves nothing unless that
+    clock was right at the last crossing, nor if the car has more laps than published.
     """
+    if published is None or timed is None or laps.empty:
+        return set()
+    real = timed["Time"].sort_values()  # the missing ones are last
+    end = real[real.notna()].index[-1:]
+    if not (real - laps["Time"])[end].abs().le(CLOCK_TOLERANCE).all():
+        return set()
+    last = last_laps(laps).set_index("CarNumber")["LapNumber"].astype("float64")
+    seen = published["CarNumber"].map(last).astype("float64")
+    before = published["Time"].le(timed["Time"].max() + CLOCK_TOLERANCE)
+    before &= ~seen.gt(published["Laps"].astype("float64"))
+    return set(published.loc[before, "CarNumber"].dropna())
+
+
+def _is_complete(
+    laps: Laps,
+    timed: Laps | None,
+    published: SessionResults | None,
+    compared: Comparison | None,
+    before: set[str],
+    *,
+    early: bool,
+) -> bool:
+    """Whether no car can have crossed the line after the last known lap.
+
+    Each car has its published laps, has taken the flag, or stopped ``before`` that
+    lap. A flag must be known without a classification, or with an ``early`` one,
+    which can stop with the laps.
+    """
+    flagged = laps.loc[under(laps, "Chequered"), "CarNumber"]
     if laps.empty:
-        times = results.loc[~is_unclassified(results["Status"]), "Time"]
-        return results["Time"].max() if times.notna().all() else pd.NaT
-    observed = session._clock.observed_duration
-    if not end_is_timed(laps):
-        return pd.NaT
-    if not cut:
-        return observed
-    if abs(observed - session.laps["Time"].max()) <= CLOCK_TOLERANCE:
-        return laps["Time"].max()
-    # The session clock stopped, so only the dates give the real time.
-    last = last_laps(laps)
-    ends = last["LapStartDate"] + last["LapTime"]
-    return ends.max() - session._clock.start if ends.notna().all() else pd.NaT
+        return not early
+    if flagged.empty and (published is None or early):
+        return False
+    if published is None or compared is None:
+        return True
+    done = compared.finish.ge(compared.count)
+    done |= published["CarNumber"].isin({*flagged, *before})
+    absent = compared.count.fillna(0).eq(0) & is_unclassified(published["Status"])
+    out = published["CarNumber"].isin(retired(published))
+    # The time of a classified car can include a penalty.
+    end = (laps if timed is None else timed)["Time"].max() + CLOCK_TOLERANCE
+    later = published["Time"].gt(end) & (out | absent)
+    return bool(((done | absent) & ~later).all())
 
 
 def _early(session: Session) -> str:
@@ -318,7 +374,7 @@ def _gaps(
             f"The data gives several classes for {cars}: the results follow the "
             "classification, and the rest follows the laps."
         )
-    if not real_order(laps, laps)[1]:
+    if not crossing_order(laps)[1]:
         notes.append(
             "The session clock may have stopped, and the laps do not prove the order "
             "of all the crossings: positions and gaps may be wrong around the "

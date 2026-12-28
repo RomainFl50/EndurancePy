@@ -6,13 +6,13 @@ truth: what cannot be put in order is unknown here, never proven.
 
 from __future__ import annotations
 
+from collections.abc import Collection
+
 import pandas as pd
 
-from endurancepy._clock import (
-    CLOCK_TOLERANCE,
-    real_order,
-)
-from endurancepy.core import Laps
+from endurancepy._clock import real_order
+from endurancepy.core import Laps, SessionResults
+from endurancepy.reporting._real_time import crossing_order, in_real_time
 from endurancepy.track_status import status_for_flag
 
 #: Stands for the time of what comes after the last known crossing.
@@ -60,24 +60,6 @@ def bounds(laps: Laps) -> pd.DataFrame:
     return around.fillna({"After": pd.Timedelta(0), "Before": NEVER}).loc[laps.index]
 
 
-def in_real_time(laps: Laps) -> Laps | None:
-    """The laps with their real times since the start, to put the cars in order.
-
-    The session clock can stop under a red flag, then give the same times again. The
-    dates of the laps tell the real ones. ``None`` if it stopped and they are missing.
-    """
-    session = laps.session
-    if session is None or laps.empty:
-        return laps
-    times, clock = laps["Time"], session._clock
-    real = laps["LapStartDate"] + laps["LapTime"] - clock.start
-    if real.notna().eq(times.notna()).all():
-        stopped = (real - times).abs().gt(CLOCK_TOLERANCE).any()
-        return laps.assign(Time=real.astype(times.dtype)) if stopped else laps
-    lost = clock.observed_duration - session.laps["Time"].max()
-    return None if lost > CLOCK_TOLERANCE else laps
-
-
 def ended_under_red(laps: Laps) -> bool:
     """Whether the race is proven to end under a red flag: its result is counted back.
 
@@ -102,16 +84,24 @@ def last_laps(laps: Laps) -> Laps:
     return ordered.drop_duplicates("CarNumber", keep="last")
 
 
-def end_is_timed(laps: Laps) -> bool:
+def retired(results: SessionResults) -> set[str]:
+    """The cars that the results say to have stopped before the end."""
+    status = results["Status"].astype("string").str.strip().str.casefold()
+    out = status.isin(["retired", "did not finish", "dnf"])
+    return set(results.loc[out, "CarNumber"].dropna())
+
+
+def end_is_timed(laps: Laps, stopped: Collection[str] = ()) -> bool:
     """Whether the last crossing of the race is proven to have a time.
 
-    The last lap of a car can lack one if its flag shows that the race went on, up to
-    a chequered flag whose time is known.
+    The last lap of a car can lack one if the race went on, up to a chequered flag
+    whose time is known: the car had ``stopped`` before, or its flag was another one.
     """
     last = last_laps(laps)
     flagged = laps.loc[under(laps, "Chequered"), "Time"].notna().any()
-    earlier = last["TrackStatus"].notna() & ~under(last, "Chequered") & flagged
-    return bool((last["Time"].notna() | earlier).all())
+    earlier = last["TrackStatus"].notna() & ~under(last, "Chequered")
+    earlier |= last["CarNumber"].isin(stopped)
+    return bool((last["Time"].notna() | (earlier & flagged)).all())
 
 
 def lost_at_the_end(laps: Laps) -> pd.Series:
@@ -130,7 +120,7 @@ def with_known_leaders(laps: Laps, *, in_class: bool) -> Laps:
     clock stopped and the laps do not prove the real order.
     """
     column = "PositionInClass" if in_class else "Position"
-    order, certain = real_order(laps, laps)
+    order, certain = crossing_order(laps)
     if not certain:
         return laps.assign(**{column: laps[column].mask(laps[column].notna())})
     if laps["Time"].notna().all():
