@@ -25,14 +25,13 @@ from endurancepy.reporting._classes import (
     split,
 )
 from endurancepy.reporting._crossings import (
-    crossing_order,
     end_is_timed,
-    in_real_time,
     last_laps,
     retired,
     under,
     until_the_flag,
 )
+from endurancepy.reporting._real_time import crossing_order, in_real_time
 from endurancepy.results import from_laps
 from endurancepy.track_status import FLAG_STATUS, status_for_flag
 

@@ -25,9 +25,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   end is proven by the published classification, or by a chequered flag without one. The
   neutralisations are then given "up to the last known lap".
 - The report now finds the real time of each crossing with one rule for the duration
-  and the neutralisations: the time of day, else complete lap times. A lap without an
-  elapsed time gets its time from them when they agree. If the session clock may have
-  stopped and they do not prove the real times, the report says "Unknown".
+  and the neutralisations. It compares the elapsed time, the lap times and the time of
+  day, and keeps the time on which two of them agree, so one missing or wrong value
+  does not change the result. If they do not prove the times, it says "Unknown".
 - A retired car without a time or a flag on its last lap no longer hides the duration
   of the race, if its published time proves that it stopped earlier.
 - Sessions cached by earlier versions need to be parsed again. This may require
