@@ -366,6 +366,8 @@ class Session:
     _order_from: Session | None = None
     #: The start, to within 12 hours, when the laps have no time of day.
     _start_hint: pd.Timestamp | None = None
+    #: Whether ``_weather_data`` comes from a given file, which is never cached.
+    _weather_given: bool = False
     # Keep what discovery found separate from the caller's year and cache key.
     _loaded_season: str | None = None
     _event_folder: str | None = None
@@ -646,6 +648,10 @@ class Session:
         elif results is None:
             self._results_published = False
             self._classification_file = None
+        if weather_source is not None:
+            self._weather_given = archive is None
+        elif weather is None:
+            self._weather_given = False
         self._weather_data = weather
         self._weather_checked = weather is not None or weather_checked
         if replace_laps or date is not None:
@@ -667,7 +673,7 @@ class Session:
         tables = {
             "laps": self._laps,
             "results": self._results,
-            "weather": self._weather_data,
+            "weather": None if self._weather_given else self._weather_data,
         }
         present = [name for name, table in tables.items() if table is not None]
         for name in present:
@@ -681,7 +687,7 @@ class Session:
                 "categories": self._results._categories
                 if self._results is not None
                 else {},
-                "weather_checked": self._weather_checked,
+                "weather_checked": self._weather_checked and not self._weather_given,
                 "order_certain": self._order_certain,
                 "season": self._loaded_season,
                 "event_folder": self._event_folder,
@@ -735,6 +741,7 @@ class Session:
             self._results_published = True
         if "weather" in tables:
             self._weather_data = tables["weather"]
+            self._weather_given = False
         self._weather_checked = bool(info.get("weather_checked"))
         self._track_status = None
         return True

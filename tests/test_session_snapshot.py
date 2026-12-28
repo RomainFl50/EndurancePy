@@ -166,6 +166,17 @@ def test_local_files_do_not_replace_the_real_session(
     assert len(again.weather_data) == 3
 
 
+def test_local_weather_does_not_reach_a_new_session(portal: Portal) -> None:
+    lines = _FILES["26_Weather_Race.CSV"].read_bytes().splitlines()
+    local = _session()
+    local.load(laps=False, weather_source=b"\n".join(lines[:2]))
+    local.load(weather=False)
+    assert len(local.weather_data) == 1  # this session keeps it
+    again = _session()
+    again.load()
+    assert len(again.weather_data) == 3
+
+
 def test_partial_local_files_do_not_replace_the_real_session(portal: Portal) -> None:
     _session().load()
     portal.close()

@@ -90,10 +90,11 @@ def test_cached_frame_cannot_share_mutable_data(
 
 
 def test_failed_reload_does_not_replace_data_or_cache(
-    session: Session, publish: Any
+    session: Session, publish: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     publish(LAPS, OFFICIAL, **ARCHIVE)
     session.load(weather=False)
+    monkeypatch.delattr("endurancepy.core.Session._load_via_discovery")
     replacement = b"\n".join(LAPS.read_bytes().splitlines()[:3])
     with pytest.raises(FileNotFoundError):
         session.load(
@@ -106,7 +107,7 @@ def test_failed_reload_does_not_replace_data_or_cache(
     with pytest.raises(DataNotLoadedError):
         _ = session.weather_data
     reused = ep.get_session(2018, "WEC", 1, "Race")
-    reused.load()
+    reused.load(weather=False)
     assert len(reused.laps) == 11
 
 
