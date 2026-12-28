@@ -20,6 +20,7 @@ from endurancepy.alkamel import client
 from endurancepy.cache import Cache
 from endurancepy.core import Session, _file_name
 from endurancepy.exceptions import SessionNotAvailableError
+from endurancepy.reporting._real_time import _Evidence, _follow, _Lap
 from invented_race import Files, load, small_race, without_column
 from report_page import Page, read
 
@@ -632,6 +633,83 @@ def test_a_lap_time_longer_than_the_race_hides_the_duration(write: Any) -> None:
     for last in ("1:40.000", ""):
         race, source = _one_car(*laps, (last, "3:10", FF))
         assert "Duration Unknown" in write(_load(race, source=source)).header
+
+
+def test_a_wrong_lap_time_while_the_clock_is_stopped(write: Any) -> None:
+    # The time of day and the next lap time tell when that lap ended.
+    laps = [(100, GF), (200, RF), (300, RF), (400, RF), (500, RF), (600, RF)]
+    cars = {"1": [*laps, (700, FF)], "2": [(t + 5, f) for t, f in [*laps, (700, FF)]]}
+    order = ["1;1;GT;Classified;7;205", "2;2;GT;Classified;7;205"]
+    race = small_race(cars, order=order)
+    source = race.analysis
+    for extra in (0, 5):
+        for lap in range(3, 8):
+            minutes, seconds = divmod(lap * 100 + extra, 60)
+            old = f";0:{minutes:02}:{seconds:02}.000;GT;"
+            assert old.encode() in source
+            source = source.replace(old.encode(), b";0:03:25.000;GT;")
+    for time in ("0:01:10.000", ""):
+        damaged = source.replace(b"1;3;0:01:40.000;", f"1;3;{time};".encode())
+        assert damaged != source
+        header = write(_load(race, source=damaged)).header
+        assert "Duration 12 min" in header and "Red flag × 1" in header
+
+
+def test_a_first_lap_timed_from_the_line_without_a_time_of_day(write: Any) -> None:
+    laps = [("1:30.000", "1:40.000", RF), ("1:40.000", "3:20.000", GF)]
+    race, source = _one_car(*laps, ("1:40.000", "5:00.000", FF))
+    header = write(_load(race, source=source)).header
+    assert "Duration 5 min" in header and "Red flag × 1" in header
+
+
+def test_the_next_lap_tells_which_clock_was_right_without_a_time_of_day(
+    write: Any,
+) -> None:
+    first, last = ("1:40.000", "1:40.000", GF), ("1:40.000", "5:00.000", FF)
+    race, source = _one_car(first, ("1:40.000", "4:20.000", SC), last)
+    header = write(_load(race, source=source)).header
+    assert "Duration 5 min" in header and "Safety car × 1 (2 min)" in header
+    # Here, the clock may have lost a minute as well.
+    race, source = _one_car(first, ("2:40.000", "3:20.000", SC), last)
+    assert "Duration Unknown" in write(_load(race, source=source)).header
+
+
+def test_a_loss_of_the_clock_that_matches_by_chance_is_corrected() -> None:
+    # The second lap time is wrong, and gives the loss that other cars had elsewhere.
+    clocks = _Evidence(start=36000, precision=1, losses=(130,), can_stop=True)
+    laps = [_Lap(1, 100, 100, 36100), _Lap(2, 130, 100, 36200)]
+    assert _follow([*laps, _Lap(3, 100, 100, 36300)], clocks) == [100, 200, 300]
+
+
+def test_a_time_of_day_that_goes_back_does_not_hide_the_lap_time() -> None:
+    clocks = _Evidence(start=36000, precision=1, losses=(), can_stop=True)
+    laps = [_Lap(1, 100, 100, 36100), _Lap(2, 100, float("nan"), 36050)]
+    assert _follow(laps, clocks) == [100, 200]
+
+
+def test_the_two_closest_clocks_give_the_time(write: Any) -> None:
+    cars = {
+        "1": [(100, GF), (200, SC), (300, SC), (400, FF)],
+        "2": [(105, GF), (200.4, GF), (365, GF), (405, FF)],
+    }
+    race = small_race(cars, order=WHOLE_ORDER)
+    source = race.analysis.replace(b";0:03:20.000;GT", b";0:03:20.800;GT")
+    assert source != race.analysis
+    assert "Safety car × 2" in write(_load(race, source=source)).header
+
+
+def test_a_short_stoppage_with_times_of_day_to_the_minute(write: Any) -> None:
+    header = "NUMBER;LAP_NUMBER;LAP_TIME;ELAPSED;CLASS;DRIVER_NAME;FLAG_AT_FL;HOUR;"
+    rows = [
+        "1;1;1:40.000;1:40.000;GT;A;;14:01;",
+        "1;2;1:40.000;2:50.000;GT;A;;14:03;",
+        "2;1;1:45.000;1:45.000;GT;B;;14:01;",
+        "2;2;1:50.000;3:05.000;GT;B;;14:03;",
+    ]
+    order = ["1;1;GT;Classified;2;170", "2;2;GT;Classified;2;185"]
+    source = "\n".join([header, *rows]).encode()
+    page = write(_load(small_race({}, order=order), source=source))
+    assert "Duration 4 min" in page.header
 
 
 def test_a_clock_that_goes_back_around_a_missing_time_has_stopped(write: Any) -> None:

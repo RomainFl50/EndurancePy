@@ -122,8 +122,12 @@ def _evidence(clocks: pd.DataFrame, flags: pd.Series) -> _Evidence:
         lost, cars = pd.concat([by_hour, lost]), pd.concat([car, car])
     red = flags.map(status_for_flag, na_action="ignore").eq("RedFlag").any()
     set_back = elapsed.dropna().groupby(car).diff().lt(-_CLOSE).any()
-    losses = tuple(_shared(lost, cars, _CLOSE))
-    return _Evidence(start, precision, losses, bool(red or set_back))
+    can_stop = bool(red or set_back)
+    # One car alone repeats its own errors: it needs another sign of a stoppage.
+    shared = _shared(lost, cars, _CLOSE) if can_stop or car.nunique() > 1 else []
+    # That clock can lose time, but never gain any.
+    losses = tuple(time for time in shared if time >= -_CLOSE)
+    return _Evidence(start, precision, losses, can_stop)
 
 
 def _shared(values: pd.Series, car: pd.Series, apart: float) -> list[float]:
@@ -152,43 +156,47 @@ def _follow(laps: Iterable[_Lap], evidence: _Evidence) -> list[float]:
         by_laps, by_clock = real + driven, real + lap.elapsed - elapsed
         if lap.number == 1 and lap.hour != lap.hour and 0 < by_clock - by_laps <= _GRID:
             by_laps = by_clock
-        found = _agreed(by_hour, by_laps, by_clock, lap.elapsed, evidence)
+        found, sure = _agreed(by_hour, by_laps, by_clock, lap.elapsed, evidence)
         if found < real - _CLOSE:
             found = unknown  # that clock has gone back
-        if doubtful and any(
-            abs(found - lap.lap_time - time) <= _CLOSE for time in doubtful
-        ):
-            times[-1] = found - lap.lap_time  # this lap tells which clock was right
+        precise = by_hour if evidence.precision == _CLOSE else unknown
+        for time in (precise, found) if doubtful else ():
+            before = time - lap.lap_time
+            if any(abs(before - other) <= _CLOSE for other in doubtful):
+                # This lap tells which clock was right at the previous crossing.
+                times[-1], found = before, time
+                break
         times.append(found)
-        doubtful = ()
+        doubtful = () if sure else (by_hour, by_laps, by_clock)
         if found == found:
             # Without a session time, that clock went on as far as we know.
             clock = (
                 elapsed + found - real if lap.elapsed != lap.elapsed else lap.elapsed
             )
             real, elapsed, driven = found, clock, 0.0
-        else:
-            doubtful = (by_hour, by_laps, by_clock)
     return times
 
 
 def _agreed(
     by_hour: float, by_laps: float, by_clock: float, elapsed: float, clocks: _Evidence
-) -> float:
-    """The time that two clocks give, or the only one that there is."""
-    if abs(by_clock - by_laps) <= _CLOSE or abs(by_clock - by_hour) <= clocks.precision:
-        return by_clock
-    if abs(by_hour - by_laps) <= clocks.precision:
-        return by_laps
+) -> tuple[float, bool]:
+    """The time that two clocks give, or the only one, and whether that is certain."""
     precise = by_hour if clocks.precision == _CLOSE else float("nan")
+    pairs = ((by_clock, by_laps), (by_clock, precise), (by_laps, precise))
+    close = [pair for pair in pairs if abs(pair[0] - pair[1]) <= _CLOSE]
+    if close:
+        return min(close, key=lambda pair: round(abs(pair[0] - pair[1]), 3))[0], True
     # Other cars show what the session clock had lost: it is the second one.
     for time in (precise, by_laps):
         if any(abs(time - elapsed - lost) <= _CLOSE for lost in clocks.losses):
-            return time
+            return time, False  # a wrong time can match by chance
+    for time in (by_clock, by_laps):
+        if abs(time - by_hour) <= clocks.precision:
+            return time, True
     known = [time for time in (precise, by_laps, by_clock) if time == time]
     if len(known) != 1 or (known[0] == by_clock and clocks.can_stop):
-        return float("nan")
-    return known[0]
+        return float("nan"), False
+    return known[0], True
 
 
 def _is_refuted(clocks: pd.DataFrame, real: pd.Series, evidence: _Evidence) -> bool:
