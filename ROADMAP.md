@@ -156,6 +156,8 @@ No new theme. This is the release candidate for 1.0.0.
   laps led when the order is doubtful.
 - **Report without a proof** — the duration of a race whose laps stop early is
   unknown, and the count of its neutralisations is limited to the known laps.
+- **Local files** — a given file only serves its own session and no longer takes the
+  place of the real one in the cache.
 - **Coverage** — for the four series that load automatically, check at least one
   race of every season that publishes CSV files. Publish the result as a table:
   laps, classification, flags, weather, driver categories. Every format quirk found

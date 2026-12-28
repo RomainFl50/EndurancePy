@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -37,10 +38,14 @@ def test_load_from_bytes(tmp_path: Path) -> None:
     assert len(session.laps) == 11
 
 
-def test_load_caches_and_reuses(tmp_path: Path) -> None:
+def test_load_caches_and_reuses(
+    tmp_path: Path, publish: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
     Cache.enable_cache(tmp_path)
-    _session().load(source=FIXTURE)  # populates the cache
+    publish(FIXTURE)
+    _session().load()  # populates the cache
 
+    monkeypatch.delattr("endurancepy.core.Session._load_via_discovery")
     reused = _session()
     reused.load()  # no source -> must come from the cache
     assert len(reused.laps) == 11

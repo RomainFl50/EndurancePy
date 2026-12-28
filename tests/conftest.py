@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 from collections.abc import Iterator
 from itertools import count
+from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -38,6 +39,36 @@ def mock_manifests(monkeypatch: pytest.MonkeyPatch) -> Any:
             return {"folders": [{"children": [{"url": p} for p in paths]}]}
 
         monkeypatch.setattr("endurancepy.alkamel.client.download_json", fake_json)
+
+    return install
+
+
+@pytest.fixture
+def publish(mock_manifests: Any, monkeypatch: pytest.MonkeyPatch) -> Any:
+    """Put the given files in an invented archive, as those of one session."""
+
+    def install(
+        analysis: bytes | Path,
+        classification: bytes | Path | None = None,
+        weather: bytes | Path | None = None,
+        *,
+        season: str = "13_2024",
+        event: str = "04_LE MANS",
+        session: str = "202406151500_Race",
+    ) -> None:
+        names = ("23_Analysis.CSV", "05_Classification.CSV", "26_Weather.CSV")
+        given = zip(names, (analysis, classification, weather), strict=True)
+        files = {
+            name: file if isinstance(file, bytes) else file.read_bytes()
+            for name, file in given
+            if file is not None
+        }
+        folder = f"Results/{season}/{event}/267_FIA WEC/{session}"
+        mock_manifests([f"{folder}/{name}" for name in files], seasons=(season,))
+        monkeypatch.setattr(
+            "endurancepy.alkamel.client.download",
+            lambda url: files[url.rsplit("/", 1)[1]],
+        )
 
     return install
 

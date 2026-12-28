@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Files given to `Session.load` (`source`, `results_source`, `weather_source`) only
+  serve that session. They no longer replace the real session in the cache, so a new
+  session with the same name finds the real one again. Give your files to each new
+  session: without them, `load()` looks in the archive, which has nothing for IMSA.
+
 ### Fixed
 
 - Lap positions and gaps, overall and in class, now follow the actual order at

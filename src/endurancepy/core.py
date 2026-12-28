@@ -423,6 +423,9 @@ class Session:
         reused for 12 hours. To get the very latest files, load inside
         ``with endurancepy.Cache.disabled():``.
 
+        Given files only serve this session. They are never kept for the next one,
+        which finds the real session in the archive again.
+
         Parameters
         ----------
         laps:
@@ -647,7 +650,8 @@ class Session:
         self._weather_checked = weather is not None or weather_checked
         if replace_laps or date is not None:
             self._start_hint = approximate_start(date)
-        if source is not None:
+        # A given file must not take the place of the real session next time.
+        if source is not None and archive is not None:
             start = clock.start if pd.notna(clock.start) else self._start_hint
             if _is_settled(start):
                 self._store()
@@ -691,17 +695,19 @@ class Session:
     def _restore(self) -> bool:
         """Read the snapshot written by :meth:`_store`, if it is complete.
 
-        It must come from given files or from the season that ``load()`` would
-        choose: 2019 belongs to two WEC seasons.
+        It must come from the season of the archive that ``load()`` would choose:
+        2019 belongs to two WEC seasons. Older versions also stored given files.
         """
         from endurancepy.events import _season_year
 
         info = Cache.load_metadata(self._cache_key("session")) or {}
         season = info.get("season")
-        if season is not None and season != self.default_season:
+        if season is None:
+            return False
+        if season != self.default_season:
             if self.default_season or _season_year(season) != self.year:
                 return False
-        if season is not None and "classification_file" not in info:
+        if "classification_file" not in info:
             return False  # written before the names of the archive were kept
         tables: dict[str, pd.DataFrame] = {}
         for name in info.get("tables", ()):

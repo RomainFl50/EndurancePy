@@ -10,6 +10,7 @@ import sys
 import threading
 from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
 
 import pandas as pd
 import pytest
@@ -53,13 +54,14 @@ def url() -> Iterator[str]:
 
 # -- parsed data ------------------------------------------------------------
 def test_tables_of_an_older_parser_are_not_reused(
-    cache_dir: Path, monkeypatch: pytest.MonkeyPatch
+    cache_dir: Path, monkeypatch: pytest.MonkeyPatch, publish: Any
 ) -> None:
+    publish(_FIXTURE)
     assert PARSER_VERSION >= 2
     session = ep.get_session(2024, "WEC", "Le Mans", "Race")
     with monkeypatch.context() as older:
         older.setattr(cache_module, "PARSER_VERSION", 1)
-        session.load(source=_FIXTURE)
+        session.load()
         assert Cache.load_dataframe(session._cache_key()) is not None
     assert list((cache_dir / "parsed").iterdir()) == [cache_dir / "parsed" / "v1"]
 
@@ -72,9 +74,11 @@ def test_tables_of_an_older_parser_are_not_reused(
         ep.get_session(2024, "WEC", "Le Mans", "Race").load()
 
 
-def test_laps_keep_their_dtypes() -> None:
+def test_laps_keep_their_dtypes(publish: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    publish(_FIXTURE)
     session = ep.get_session(2024, "WEC", "Le Mans", "Race")
-    session.load(source=_FIXTURE)
+    session.load()
+    monkeypatch.delattr("endurancepy.core.Session._load_via_discovery")
     again = ep.get_session(2024, "WEC", "Le Mans", "Race")
     again.load()
     pd.testing.assert_frame_equal(pd.DataFrame(again.laps), pd.DataFrame(session.laps))

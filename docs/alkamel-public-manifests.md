@@ -132,7 +132,8 @@ handles `24_Hour 24`; that case is covered by synthetic regression tests.
   but are not a network fallback.
 - `Session.load()` first uses the parsed cache when no source/season was supplied;
   on a miss it resolves the year and uses discovery. Explicit source loading and
-  `load(season=...)` remain supported. CSV parsers are unchanged.
+  `load(season=...)` remain supported. CSV parsers are unchanged. Since 0.9.0, that
+  cache only holds files of the archive, never explicit sources.
 - `requests-cache` retains the existing 12-hour HTTP expiry and now includes
   POST bodies in cached settings requests. Stale-on-error is disabled so an HTTP
   failure is not silently replaced with old data. Tests prove repeated POST and

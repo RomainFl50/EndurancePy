@@ -94,6 +94,16 @@ session.load(
 Supported series: `WEC`, `ELMS`, `ASLMS` and `LMC`. `IMSA` has no public manifest,
 so only its local files can be read.
 
+These files only serve the session that loads them, and they are not kept in the parsed
+cache. A new session with the same name finds the real one again, so give your files
+to each new session:
+
+```python
+session.load()  # same session: still your files
+again = ep.get_session(2024, series="WEC", event="Le Mans", session="Race")
+again.load()  # the real race
+```
+
 ## Work with laps
 
 `Session.laps` is a `Laps` object — a pandas `DataFrame` with endurance-aware
@@ -181,10 +191,6 @@ laps = ep.read_analysis("23_Analysis_Race.CSV", date="2024-05-11")
 A start time to within 12 hours works too, for a session around midnight. A
 `datetime` or `Timestamp` at 00:00 is refused, because it can mean the day or
 midnight: pass its `.date()` for the day, or `"2024-06-15 00:00"` for midnight.
-Loading a local file without `date` still caches the parsed snapshot, so a later
-`session.load()` without arguments reuses that undated copy (leaving
-`LapStartDate` and `start` as `NaT`) until reloaded with `source` and `date` or
-with the cache cleared.
 
 Files up to 2015 give the time of day to the minute, so their dates can be off by up
 to a minute. A lap without a lap time, session time or time of day has no date.

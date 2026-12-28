@@ -141,17 +141,51 @@ def test_cached_laps_survive_an_unavailable_archive(
     assert "weather" in caplog.text
 
 
+@pytest.mark.parametrize("first", [True, False])
 @pytest.mark.parametrize("weather", [True, False])
-def test_explicit_files_replace_the_whole_snapshot(
-    portal: Portal, weather: bool
+def test_local_files_do_not_replace_the_real_session(
+    portal: Portal, tmp_path: Path, weather: bool, first: bool
 ) -> None:
-    _session().load()
-    _session().load(source=_FILES["23_Analysis_Race.CSV"], weather=weather)
+    lines = _FILES["23_Analysis_Race.CSV"].read_bytes().splitlines()
+    local = _session()
+    if first:
+        _session().load()
+    local.load(source=b"\n".join(lines[:3]), weather=weather)
+    assert len(local.laps) == 2
+    assert local.results["Status"].isna().all()
+    with pytest.raises(DataNotLoadedError):
+        _ = local.weather_data
+    local.load()  # the same object keeps its files
+    assert len(local.laps) == 2
+    assert any(tmp_path.rglob("*.parquet")) is first
+    if first:
+        portal.close()
     again = _session()
     again.load()
-    assert again.results["Status"].isna().all()
-    with pytest.raises(DataNotLoadedError):
-        _ = again.weather_data
+    assert len(again.laps) == 11 and again.results["Status"].notna().all()
+    assert len(again.weather_data) == 3
+
+
+def test_partial_local_files_do_not_replace_the_real_session(portal: Portal) -> None:
+    _session().load()
+    portal.close()
+    lines = _FILES["05_Classification_Race.CSV"].read_bytes().splitlines()
+    local = _session()
+    local.load(results_source=b"\n".join(lines[:2]))
+    assert len(local.laps) == 11 and len(local.results) == 1
+    again = _session()
+    again.load()
+    assert len(again.results) > 1
+
+
+def test_local_files_stored_by_an_older_version_are_not_reused(portal: Portal) -> None:
+    lines = _FILES["23_Analysis_Race.CSV"].read_bytes().splitlines()
+    local = _session()
+    local.load(source=b"\n".join(lines[:3]))
+    local._store()
+    again = _session()
+    again.load()
+    assert len(again.laps) == 11
 
 
 def test_interrupted_snapshot_is_not_reused(
@@ -216,9 +250,9 @@ def test_published_results_are_told_from_estimated_ones(portal: Portal) -> None:
     assert session.results["Status"].isna().all()
     assert not session._results_published
 
-    # The snapshot of a session without a classification, then a partial reload.
+    # A session without a classification, then a partial reload.
     again = _session()
-    again.load()
+    again.load(source=analysis)
     assert not again.results.empty and not again._results_published
     again.load(laps=False, weather_source=_FILES["26_Weather_Race.CSV"])
     assert not again._results_published

@@ -211,12 +211,15 @@ def test_a_car_without_a_class_counts_overall() -> None:
 
 
 def test_the_warning_comes_back_with_the_cache(
-    tmp_path: Path, caplog: pytest.LogCaptureFixture
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+    publish: Any,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     Cache.enable_cache(tmp_path)
-    ep.get_session(2024, "WEC", "Lac d'Ambre", "Race").load(
-        source=_csv(hour=""), date="2024-05-11"
-    )
+    publish(_csv(hour=""), event="03_LAC D'AMBRE", session="202405111300_Race")
+    ep.get_session(2024, "WEC", "Lac d'Ambre", "Race").load()
+    monkeypatch.delattr("endurancepy.core.Session._load_via_discovery")
     assert _warnings(caplog) == 1
     caplog.clear()
     session = ep.get_session(2024, "WEC", "Lac d'Ambre", "Race")
