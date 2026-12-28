@@ -46,6 +46,8 @@ class _Evidence(NamedTuple):
     losses: tuple[float, ...]
     #: Whether the session clock can have stopped without any other sign.
     can_stop: bool
+    #: Until when a car shows that the session clock has never stopped.
+    steady: float
 
 
 def in_real_time(laps: Laps) -> Laps | None:
@@ -97,7 +99,7 @@ def _evidence(clocks: pd.DataFrame, flags: pd.Series) -> _Evidence:
     driven = clocks["LapTime"].fillna(0).groupby(car).cumsum().where(whole)
 
     # Some files give the time of day to the minute.
-    coarse = (hour.dropna() % _MINUTE).eq(0).all()
+    coarse = (hour.dropna() % _MINUTE).eq(0).mean() > 0.5
     precision = _MINUTE if coarse else _CLOSE
     # The session clock gives a later start once it has stopped.
     starts = pd.concat([hour - driven, hour - elapsed]) % _DAY
@@ -127,7 +129,11 @@ def _evidence(clocks: pd.DataFrame, flags: pd.Series) -> _Evidence:
     shared = _shared(lost, cars, _CLOSE) if can_stop or car.nunique() > 1 else []
     # That clock can lose time, but never gain any.
     losses = tuple(time for time in shared if time >= -_CLOSE)
-    return _Evidence(start, precision, losses, can_stop)
+    # A car has lost nothing up to there, by all its lap times.
+    never = not can_stop and max(losses, default=_DAY) <= _CLOSE
+    whole = elapsed[(driven - elapsed).abs().le(_CLOSE)]
+    steady = float(whole.max()) if never and len(whole) else 0.0
+    return _Evidence(start, precision, losses, can_stop, steady)
 
 
 def _shared(values: pd.Series, car: pd.Series, apart: float) -> list[float]:
@@ -160,7 +166,8 @@ def _follow(laps: Iterable[_Lap], evidence: _Evidence) -> list[float]:
         if found < real - _CLOSE:
             found = unknown  # that clock has gone back
         precise = by_hour if evidence.precision == _CLOSE else unknown
-        for time in (precise, found) if doubtful else ():
+        steady = by_clock if lap.elapsed <= evidence.steady else unknown
+        for time in (precise, found, steady) if doubtful else ():
             before = time - lap.lap_time
             if any(abs(before - other) <= _CLOSE for other in doubtful):
                 # This lap tells which clock was right at the previous crossing.

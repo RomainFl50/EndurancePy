@@ -674,15 +674,72 @@ def test_the_next_lap_tells_which_clock_was_right_without_a_time_of_day(
     assert "Duration Unknown" in write(_load(race, source=source)).header
 
 
+def test_a_wrong_value_without_a_time_of_day_nor_a_stoppage(write: Any) -> None:
+    # The other cars show that the session clock has never stopped.
+    laps = [(100, GF), (200, SC), (300, GF), (400, GF), (500, FF)]
+    cars = {car: [(t + 5 * i, f) for t, f in laps] for i, car in enumerate("123")}
+    order = [f"{car};{car};GT;Classified;5;{cars[car][-1][0]}" for car in cars]
+    race = small_race(cars, order=order)
+    intact = without_column(race.analysis, "HOUR")
+    for old, new in (
+        (b"1;2;0:01:40.000;", b"1;2;0:02:10.000;"),
+        (b"3;2;0:01:40.000;", b"3;2;0:01:10.000;"),
+        (b";0:03:20.000;GT", b";0:03:50.000;GT"),
+    ):
+        source = intact.replace(old, new)
+        assert source != intact
+        header = write(_load(race, source=source)).header
+        assert "Duration 8 min" in header and "Safety car × 1" in header
+    # Nothing confirms the last elapsed time of the race.
+    source = intact.replace(b";0:08:30.000;GT", b";0:09:00.000;GT")
+    assert source != intact
+    assert "Duration Unknown" in write(_load(race, source=source)).header
+
+
+def test_a_stoppage_that_a_single_car_has_seen_without_a_time_of_day(
+    write: Any,
+) -> None:
+    # The other car has stopped before: it does not show that the clock went on.
+    cars = {
+        "1": [(100, GF), (200, GF), (3900, GF), (4000, GF), (4100, FF)],
+        "2": [(105, GF), (205, GF)],
+    }
+    order = ["1;1;GT;Classified;5;500", "2;2;GT;Retired;2;205"]
+    race = small_race(cars, order=order)
+    source = without_column(_stopped_clock(race, 205, 3600), "HOUR")
+    assert "Duration Unknown" in write(_load(race, source=source)).header
+
+
+def test_one_time_of_day_with_seconds_among_whole_minutes(write: Any) -> None:
+    laps = [(100, GF), (200, RF), (300, SC), (400, GF), (500, FF)]
+    cars = {car: [(t + 5 * i, f) for t, f in laps] for i, car in enumerate("123")}
+    order = [f"{car};{car};GT;Classified;5;{cars[car][-1][0]}" for car in cars]
+    race = small_race(cars, order=order)
+    source = re.sub(rb"(14:\d\d):\d\d\.000;", rb"\1;", race.analysis)
+    assert source.count(b";14:05;") == 3
+    source = source.replace(b";14:05;", b";14:05:42;", 1)
+    header = write(_load(race, source=source)).header
+    assert "Duration 8 min" in header and "Red flag × 1" in header
+
+
+def test_a_missing_lap_does_not_shift_the_next_ones() -> None:
+    clocks = _Evidence(36000, 1, losses=(), can_stop=True, steady=0)
+    times = _follow([_Lap(1, 100, 100, 36100), _Lap(3, 100, 300, 36300)], clocks)
+    assert times == [100, 300]
+    nan = float("nan")
+    times = _follow([_Lap(1, 100, 100, nan), _Lap(3, 100, nan, nan)], clocks)
+    assert times[0] == 100 and pd.isna(times[1])
+
+
 def test_a_loss_of_the_clock_that_matches_by_chance_is_corrected() -> None:
     # The second lap time is wrong, and gives the loss that other cars had elsewhere.
-    clocks = _Evidence(start=36000, precision=1, losses=(130,), can_stop=True)
+    clocks = _Evidence(36000, 1, losses=(130,), can_stop=True, steady=0)
     laps = [_Lap(1, 100, 100, 36100), _Lap(2, 130, 100, 36200)]
     assert _follow([*laps, _Lap(3, 100, 100, 36300)], clocks) == [100, 200, 300]
 
 
 def test_a_time_of_day_that_goes_back_does_not_hide_the_lap_time() -> None:
-    clocks = _Evidence(start=36000, precision=1, losses=(), can_stop=True)
+    clocks = _Evidence(36000, 1, losses=(), can_stop=True, steady=0)
     laps = [_Lap(1, 100, 100, 36100), _Lap(2, 100, float("nan"), 36050)]
     assert _follow(laps, clocks) == [100, 200]
 
