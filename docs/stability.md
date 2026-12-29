@@ -8,8 +8,8 @@ EndurancePy follows [Semantic Versioning](https://semver.org/). The API was froz
 The [guaranteed API](api/guaranteed.md) lists it all: functions, charts, objects and
 their filters, errors, table columns, the command and the extras. For each of them:
 
-- the name, the arguments, their order and their default values stay. So do the values
-  that the [API reference](api/index.md) gives for an argument, such as `kind="box"`;
+- the name, the arguments, their order and their default values stay. So do the listed
+  values of an argument, such as `kind="box"`;
 - a table keeps its columns, with the same name, type and meaning;
 - an error stays a subclass of the same error;
 - the environment variable `ENDURANCEPY_CACHE` keeps choosing the cache folder.
@@ -37,7 +37,7 @@ number of columns. To create a session, an event or a season, use the `get_` fun
 ## How something is removed
 
 1. A minor version announces it. The old name still works, and shows a `FutureWarning`
-   that gives the replacement. Reading a column cannot show a warning, so a column is
+   that gives the replacement. Columns and extras cannot show a warning, so they are
    announced in the documentation and in the "Deprecated" section of the release notes.
 2. The next **major** version removes it, and its migration guide says what to do.
 

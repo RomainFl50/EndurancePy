@@ -53,7 +53,9 @@ convenient, **pandas-based** objects, primarily from the publicly available
 
 > 🟡 **Alpha.** The package works end to end with the public
 > archives: calendars, sessions, laps, results, weather, track status, strategy
-> tables, season standings and charts. APIs may still change before 1.0.
+> tables, season standings and charts. From 0.9.0, the
+> [stability page](https://romainfl50.github.io/EndurancePy/stability.html) lists what no
+> longer changes.
 
 | Series | Automatic loading | Checked in December 2026 |
 |---|---|---|

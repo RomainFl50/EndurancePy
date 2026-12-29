@@ -35,18 +35,22 @@ Most scripts work without a change. This page says what to check. The
   ```
 
 - **Exports.** `export(session, folder, overwrite=True)` also removes the other tables of
-  the previous export, if you have not changed them. Use another folder to keep them.
+  a previous export made by 0.9, if you have not changed them. Those made by 0.8 stay
+  next to the new ones: use a new folder.
 
 ## Figures that can change
 
-- In a race where the session clock stopped, positions, gaps, `battles` and estimated
-  results follow the real order of the cars. A gap across a stoppage is empty.
-- `Rainfall` is `True` when the rain gauge shows rain, and missing otherwise. It does not
-  prove that a session was dry.
+- If the time of day proves that the session clock stopped, positions, gaps, `battles`
+  and estimated results follow the real order of the cars. A gap across a stoppage is
+  empty. If the order is doubtful, a warning is logged and the session clock is used.
+- `Rainfall` was always missing. It is now filled if the rain gauge shows rain at least
+  twice in the session: `True` for these readings, and `False` where it shows 0. It stays
+  missing for the other sessions, which does not prove that they were dry.
 - A temperature, humidity or pressure of exactly 0 is a broken sensor, and is now missing.
 - Some ELMS races of 2012 and 2013 gave the classification after one hour. They now give
   the final one.
-- The laps of 2012 to 2014 have a class and a team.
+- In the races of 2012 to 2014, `session.laps` now has the class and team of each car,
+  with its position and gap in class. They come from the classification.
 - The race report says "Unknown" where the data does not prove a duration or a
   neutralisation.
 

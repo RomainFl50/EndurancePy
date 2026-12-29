@@ -16,10 +16,9 @@ from pathlib import Path
 import pandas as pd
 
 import endurancepy as ep
-from endurancepy.standings import Standings
 
 
-def compute(results: Sequence[pd.DataFrame]) -> Standings:
+def compute(results: Sequence[pd.DataFrame]) -> ep.Standings:
     """Aggregate and print standings from a list of per-round results."""
     overall = ep.compute_standings(results, by="CarNumber")
     print("Overall standings (default points):")

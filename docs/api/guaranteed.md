@@ -104,7 +104,7 @@ In `endurancepy.core`, a pandas `DataFrame`.
 
 ```python
 Laps.session
-Laps.QUICKLAP_THRESHOLD
+Laps.QUICKLAP_THRESHOLD = 1.07
 Laps.pick_drivers(identifiers) -> Laps
 Laps.pick_teams(names) -> Laps
 Laps.pick_laps(lap_numbers) -> Laps
@@ -129,7 +129,6 @@ Session.year
 Session.series
 Session.event
 Session.name
-Session.default_season
 Session.load(*, laps=True, weather=True, source=None, weather_source=None, results_source=None, season=None, date=None) -> None
 Session.laps
 Session.start
@@ -155,14 +154,14 @@ SessionResults.pick_classes(classes) -> SessionResults
 In `endurancepy`.
 
 ```python
-Cache.enable_cache(cache_dir) -> None
-Cache.get_cache_info() -> tuple[Path | None, int | None]
-Cache.clear_cache(cache_dir=None, deep=False) -> None
-Cache.set_disabled() -> None
-Cache.set_enabled() -> None
-Cache.disabled() -> Iterator[None]
-Cache.offline_mode(enabled) -> None
-Cache.is_offline() -> bool
+Cache.enable_cache(cache_dir) -> None  # on the class
+Cache.get_cache_info() -> tuple[Path | None, int | None]  # on the class
+Cache.clear_cache(cache_dir=None, deep=False) -> None  # on the class
+Cache.set_disabled() -> None  # on the class
+Cache.set_enabled() -> None  # on the class
+Cache.disabled() -> context manager  # on the class
+Cache.offline_mode(enabled) -> None  # on the class
+Cache.is_offline() -> bool  # on the class
 ```
 
 ### Event
@@ -196,7 +195,7 @@ EventSchedule.get_event_by_name(name) -> Event
 In `endurancepy`.
 
 ```python
-PointsScheme(points, pole_bonus=0.0, fastest_lap_bonus=0.0, drop=0, round_multipliers=..., round_tables=..., tail_points=0.0, qualifying_fraction=0.0, countback=False)
+PointsScheme(points, pole_bonus=0.0, fastest_lap_bonus=0.0, drop=0, round_multipliers={}, round_tables={}, tail_points=0.0, qualifying_fraction=0.0, countback=False)
 PointsScheme.points
 PointsScheme.pole_bonus
 PointsScheme.fastest_lap_bonus
@@ -251,7 +250,7 @@ Season.standings(*, points=None, by='CarNumber', per_class=False, use_source_poi
 In `endurancepy`.
 
 ```python
-Series.coerce(series) -> Series
+Series.coerce(series) -> Series  # on the class
 Series.WEC
 Series.ELMS
 Series.ASLMS
@@ -279,23 +278,36 @@ SessionNotAvailableError(EndurancePyError)
 
 - `endurancepy`: `POINTS_PRESETS`, `__version__`.
 - `endurancepy.plotting`: `CLASS_COLORS`, `DEFAULT_COLOR`, `MANUFACTURER_COLORS`, `TEAM_COLORS`.
-- Names for the `points` arguments: `wec_2024`, `wec_2025`, `elms_2026`, `imsa_2024`, `default`, `fia_top10`.
-- Sections of `report`: `results`, `story`, `gaps`, `strategy`, `stops`, `pace`.
+- Names for `points`: `wec_2024`, `wec_2025`, `elms_2026`, `imsa_2024`, `default`, `fia_top10`.
+- Names for `report(sections=)`: `results`, `story`, `gaps`, `strategy`, `stops`, `pace`.
+- `Laps.pick_track_status(how=)`: `equals`, `contains`, `excludes`, `any`, `none`.
+- `Laps.pick_box_laps(which=)`: `both`, `in`, `out`.
+- `entry_metadata(level=)`: `car`, `driver`.
+- `export(format=)`: `csv`, `parquet`.
+- `season_form(by=)`: `CarNumber`, `Crew`, `Manufacturer`.
+- `plot_pace(kind=)`: `box`, `violin`.
+- `plot_driver_comparison(kind=)`: `box`, `violin`.
+- `plot_standings_evolution(metric=)`: `points`, `position`.
+- `setup_mpl(theme=)`: `light`, `dark`.
+- `format_time_axis(axis=)`: `y`, `x`.
+- Environment variable of the cache folder: `ENDURANCEPY_CACHE`.
 
 ## Command
 
-- `endurancepy -h, --help`
-- `endurancepy --version`
-- `endurancepy report -h, --help`
-- `endurancepy report YEAR`
-- `endurancepy report SERIES`
-- `endurancepy report EVENT`
-- `endurancepy report --session NAME` (default: Race)
-- `endurancepy report -o, --output FILE`
-- `endurancepy report --sections LIST`
-- `endurancepy report --season ID`
-- `endurancepy report --cache DIR`
-- `endurancepy report --overwrite`
+`endurancepy`, or `python -m endurancepy`.
+
+- `endurancepy -h, --help`: optional
+- `endurancepy --version`: optional
+- `endurancepy report -h, --help`: optional
+- `endurancepy report YEAR`: required
+- `endurancepy report SERIES`: required
+- `endurancepy report EVENT`: required
+- `endurancepy report --session NAME`: optional, default Race
+- `endurancepy report -o, --output FILE`: optional
+- `endurancepy report --sections LIST`: optional, repeatable
+- `endurancepy report --season ID`: optional
+- `endurancepy report --cache DIR`: optional
+- `endurancepy report --overwrite`: optional
 
 The exit code is `0` for success, `1` if there is no report and `2` for incorrect usage.
 
@@ -693,8 +705,8 @@ A title is the `kind` of the table in [`export`](../exports.md#supported-tables)
 
 ### Standings
 
-`CarNumber` text,
-`Class` text,
+`CarNumber` as in the results,
+`Class` as in the results,
 `Points` float64,
 `Wins` int64,
 `Events` int64,
@@ -703,4 +715,4 @@ A title is the `kind` of the table in [`export`](../exports.md#supported-tables)
 `Dropped` float64,
 `Position` int64.
 
-The first column has the name given to `by`. `Class`, the rounds `R1`, `R2`… and `Dropped` are only there when the options ask for them.
+The first column has the name given to `by`. It and `Class` keep the type that they have in the results. `Class`, the rounds `R1`, `R2`… and `Dropped` are only there when the options ask for them.

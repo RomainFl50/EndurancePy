@@ -20,6 +20,7 @@
 
 ```{eval-rst}
 .. autoclass:: endurancepy.core.Session
+   :exclude-members: default_season
 .. autoclass:: endurancepy.core.Laps
 .. autoclass:: endurancepy.core.Lap
 .. autoclass:: endurancepy.core.SessionResults
