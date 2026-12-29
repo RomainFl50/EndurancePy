@@ -7,7 +7,7 @@ name = "endurancepy"
 version = "0.8.1"
 description = "Access endurance racing timing & results data in Python — inspired by FastF1."
 readme = "README.md"
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 license = { file = "LICENSE" }
 authors = [{ name = "Romain Flambard" }]
 keywords = [
@@ -27,7 +27,6 @@ classifiers = [
     "License :: OSI Approved :: MIT License",
     "Operating System :: OS Independent",
     "Programming Language :: Python :: 3",
-    "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
@@ -37,7 +36,7 @@ classifiers = [
 ]
 dependencies = [
     "pandas>=2.0",
-    "numpy>=1.23",
+    "numpy>=1.23.2",
     "requests>=2.28",
     "requests-cache>=1.1",
     "pyarrow>=14.0.1",
@@ -50,8 +49,6 @@ endurancepy = "endurancepy._cli:main"
 [project.optional-dependencies]
 plot = ["matplotlib>=3.6"]
 interactive = ["plotly>=5.18"]
-pdf = ["pdfplumber>=0.10"]
-live = ["python-socketio[client]>=5.10"]
 dev = [
     "pytest>=7.4",
     "pytest-cov>=4.1",
@@ -71,9 +68,13 @@ Changelog = "https://github.com/RomainFl50/EndurancePy/blob/main/CHANGELOG.md"
 [tool.hatch.build.targets.wheel]
 packages = ["src/endurancepy"]
 
+[tool.hatch.build.targets.sdist]
+# Hatchling adds pyproject.toml, the README and the licence. CI checks the content.
+only-include = ["src/endurancepy", "CHANGELOG.md"]
+
 [tool.ruff]
 line-length = 88
-target-version = "py310"
+target-version = "py311"
 src = ["src", "tests"]
 
 [tool.ruff.lint]
@@ -85,9 +86,9 @@ select = ["E", "F", "I", "UP", "B", "W"]
 
 [tool.mypy]
 # Analyse against the Python the lint job runs on. (Some typed deps, e.g. recent
-# numpy, ship PEP 695 `type` statements in their stubs that a 3.10 target can't
-# parse.) Our source's 3.10 support is enforced by ruff's py310 target and the
-# 3.10-3.12 test matrix.
+# numpy, ship PEP 695 `type` statements in their stubs that a 3.11 target can't
+# parse.) Our source's 3.11 support is enforced by ruff's py311 target and the
+# test matrix.
 python_version = "3.12"
 files = ["src", "tests"]
 ignore_missing_imports = true

@@ -28,6 +28,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Removed
 
+- Python 3.10, which has had no security fixes since October 2026. EndurancePy now needs
+  Python 3.11 or later, and NumPy 1.23.2 or later. On Python 3.10, pip keeps installing
+  0.8.1.
+- The `pdf` and `live` extras. They installed packages that EndurancePy never used. Remove
+  them from your requirements; with them, pip only shows a warning.
+- The source archive on PyPI only holds the package, without the tests, the internal
+  documents or the examples. They are all on GitHub.
 - `Laps` no longer has `Compound`, `TyreLife`, `FreshTyre`, `SpeedI1`, `SpeedI2`,
   `SpeedFL`, `Deleted` and `DeletedReason`. They came from FastF1 and were always empty.
   `read_export` still reads the laps exported by 0.8.0 and 0.8.1.

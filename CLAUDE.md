@@ -2,7 +2,7 @@
 
 EndurancePy loads endurance-racing timing & results data (WEC, ELMS, IMSA, …)
 from the Al Kamel archives, with a FastF1-style API. `src/` layout, Hatchling,
-Python ≥ 3.10.
+Python ≥ 3.11.
 
 ## Repository map
 
