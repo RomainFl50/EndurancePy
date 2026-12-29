@@ -531,6 +531,73 @@ def test_a_removal_that_stops_undoes_the_export(tmp_path, monkeypatch, moved, er
     assert (tmp_path / "results.csv").read_bytes() == before["results.csv"]
 
 
+def _interrupt_moves(patch, stops):
+    """Ctrl+C before (step 2n) or after (step 2n + 1) the n-th move of a file."""
+    replace, steps = Path.replace, iter(range(1000))
+
+    def move(source, target):
+        if next(steps) in stops:
+            raise KeyboardInterrupt
+        result = replace(source, target)
+        if next(steps) in stops:
+            raise KeyboardInterrupt
+        return result
+
+    patch.setattr(Path, "replace", move)
+    return steps
+
+
+@pytest.mark.parametrize("format", ["csv", "parquet"])
+def test_an_interruption_never_loses_a_file(tmp_path, monkeypatch, caplog, format):
+    session = _loaded()
+
+    def run(folder, stops):
+        ep.export(session, folder)
+        (folder / "laps.csv").write_bytes(b"mine")
+        before = _contents(folder)
+        caplog.clear()
+        with monkeypatch.context() as patch:
+            steps = _interrupt_moves(patch, stops)
+            if stops:
+                with pytest.raises(KeyboardInterrupt):
+                    ep.export(session, folder, format=format, overwrite=True)
+            else:
+                ep.export(session, folder, format=format, overwrite=True)
+        return before, next(steps)
+
+    _, total = run(tmp_path / "whole", set())
+    assert total >= 8
+    for first in range(total):
+        folder = tmp_path / str(first)
+        before, used = run(folder, {first})
+        assert _contents(folder) == before
+        # Then a second Ctrl+C, while the files are put back.
+        for second in range(first + 1, used):
+            folder = tmp_path / f"{first}-{second}"
+            before, _ = run(folder, {first, second})
+            left = {
+                path.name.removesuffix(".bak"): path.read_bytes()
+                for path in folder.rglob("*.bak")
+            }
+            now = {p.name: p.read_bytes() for p in folder.iterdir() if p.is_file()}
+            for name, content in before.items():
+                assert content in (now.get(name), left.get(name))
+            assert bool(left) == ("The previous files (.bak) are in" in caplog.text)
+
+
+def test_an_interruption_leaves_one_whole_table(tmp_path, monkeypatch):
+    table = _sample("laps")
+    path = ep.export(table, tmp_path / "laps.csv")
+    new = path.read_bytes()
+    for stop, content in ((0, b"mine"), (1, new)):
+        path.write_bytes(b"mine")
+        with monkeypatch.context() as patch:
+            _interrupt_moves(patch, {stop})
+            with pytest.raises(KeyboardInterrupt):
+                ep.export(table, path, overwrite=True)
+        assert _contents(tmp_path) == {"laps.csv": content}
+
+
 @pytest.mark.parametrize("folder", [False, True])
 def test_a_table_changed_during_the_export_is_put_back(tmp_path, monkeypatch, folder):
     session = _loaded()

@@ -423,60 +423,77 @@ def _link_or_copy(source: Path, target: Path) -> None:
             raise
 
 
-class _RestoreError(OSError):
-    """Keep the staging directory for manual recovery."""
-
-
 def _publish(
     staging: Path, names: list[str], overwrite: bool, removed: dict[str, str]
 ) -> None:
     folder = staging.parent
-    written: list[Path] = []
-    backups: dict[Path, Path] = {}
+    linked: set[str] = set()
+    several = len(names) + len(removed) > 1
     try:
         for name in names:
             source, target = staging / name, folder / name
             if overwrite:
-                if len(names) + len(removed) > 1 and target.exists():
-                    backup = staging / (name + ".bak")
-                    shutil.copyfile(target, backup, follow_symlinks=False)
-                    backups[target] = backup
+                if several and target.exists():
+                    shutil.copyfile(target, _backup(source), follow_symlinks=False)
                 source.replace(target)
             elif os.name == "nt":
                 source.rename(target)  # On Windows rename never replaces a file.
             else:
                 _link_or_copy(source, target)
-            written.append(target)
+                linked.add(name)
         for name, digest in removed.items():
-            target, backup = folder / name, staging / (name + ".bak")
-            # Noted first: an interruption after the move must not lose the file.
-            backups[target] = backup
-            written.append(target)
+            target, backup = folder / name, _backup(staging / name)
             target.replace(backup)
             if not backup.is_file() or _digest(backup) != digest:
                 raise OSError(f"{target} changed during the export")
     except BaseException as exc:
-        failures = []
-        for target in reversed(written):
-            try:
-                if target.name in removed:
-                    if backups[target].exists():
-                        if target.exists():  # someone wrote a new one
-                            raise FileExistsError(target)
-                        backups[target].replace(target)
-                elif target in backups:
-                    backups[target].replace(target)
-                else:
-                    target.unlink()
-            except OSError:
-                failures.append(
-                    f"restore {target.name} from {backups[target]}"
-                    if target in backups
-                    else f"remove the new file {target}"
-                )
-        if failures:
-            raise _RestoreError(f"Could not {', or '.join(failures)}") from exc
+        # One file replaced in one step is either the old one or the new one.
+        if several or not overwrite:
+            _roll_back(staging, names, linked, removed, exc)
         raise
+
+
+def _backup(source: Path) -> Path:
+    return source.with_name(source.name + ".bak")
+
+
+def _roll_back(
+    staging: Path,
+    names: list[str],
+    linked: set[str],
+    removed: dict[str, str],
+    cause: BaseException,
+) -> None:
+    """Put the previous files back, and use up their backups.
+
+    Only the files on disk tell what was done: an interruption can come between a move
+    and any note of it.
+    """
+    failures = []
+    for name in reversed([*names, *removed]):
+        source, target = staging / name, staging.parent / name
+        backup = _backup(source)
+        saved = os.path.lexists(backup)
+        try:
+            if name in removed:
+                if saved:
+                    if target.exists():  # someone wrote a new one
+                        raise FileExistsError(target)
+                    backup.replace(target)
+            elif source.exists() and name not in linked:  # not published
+                backup.unlink(missing_ok=True)
+            elif saved:
+                backup.replace(target)
+            else:
+                target.unlink()
+        except OSError:
+            failures.append(
+                f"restore {name} from {backup}"
+                if saved
+                else f"remove the new file {target}"
+            )
+    if failures:
+        raise OSError(f"Could not {', or '.join(failures)}") from cause
 
 
 @contextmanager
@@ -499,15 +516,16 @@ def _staged(
     # Inherit the destination's permissions, including shared Windows ACLs.
     staging = folder / f".endurancepy-{uuid4().hex}"
     staging.mkdir()
-    cleanup = True
+    published = False
     try:
         yield staging
         _publish(staging, names, overwrite, removed or {})
-    except _RestoreError:
-        cleanup = False
-        raise
+        published = True
     finally:
-        if cleanup:
+        # A backup still there was not restored: it can be the only copy.
+        if not published and any(staging.glob("*.bak")):
+            LOGGER.warning("The previous files (.bak) are in %s", staging)
+        else:
             try:
                 shutil.rmtree(staging)
             except OSError as exc:  # The files are in place, or it already failed.

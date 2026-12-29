@@ -33,7 +33,8 @@ Any other file stays: a table that you changed, a read-only one, or those of 0.8
 before, which have no digest. The log then names the tables that are not from this
 export. A table of the same name and format is always replaced. A fresh directory for
 each session is still simpler. If a write fails, EndurancePy rolls back the changes. If recovery fails too, the
-error names the backup of each file to restore and each new file to remove.
+error names the backup of each file to restore and each new file to remove. If you stop
+the recovery itself (Ctrl+C twice), the log names the folder of the backups.
 
 ## What survives
 
