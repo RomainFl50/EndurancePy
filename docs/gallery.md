@@ -58,12 +58,12 @@ plotting.add_day_night(fig, hypercars)
 
 **Positions.** The leader is at the top, and each step is a place won or lost. Many of them
 come from pit stops, and are given back when the others stop. A few cars at a time are
-easier to read than a whole class: these three all finished.
+easier to read than a whole class: `highlight` shows the first three here.
 
 ```{chart} The podium of a class, lap by lap
-podium = session.results.pick_classes("LMGT3")["CarNumber"].head(3)
+gt3 = session.laps.pick_classes("LMGT3")
 
-fig = plotting.plot_position_evolution(session.laps.pick_cars(podium), in_class=True)
+fig = plotting.plot_position_evolution(gt3, in_class=True, highlight=3)
 ```
 
 **Lap times.** Each line is a car. A single slow lap is often a pit stop. Several slow laps

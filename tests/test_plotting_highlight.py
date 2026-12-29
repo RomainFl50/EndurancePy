@@ -11,11 +11,17 @@ import pytest
 from endurancepy import plotting
 from endurancepy._types import LAPS_COLUMNS, RESULTS_COLUMNS
 from endurancepy.core import Laps, Session, SessionResults
-from endurancepy.plotting import plot_gap, plot_race_trace, plot_strategy
+from endurancepy.plotting import (
+    plot_gap,
+    plot_lap_evolution,
+    plot_position_evolution,
+    plot_race_trace,
+    plot_strategy,
+)
 
 pytest.importorskip("plotly.graph_objects")
 
-LINES = [plot_race_trace, plot_gap]
+LINES = [plot_race_trace, plot_gap, plot_position_evolution, plot_lap_evolution]
 CHARTS = [*LINES, plot_strategy]
 
 # On the road: 7 leads, then 007, 6, 22, 51, 8, 38. Car 99 led and retired.
@@ -48,7 +54,10 @@ def _laps(klass: str = "HYPERCAR", pace: dict[str, float] | None = None) -> Laps
         ("GapToLeader", ["LapNumber"]),
         ("GapToLeaderInClass", ["LapNumber", "Class"]),
     ):
-        frame[column] = frame["Time"] - frame.groupby(keys)["Time"].transform("min")
+        times = frame.groupby(keys)["Time"]
+        frame[column] = frame["Time"] - times.transform("min")
+        place = "Position" if column == "GapToLeader" else "PositionInClass"
+        frame[place] = times.rank(method="first").astype("Int64")
     return Laps(frame.reindex(columns=list(LAPS_COLUMNS)))
 
 
@@ -153,6 +162,47 @@ def test_the_lines_do_not_change_by_default() -> None:
     }
 
 
+def test_positions_and_lap_times_do_not_change_by_default() -> None:
+    # Values recorded before these two charts had ``highlight``.
+    laps = _laps()
+    cars = ["6", "007", "7", "8", "22", "38", "51", "99"]
+    dashes = ["dot", "dashdot", "dashdot", "solid", "dot", "dot", "dashdot", "dashdot"]
+    places = plot_position_evolution(laps)
+    times = plot_lap_evolution(laps)
+    for fig, label in ((places, "Position"), (times, "Lap time")):
+        assert [t.name for t in fig.data] == cars
+        assert {t.line.color for t in fig.data} == {"#E10600"}
+        assert {t.line.width for t in fig.data} == {None}
+        assert [t.line.dash for t in fig.data] == dashes
+        assert {t.mode for t in fig.data} == {"lines+markers"}
+        assert {t.visible for t in fig.data} == {None}
+        assert {t.legendgroup for t in fig.data} == {"HYPERCAR"}
+        assert fig.layout.legend.title.text == "Class"
+        assert fig.layout.legend.tracegroupgap is None
+        assert fig.layout.yaxis.title.text == label
+        assert not fig.layout.annotations
+    assert {t.name: t.y[-1] for t in places.data} == {
+        **{car: place for place, car in enumerate(_PACE, 1)},
+        "99": 1,
+    }
+    assert tuple(places.layout.yaxis.range) == (8.5, 0.5)
+
+
+@pytest.mark.parametrize("in_class", [False, True])
+def test_the_axis_of_the_positions_keeps_room_for_the_hidden_cars(
+    in_class: bool,
+) -> None:
+    fig = plot_position_evolution(_session(), in_class=in_class, highlight=1)
+    assert _shown(fig) == ["7"]
+    assert tuple(fig.layout.yaxis.range) == (8.5, 0.5)
+
+
+def test_lap_times_keep_their_driver_with_highlight() -> None:
+    first = plot_lap_evolution(_session(), highlight=["007"]).data[0]
+    assert first.name == "007"
+    assert set(first.customdata) == {"Driver 007"}
+
+
 def test_the_strategy_does_not_change_by_default() -> None:
     laps = _laps()
     laps["Driver"] = laps["Driver"] + laps["Stint"].map({1.0: "a", 2.0: "b"})
@@ -178,10 +228,11 @@ def test_the_strategy_does_not_change_by_default() -> None:
     ]
 
 
-def test_colours_are_the_same_on_the_three_charts() -> None:
+def test_colours_are_the_same_on_every_chart() -> None:
     session = _session()
-    trace, gap, strategy = (_colours(c(session, highlight=True)) for c in CHARTS)
-    assert trace == gap
+    *lines, strategy = (_colours(c(session, highlight=True)) for c in CHARTS)
+    trace = lines[0]
+    assert all(colours == trace for colours in lines)
     assert {car: strategy[car] for car in _ORDER[:5]} == {
         car: trace[car] for car in _ORDER[:5]
     }
@@ -202,7 +253,8 @@ def test_a_line_that_cannot_be_drawn_does_not_shift_the_colours() -> None:
 def test_every_chart_names_the_cars_it_cannot_draw() -> None:
     laps = _laps()
     gone = laps["CarNumber"].isin(["7", "007"])
-    laps.loc[gone, ["Time", "GapToLeader"]] = pd.NaT
+    laps.loc[gone, ["Time", "GapToLeader", "LapTime"]] = pd.NaT
+    laps.loc[gone, "Position"] = pd.NA
     laps.loc[gone, "Stint"] = np.nan
     for chart in CHARTS:
         fig = chart(laps, highlight=["7", "007"])

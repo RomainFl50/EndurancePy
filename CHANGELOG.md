@@ -7,7 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `highlight` on `plot_position_evolution` and `plot_lap_evolution`, as on the race trace:
+  the first five cars of a class, or those you choose, have their own colour. The charts
+  do not change without it.
+
 ### Changed
+
+- Without matplotlib, `setup_mpl` and `laptime_formatter` now give the command that
+  installs it.
 
 - Files given to `Session.load` (`source`, `results_source`, `weather_source`) only
   serve that session. They no longer replace the real session in the cache, so a new

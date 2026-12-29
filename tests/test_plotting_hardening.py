@@ -184,6 +184,20 @@ def test_setup_mpl_light_restores_after_dark() -> None:
         plt.rcParams.update(saved)
 
 
+@pytest.mark.parametrize("name", ["setup_mpl", "laptime_formatter"])
+def test_without_matplotlib_the_error_gives_the_command(
+    monkeypatch: pytest.MonkeyPatch, name: str
+) -> None:
+    for module in ("matplotlib", "matplotlib.pyplot", "matplotlib.ticker"):
+        monkeypatch.setitem(sys.modules, module, None)
+    with pytest.raises(ImportError) as error:
+        getattr(plotting, name)()
+    assert str(error.value) == (
+        f"matplotlib is required for {name}(). Install it with: "
+        'pip install "endurancepy[plot]"'
+    )
+
+
 def test_setup_mpl_and_format_time_axis_validate_arguments() -> None:
     plt = pytest.importorskip("matplotlib.pyplot")
     with pytest.raises(ValueError, match="theme"):

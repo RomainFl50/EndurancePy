@@ -49,6 +49,13 @@ _THEMES: dict[str, dict[str, Any]] = {
 }
 
 
+def _needs_matplotlib(function: str) -> ImportError:
+    return ImportError(
+        f"matplotlib is required for {function}(). Install it with: "
+        'pip install "endurancepy[plot]"'
+    )
+
+
 def setup_mpl(theme: str = "light") -> None:
     """Apply EndurancePy's default matplotlib styling.
 
@@ -60,10 +67,8 @@ def setup_mpl(theme: str = "light") -> None:
         raise ValueError(f"Unknown theme {theme!r}; expected 'light' or 'dark'.")
     try:
         import matplotlib.pyplot as plt
-    except ImportError as exc:  # pragma: no cover - depends on optional extra
-        raise ImportError(
-            "matplotlib is required for setup_mpl(); install endurancepy[plot]."
-        ) from exc
+    except ImportError as exc:
+        raise _needs_matplotlib("setup_mpl") from exc
 
     plt.rcParams["figure.figsize"] = (10.0, 5.0)
     plt.rcParams["axes.grid"] = True
@@ -82,10 +87,8 @@ def laptime_formatter() -> Any:
     """
     try:
         from matplotlib.ticker import FuncFormatter
-    except ImportError as exc:  # pragma: no cover - depends on optional extra
-        raise ImportError(
-            "matplotlib is required for laptime_formatter(); install endurancepy[plot]."
-        ) from exc
+    except ImportError as exc:
+        raise _needs_matplotlib("laptime_formatter") from exc
 
     def _format(seconds: float, _pos: Any) -> str:
         if seconds is None or not math.isfinite(seconds):

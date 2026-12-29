@@ -134,22 +134,34 @@ def _highlighted_line(
     }
 
 
-def plot_lap_evolution(source: Any, *, title: str = "Lap-time evolution") -> go.Figure:
+def plot_lap_evolution(
+    source: Any,
+    *,
+    title: str = "Lap-time evolution",
+    highlight: bool | int | str | Iterable[str | int] = False,
+) -> go.Figure:
     """Lap time vs lap number, one line per car (colour by class).
 
     The y-axis is a clock (ticks read ``M:SS.mmm``, or ``H:MM:SS`` when laps
     exceed one hour). ``source`` is a Session or Laps. Returns a
     :class:`plotly.graph_objects.Figure`.
+
+    ``highlight`` brings out a few cars and raises ``ValueError`` as in
+    :func:`plot_race_trace`. Use it on the laps of one class. A highlighted car that
+    has laps but no lap time is named on the chart. A ``source`` without any lap gives
+    an empty figure.
     """
     go = _import_go()
+    wanted = _checked_highlight(highlight)
     fig = go.Figure(layout={"title": title})
     frame = _prep(source)
+    chosen = _choose(wanted, source, frame)
     if frame.empty or "LapTime" not in frame.columns:
-        return fig
+        return _blank(fig, chosen)
     frame["_lt"] = _to_timedelta_series(frame["LapTime"])
     frame = frame.dropna(subset=["_lt"]).copy()
     if frame.empty:
-        return fig
+        return _blank(fig, chosen)
 
     y_vals, yaxis_cfg, hover_token, labels = _duration_axis_data(frame["_lt"])
     frame["_y"] = y_vals
@@ -178,31 +190,49 @@ def plot_lap_evolution(source: Any, *, title: str = "Lap-time evolution") -> go.
         mode="lines+markers",
         customcols=customcols,
         hovertemplate=hover,
+        highlight=chosen,
     )
-    fig.update_layout(xaxis_title="Lap", yaxis_title="Lap time", legend_title="Class")
+    fig.update_layout(
+        xaxis_title="Lap",
+        yaxis_title="Lap time",
+        legend_title=chosen.legend if chosen else "Class",
+    )
     if yaxis_cfg:
         fig.update_yaxes(**yaxis_cfg)
     return fig
 
 
 def plot_position_evolution(
-    source: Any, *, in_class: bool = False, title: str | None = None
+    source: Any,
+    *,
+    in_class: bool = False,
+    title: str | None = None,
+    highlight: bool | int | str | Iterable[str | int] = False,
 ) -> go.Figure:
-    """Position vs lap number, one line per car (P1 at the top)."""
+    """Position vs lap number, one line per car (P1 at the top).
+
+    ``highlight`` brings out a few cars and raises ``ValueError`` as in
+    :func:`plot_race_trace`. Use it on the laps of one class, with ``in_class=True``.
+    The axis keeps room for the cars that are hidden. A highlighted car that has laps
+    but no position is named on the chart. A ``source`` without any lap gives an empty
+    figure.
+    """
     go = _import_go()
+    wanted = _checked_highlight(highlight)
     column = "PositionInClass" if in_class else "Position"
     title = title or ("Class position" if in_class else "Overall position")
     fig = go.Figure(layout={"title": title})
     frame = _prep(source)
+    chosen = _choose(wanted, source, frame)
     if frame.empty or column not in frame.columns:
-        return fig
+        return _blank(fig, chosen)
     frame = frame.dropna(subset=[column]).copy()
     if frame.empty:
-        return fig
+        return _blank(fig, chosen)
     frame["_pos"] = pd.to_numeric(frame[column], errors="coerce")
     frame = frame.dropna(subset=["_pos"]).copy()
     if frame.empty:
-        return fig
+        return _blank(fig, chosen)
     frame["_pos"] = frame["_pos"].astype(np.int32)
 
     _car_lines(
@@ -211,6 +241,7 @@ def plot_position_evolution(
         "_pos",
         mode="lines+markers",
         hovertemplate="Car %{fullData.name}<br>Lap %{x} · P%{y}<extra></extra>",
+        highlight=chosen,
     )
     min_pos = int(frame["_pos"].min())
     max_pos = int(frame["_pos"].max())
@@ -222,7 +253,11 @@ def plot_position_evolution(
         yaxis_cfg["dtick"] = 1
     else:
         yaxis_cfg["tickformat"] = "d"
-    fig.update_layout(xaxis_title="Lap", yaxis_title="Position", legend_title="Class")
+    fig.update_layout(
+        xaxis_title="Lap",
+        yaxis_title="Position",
+        legend_title=chosen.legend if chosen else "Class",
+    )
     fig.update_yaxes(**yaxis_cfg)
     return fig
 

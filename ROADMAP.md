@@ -158,6 +158,7 @@ No new theme. This is the release candidate for 1.0.0.
   unknown, and the count of its neutralisations is limited to the known laps.
 - **Local files** — a given file only serves its own session and no longer takes the
   place of the real one in the cache.
+- **Readable class charts** — the position and lap-time charts have `highlight` too.
 - **Coverage** — for the four series that load automatically, check at least one
   race of every season that publishes CSV files. Publish the result as a table:
   laps, classification, flags, weather, driver categories. Every format quirk found
