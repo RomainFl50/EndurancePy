@@ -53,6 +53,8 @@ plotting.plot_strategy(session).show()
 ## Reference
 
 - [API reference](api/index.md): every public function and class
+- [Stability](stability.md): what is guaranteed, and how a removal is announced
+- [Move from 0.8 to 0.9](migration.md): what to change in your code
 - [Release notes](release_notes.md)
 - [Source code, examples and issues](https://github.com/RomainFl50/EndurancePy)
 
@@ -74,6 +76,8 @@ exports
 :caption: Reference
 
 api/index
+stability
+migration
 release_notes
 GitHub <https://github.com/RomainFl50/EndurancePy>
 ```

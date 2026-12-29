@@ -65,7 +65,8 @@ tests/               offline suite + synthetic fixtures; invented_race.py writes
                      test_integration_network.py is network-marked (self-skips)
 tools/               check_coverage.py: loads the races of the four series, lists what is
                      missing or odd; for maintainers, writes outside Git only.
-                     check_sdist.py: the source archive only holds the package
+                     check_sdist.py: the source archive only holds the package.
+                     public_api.py: writes docs/api/guaranteed.md from the code
 examples/            network-based scripts, executed offline in CI via the faked
                      download layer (test_examples.py); the notebooks are only
                      linted there, so run them by hand
@@ -118,6 +119,9 @@ python -m sphinx -W --keep-going -b html docs docs/_build/html
   sessions through `resolve_session_files`; pass the year.
 - Bump `PARSER_VERSION` in `cache.py` when parsed values change after a release.
 - A new public name goes in `docs/api/` (checked by `test_docs.py`).
+- **The API is frozen** (`docs/stability.md`). `test_public_api.py` fails when it changes:
+  add freely, but announce a removal with a `FutureWarning` and do it in the next major
+  version. Then run `python tools/public_api.py` to write the list again.
 - New user-facing work: update `CHANGELOG.md` (under `## [Unreleased]`) and
   `ROADMAP.md` in the same PR.
 

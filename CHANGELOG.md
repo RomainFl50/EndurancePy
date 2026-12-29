@@ -12,6 +12,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `highlight` on `plot_position_evolution` and `plot_lap_evolution`, as on the race trace:
   the first five cars of a class, or those you choose, have their own colour. The charts
   do not change without it.
+- The API is frozen. The site now has the [list of what is guaranteed](docs/api/guaranteed.md),
+  with every argument and column, the [rules of a removal](docs/stability.md), and a
+  [guide to move from 0.8 to 0.9](docs/migration.md).
 
 ### Changed
 
@@ -36,8 +39,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   for `pdfplumber` or `python-socketio`, install these directly.
 - The source archive on PyPI only holds the package, without the tests, the internal
   documents or the examples. They are all on GitHub.
+- The `messages` argument of `Session.load`, which did nothing. Passing it is now a
+  `TypeError`.
+- The module `endurancepy.alkamel.timecards`, which did not work.
 - `Laps` no longer has `Compound`, `TyreLife`, `FreshTyre`, `SpeedI1`, `SpeedI2`,
-  `SpeedFL`, `Deleted` and `DeletedReason`. They came from FastF1 and were always empty.
+  `SpeedFL`, `Deleted` and `DeletedReason`, which were always empty, nor `Generated`,
+  which was always `False`: EndurancePy never adds a lap. They came from FastF1.
   `read_export` still reads the laps exported by 0.8.0 and 0.8.1.
 
 ### Fixed
@@ -72,6 +79,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `weather_data["Rainfall"]` is now filled when the rain gauge of the source shows rain
   at least twice during the session. It stays missing for the other sessions: a gauge can stay at 0 in
   a wet race, so that does not prove that it was dry.
+- `Dropped` in the standings is a number even when no car scored.
 - A temperature, humidity or pressure of exactly 0 is a broken sensor and is now missing.
 - When two sessions of a meeting have the same name, as the two races of ELMS Portimão
   2023, the error now gives the date of each one and says to use its full name.

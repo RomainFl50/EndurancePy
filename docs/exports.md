@@ -54,10 +54,11 @@ each car's driver codes as JSON. The reader moves it to
 `results.attrs["driver_categories"]`, keyed by car number then normalised driver
 name. Use `ep.entry_metadata(results, level="driver")` for a visible `Category` column.
 
-Laps exported by 0.8.0 or 0.8.1 have eight more columns, always empty: `Compound`,
+Laps exported by 0.8.0 or 0.8.1 have more columns. Eight were always empty: `Compound`,
 `TyreLife`, `FreshTyre`, `SpeedI1`, `SpeedI2`, `SpeedFL`, `Deleted` and
-`DeletedReason`. `read_export` leaves them out, except one that you filled
-yourself: save it elsewhere and drop it before a new export.
+`DeletedReason`. The ninth, `Generated`, was always `False`. `read_export` leaves them
+out, except one that you filled yourself: save it elsewhere and drop it before a new
+export.
 
 The file format may change until 1.0.0. Keep the EndurancePy version with your files.
 

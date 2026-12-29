@@ -43,5 +43,6 @@ required reviewers.
 
 ## Versioning
 
-This project follows [Semantic Versioning](https://semver.org/). While the API is
-stabilising (`0.x`), minor versions may include breaking changes.
+This project follows [Semantic Versioning](https://semver.org/). The API is frozen since
+0.9.0: [docs/stability.md](docs/stability.md) says what a release must keep and how to
+remove something.

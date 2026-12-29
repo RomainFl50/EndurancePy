@@ -86,7 +86,6 @@ LAPS_COLUMNS: dict[str, str] = {
     "TrackStatus": "string",
     "IsPersonalBest": "boolean",
     "IsAccurate": "boolean",
-    "Generated": "boolean",
     "DriverChange": "boolean",
     "Hour": "float64",
 }

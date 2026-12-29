@@ -44,9 +44,8 @@ def _first_year(season: str, year: int) -> int | None:
     return None
 
 
-def _parse(
-    argv: list[str] | None,
-) -> tuple[argparse.ArgumentParser, argparse.Namespace]:
+def _parser() -> tuple[argparse.ArgumentParser, argparse.ArgumentParser]:
+    """The whole command and its ``report`` part."""
     parser = argparse.ArgumentParser(prog="endurancepy", allow_abbrev=False)
     parser.add_argument(
         "--version", action="version", version=f"%(prog)s {__version__}"
@@ -100,6 +99,13 @@ def _parse(
     race.add_argument(
         "--overwrite", action="store_true", help="replace an existing file"
     )
+    return parser, race
+
+
+def _parse(
+    argv: list[str] | None,
+) -> tuple[argparse.ArgumentParser, argparse.Namespace]:
+    parser, race = _parser()
     args, extra = parser.parse_known_args(argv)
     if extra:
         race.error(f"unrecognized arguments: {' '.join(extra)}")

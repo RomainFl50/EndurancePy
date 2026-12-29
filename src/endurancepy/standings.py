@@ -334,7 +334,8 @@ def compute_standings(
         columns.append("_countback")
     frame = pd.DataFrame(rows, columns=columns)
     if detail:
-        frame[rounds] = frame[rounds].fillna(0.0).astype("float64")
+        floats = [*rounds, "Dropped"] if scheme.drop else rounds
+        frame[floats] = frame[floats].fillna(0.0).astype("float64")
     if scheme.countback:
         frame = frame.sort_values(
             ["Points", "_countback", by], ascending=[False, True, True]

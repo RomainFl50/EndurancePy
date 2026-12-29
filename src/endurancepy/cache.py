@@ -51,7 +51,8 @@ CACHE_ENV_VAR = "ENDURANCEPY_CACHE"
 #: 6: positions and gaps in the real order after a stopped session clock.
 #: 7: rain, no zeros of a broken sensor, class and team of the oldest laps.
 #: 8: laps without the columns that were always empty.
-PARSER_VERSION = 8
+#: 9: laps without ``Generated``.
+PARSER_VERSION = 9
 
 _HTTP_CACHE_NAME = "endurancepy_http_cache"
 #: SQLite's own temporary files, next to the database.

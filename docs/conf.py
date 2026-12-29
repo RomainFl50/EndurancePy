@@ -38,6 +38,8 @@ include_patterns = [
     "standings.md",
     "exports.md",
     "report.md",
+    "stability.md",
+    "migration.md",
     "api/*.md",
     "release_notes.md",
 ]
