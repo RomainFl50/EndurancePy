@@ -89,23 +89,27 @@ def to_laps(
     return laps
 
 
-def complete_laps(raw: pd.DataFrame, results: pd.DataFrame) -> pd.DataFrame:
-    """Raw laps with the class and team of the classification, if they give none.
+def complete_laps(laps: Laps, results: pd.DataFrame, lacking: list[str]) -> Laps:
+    """Fill the columns that the lap file lacks from the classification.
 
-    The files of 2012 to 2014 have neither. A file that names some of them is left as
-    it is, and so is a car that the classification lists with two different names.
+    ``lacking`` can hold ``Class`` and ``Team``, which the files of 2012 to 2014 do
+    not give. A car that the classification does not list, or lists with two
+    different names, keeps what it has.
     """
-    if "NUMBER" not in raw.columns:
-        return raw
+    from endurancepy.reporting._crossings import rerank
+
     found = {}
-    for column, name in (("CLASS", "Class"), ("TEAM", "TeamName")):
-        if column in raw.columns and raw[column].fillna("").ne("").any():
-            continue
+    for column in lacking:
+        name = "TeamName" if column == "Team" else column
         pairs = results[["CarNumber", name]].dropna().drop_duplicates()
         pairs = pairs.drop_duplicates("CarNumber", keep=False)
         known = dict(zip(pairs["CarNumber"], pairs[name], strict=True))
-        found[column] = raw["NUMBER"].map(known)
-    return raw.assign(**found)
+        names = laps["CarNumber"].map(known).astype("string")
+        found[column] = names.fillna(laps[column])
+    completed = laps.assign(**found)
+    if "Class" in found:
+        completed = rerank(completed, found["Class"], laps)
+    return completed
 
 
 def parse_laps(

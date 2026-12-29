@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 import pandas as pd
@@ -117,6 +118,25 @@ def test_the_class_of_the_laps_is_kept(publish: Any) -> None:
     assert _laps(publish)["Class"].eq("X").all()
 
 
+@pytest.mark.parametrize("restored", [False, True])
+def test_new_results_change_the_class_they_gave(publish: Any, restored: bool) -> None:
+    files = small_race(_CROSSINGS, order=_ORDER)
+    publish(without_column(files.analysis, "CLASS"), files.classification)
+    session = ep.get_session(2024, "WEC", "Le Mans", "Race")
+    session.load()
+    if restored:
+        session = ep.get_session(2024, "WEC", "Le Mans", "Race")
+        session.load()
+    order = ["1;7;P2;Classified;2;200", "2;8;P1;Classified;2;202"]
+    final = small_race(_CROSSINGS, order=order).classification
+    session.load(laps=False, weather=False, results_source=final)
+    second = session.laps[session.laps["CarNumber"] == "8"].iloc[-1]
+
+    assert set(session.laps.pick_cars("7")["Class"]) == {"P2"}
+    assert second["PositionInClass"] == 1
+    assert second["GapToLeaderInClass"] == pd.Timedelta(0)
+
+
 def test_a_car_listed_twice_with_two_classes_gets_none(publish: Any) -> None:
     files = small_race(_CROSSINGS, order=[*_ORDER, "3;8;P2;Classified;2;202"])
     publish(without_column(files.analysis, "CLASS"), files.classification)
@@ -142,7 +162,8 @@ def test_rain_is_read_when_the_gauge_measures_it() -> None:
 
 
 @pytest.mark.parametrize(
-    "values", [("-999", "-999"), ("0", "0", "0"), ("0", "0.06", "0.02")]
+    "values",
+    [("-999", "-999"), ("0", "0", "0"), ("0", "0.06", "0.02"), ("0", "0.2", "0")],
 )
 def test_a_gauge_that_never_shows_rain_does_not_prove_a_dry_race(
     values: tuple[str, ...],
@@ -167,3 +188,20 @@ def test_a_sensor_at_zero_gives_no_value(source: str, column: str) -> None:
 
 def test_no_wind_is_a_value() -> None:
     assert _weather("WIND_SPEED", "0", "3")["WindSpeed"].tolist() == [0, 3]
+
+
+def test_the_report_gives_the_rain_without_the_other_sensors(tmp_path: Path) -> None:
+    files = small_race(_CROSSINGS, order=_ORDER)
+    weather = "TIME_UTC_SECONDS;AIR_TEMP;RAIN;\n1900000000;0;1;\n1900000060;0;1;"
+    session = ep.get_session(2024, "WEC", "Le Mans", "Race")
+    session.load(
+        source=files.analysis,
+        results_source=files.classification,
+        weather_source=weather.encode(),
+    )
+    page = tmp_path / "race.html"
+    ep.report(session, page)
+
+    text = page.read_text(encoding="utf-8")
+    assert "Rain recorded" in text
+    assert "Weather unknown" not in text

@@ -9,8 +9,8 @@ Produces the same channels as FastF1's ``weather_data`` where available. ``Time`
 is relative to the first sample (derived from ``TIME_UTC_SECONDS``).
 
 Older files have no ``RAIN``, and it often holds -1 or -999: no gauge. A gauge can
-also stay at 0 in a wet race, and tiny amounts appear in dry ones. ``Rainfall`` is
-thus only known when the gauge measures a clear amount at least once in the session.
+also stay at 0 in a wet race, and dry ones have tiny amounts or one isolated value.
+``Rainfall`` is thus only known when the gauge measures rain twice in the session.
 """
 
 from __future__ import annotations
@@ -68,5 +68,5 @@ def to_weather(raw: pd.DataFrame) -> pd.DataFrame:
 
 def _rainfall(amount: pd.Series) -> pd.Series:
     rain = amount.ge(_RAIN)
-    known = (rain | amount.eq(0)) & rain.any()
+    known = (rain | amount.eq(0)) & (rain.sum() >= 2)
     return rain.astype("boolean").where(known)

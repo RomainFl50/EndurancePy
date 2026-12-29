@@ -44,7 +44,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   position and gap in class. The lap files lack them, so they come from the
   classification. The manufacturer stays empty.
 - `weather_data["Rainfall"]` is now filled when the rain gauge of the source shows rain
-  during the session. It stays missing for the other sessions: a gauge can stay at 0 in
+  at least twice during the session. It stays missing for the other sessions: a gauge can stay at 0 in
   a wet race, so that does not prove that it was dry.
 - A temperature, humidity or pressure of exactly 0 is a broken sensor and is now missing.
 - When two sessions of a meeting have the same name, as the two races of ELMS Portimão
