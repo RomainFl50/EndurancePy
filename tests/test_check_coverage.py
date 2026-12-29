@@ -73,8 +73,10 @@ def test_a_race_without_defect_only_lacks_what_it_does_not_give(
     )
 
     # The invented race has neither sectors nor a direction of the wind.
-    sectors, wind = entry["findings"]
-    assert sectors.startswith("laps: Sector1Time missing")
+    *sectors, wind = entry["findings"]
+    assert [text[:18] for text in sectors] == [
+        f"laps: Sector{n}Time " for n in (1, 2, 3)
+    ]
     assert wind == "weather: nothing in WindDirection"
     assert entry["status"]["classification"] == entry["status"]["flags"] == "yes"
     assert entry["status"]["rain"] == "absent"
@@ -116,6 +118,61 @@ def test_a_classification_that_stops_early_is_reported(run: Any, files: Any) -> 
     assert "both: the classification stops before the laps" in entry["findings"]
 
 
+def test_a_bad_file_does_not_hide_the_others(run: Any, files: Any) -> None:
+    race = "202406151500_Race"
+    [entry] = run(
+        {
+            f"{race}/23_Analysis_Race.CSV": files.analysis,
+            f"{race}/05_Classification_Race.CSV": files.classification,
+            f"{race}/26_Weather_Race.CSV": b"",
+        }
+    )
+
+    assert entry["status"]["weather"] == "failed"
+    assert entry["status"]["classification"] == entry["status"]["flags"] == "yes"
+    assert any(text.startswith("load: weather: ") for text in entry["findings"])
+
+
+@pytest.mark.parametrize(
+    ("column", "finding"),
+    [
+        ("TOTAL_TIME", "classification: Time missing"),
+        ("FL_TIME", "classification: BestLapTime missing"),
+        ("LAPS", "classification: Laps missing"),
+    ],
+)
+def test_a_classification_without_its_figures_is_partial(
+    run: Any, files: Any, column: str, finding: str
+) -> None:
+    race = "202406151500_Race"
+    [entry] = run(
+        {
+            f"{race}/23_Analysis_Race.CSV": files.analysis,
+            f"{race}/05_Classification_Race.CSV": without_column(
+                files.classification, column
+            ),
+        }
+    )
+
+    assert entry["status"]["classification"] == "partial"
+    assert any(text.startswith(finding) for text in entry["findings"])
+
+
+@pytest.mark.parametrize(
+    ("label", "expected"),
+    [
+        ("Race", True),
+        ("Race2", True),
+        ("Road to Le Mans Race 1", True),
+        ("Race (Final)", True),
+        ("Qualifying - Race 1", False),
+        ("Free Practice 1", False),
+    ],
+)
+def test_the_names_of_a_race(tool: ModuleType, label: str, expected: bool) -> None:
+    assert bool(tool._RACE.fullmatch(label)) is expected
+
+
 def test_a_sensor_at_zero_is_reported(run: Any, files: Any) -> None:
     header, *rows = files.weather.decode().strip().split("\n")
     column = header.split(";").index("PRESSURE")
@@ -137,11 +194,15 @@ def test_two_races_with_the_same_name_are_both_checked(run: Any, files: Any) -> 
     entries = run(
         {
             "202406151500_Race/23_Analysis_Race.CSV": files.analysis,
-            "202406171500_Race/23_Analysis_Race.CSV": files.analysis,
+            "202406171500_Race/23_Analysis_Race.CSV": without_column(
+                files.analysis, "CLASS"
+            ),
         }
     )
 
     assert len(entries) == 2
+    lacks = ["laps: Class missing" in str(entry["findings"]) for entry in entries]
+    assert lacks == [False, True]  # each one from its own folder
     for entry in entries:
         assert entry["status"]["laps"] != "failed"
         assert entry["status"]["flags"] == "yes"

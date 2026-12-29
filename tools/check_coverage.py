@@ -16,6 +16,7 @@ ones. The races are then checked without a connection, several at once. This wri
 from __future__ import annotations
 
 import argparse
+import copy
 import gzip
 import hashlib
 import json
@@ -46,15 +47,20 @@ KINDS = ("analysis", "classification", "weather")
 ITEMS = ("laps", "classification", "flags", "weather", "rain", "driver categories")
 #: Channels that cannot stay at zero for a whole race when they are measured.
 _SENSORS = ("AirTemp", "TrackTemp", "Humidity", "Pressure", "WindSpeed")
-_RACE = re.compile(r"race(?: \d+)?", re.IGNORECASE)
+#: Any race of the championship, but not "Qualifying - Race 1".
+_RACE = re.compile(r"(?!.*qualif).*\brace ?\d*\b.*", re.IGNORECASE)
 #: From the most to the least complete.
 _STATUSES = ("yes", "partial", "absent", "failed")
 #: A share of missing values above this one is reported.
 _SOME = 0.01
+#: A few cars stop before they set a best lap.
+_MANY = 0.1
 #: The laps and the classification can differ by so much, in seconds.
 _CLOSE = 1.0
 #: The weather can stop so long before the laps do.
 _WEATHER_END = pd.Timedelta(minutes=15)
+
+_SECTORS = ("Sector1Time", "Sector2Time", "Sector3Time")
 
 ANALYSES: dict[str, Callable[[Session], object]] = {
     "track_status": lambda session: session.track_status,
@@ -192,8 +198,11 @@ def check(race: Race, folder: Path) -> dict[str, Any]:
     findings: list[str] = entry["findings"]
     try:
         with ep.Cache.disabled(), mock.patch.object(client, "download", kept):
-            session._load_files(race.files, laps="analysis" in race.files, weather=True)
-            findings += _look_at(session, race, entry["status"])
+            readable = _readable(race, session, findings)
+            _load(session, readable)
+            findings += _look_at(
+                session, race._replace(files=readable), entry["status"]
+            )
             findings += _run_analyses(session)
     except Exception as exc:  # any failure is what this tool looks for
         findings.append(f"load: {type(exc).__name__}: {exc}")
@@ -202,6 +211,24 @@ def check(race: Race, folder: Path) -> dict[str, Any]:
         logger.propagate = True
     findings += [f"warning: {text}" for text in dict.fromkeys(messages.texts)]
     return entry
+
+
+def _load(session: Session, files: dict[str, discovery.ResultFile]) -> None:
+    session._load_files(files, laps="analysis" in files, weather="weather" in files)
+
+
+def _readable(
+    race: Race, session: Session, findings: list[str]
+) -> dict[str, discovery.ResultFile]:
+    """The files that load, so that a bad one does not hide the others."""
+    readable = {}
+    for kind, file in race.files.items():
+        try:
+            _load(copy.copy(session), {kind: file})
+            readable[kind] = file
+        except Exception as exc:  # any failure is what this tool looks for
+            findings.append(f"load: {kind}: {type(exc).__name__}: {exc}")
+    return readable
 
 
 def _look_at(session: Session, race: Race, status: dict[str, str]) -> list[str]:
@@ -216,7 +243,9 @@ def _look_at(session: Session, race: Race, status: dict[str, str]) -> list[str]:
         flags = laps["TrackStatus"].astype("string").str.strip().replace("", pd.NA)
         if flags.notna().any():
             status["flags"] = "partial" if flags.isna().mean() > _SOME else "yes"
-        unknown = Counter(flags.dropna().str.upper()[~flags.dropna().isin(FLAG_STATUS)])
+        unknown = Counter(
+            code for code in flags.dropna().str.upper() if code not in FLAG_STATUS
+        )
         if unknown:
             findings.append(f"flags: unknown codes {dict(unknown)}")
         findings += _check_date(session, race)
@@ -269,7 +298,7 @@ def _check_laps(laps: pd.DataFrame) -> list[str]:
         missing = laps[name].isna()
         if missing.mean() > _SOME:
             findings.append(f"laps: {name} missing on {_share(missing)}")
-    for name in ("Driver", "Team", "Manufacturer", "Position", "Sector1Time"):
+    for name in ("Driver", "Team", "Manufacturer", "Position", *_SECTORS):
         missing = laps[name].isna()
         if missing.mean() > _SOME:
             findings.append(f"laps: {name} missing on {_share(missing)}")
@@ -281,7 +310,7 @@ def _check_laps(laps: pd.DataFrame) -> list[str]:
         findings.append(f"laps: {int(holes.sum())} missing in {(holes > 0).sum()} cars")
     if wrong := int(laps["LapTime"].le(pd.Timedelta(0)).sum()):
         findings.append(f"laps: {wrong} without a positive time")
-    sectors = laps[["Sector1Time", "Sector2Time", "Sector3Time"]]
+    sectors = laps[list(_SECTORS)]
     total = sectors.sum(axis=1).where(sectors.notna().all(axis=1))
     differ = (total - laps["LapTime"]).abs().gt(pd.Timedelta(seconds=_CLOSE))
     if differ.mean() > _SOME:
@@ -313,6 +342,13 @@ def _check_results(results: pd.DataFrame) -> list[str]:
         missing = results[name].isna()
         if missing.any():
             findings.append(f"classification: {name} missing on {_share(missing)}")
+    if results["Crew"].fillna("").str.strip().eq("").all():
+        findings.append("classification: no driver")
+    ran = results[results["Laps"].fillna(1).gt(1)]
+    for name in ("Time", "BestLapTime"):
+        missing = ran[name].isna()
+        if missing.mean() > _MANY:
+            findings.append(f"classification: {name} missing on {_share(missing)}")
     out = is_unclassified(results["Status"]).fillna(False)
     missing = results.loc[~out, "Position"].isna()
     if missing.any():
@@ -335,8 +371,7 @@ _STOPS_EARLY = "both: the classification stops before the laps"
 def _compare(laps: pd.DataFrame, results: pd.DataFrame) -> list[str]:
     """Where the laps and the published classification do not tell the same.
 
-    Time added to the laps, or a few laps taken away, are penalties: only the
-    opposite is reported.
+    Time added to the laps is a penalty: only a longer time in the laps is reported.
     """
     findings = []
     counted = laps.groupby("CarNumber")["LapNumber"].max()
@@ -347,7 +382,7 @@ def _compare(laps: pd.DataFrame, results: pd.DataFrame) -> list[str]:
     raced = published.index[published["Laps"].fillna(0).gt(0)]
     if absent := sorted(set(raced) - set(counted.index)):
         findings.append(f"both: {len(absent)} cars without their laps")
-    gap = counted.reindex(raced) - published.loc[raced, "Laps"].astype("float64")
+    gap = counted.reindex(published.index) - published["Laps"].astype("float64")
     if gap.lt(0).any():
         findings.append(f"both: {int(gap.lt(0).sum())} cars with fewer laps")
     if gap.gt(0).mean() > 0.5:
@@ -368,6 +403,9 @@ def _compare(laps: pd.DataFrame, results: pd.DataFrame) -> list[str]:
     differ = (best - published["BestLapTime"]).abs().gt(pd.Timedelta(milliseconds=1))
     if differ.any():
         findings.append(f"both: {int(differ.sum())} cars with another best lap")
+    unmarked = best.isna() & published["BestLapTime"].notna() & gap.notna()
+    if unmarked.any():
+        findings.append(f"both: {int(unmarked.sum())} cars without a marked best lap")
     return findings
 
 
