@@ -288,11 +288,15 @@ def test_a_car_in_two_classes_is_kept_apart(write: Any, two_classes: Files) -> N
 
 
 def test_the_session_keeps_its_own_classes(write: Any, two_classes: Files) -> None:
-    source = without_column(two_classes.analysis, "CLASS")
+    header, first, *rest = two_classes.analysis.decode().split("\n")
+    cells = first.split(";")
+    cells[header.split(";").index("CLASS")] = ""
+    source = "\n".join([header, ";".join(cells), *rest]).encode()
     session = _load(two_classes, source=source)
+    before = session.laps.copy()
     write(session)
-    assert session.laps["Class"].isna().all()
-    assert session.laps["PositionInClass"].isna().all()
+    assert before["Class"].isna().sum() == 1
+    pd.testing.assert_frame_equal(session.laps, before)
 
 
 def test_no_class_anywhere_is_still_one_field(write: Any, two_classes: Files) -> None:

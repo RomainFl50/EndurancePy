@@ -89,6 +89,25 @@ def to_laps(
     return laps
 
 
+def complete_laps(raw: pd.DataFrame, results: pd.DataFrame) -> pd.DataFrame:
+    """Raw laps with the class and team of the classification, if they give none.
+
+    The files of 2012 to 2014 have neither. A file that names some of them is left as
+    it is, and so is a car that the classification lists with two different names.
+    """
+    if "NUMBER" not in raw.columns:
+        return raw
+    found = {}
+    for column, name in (("CLASS", "Class"), ("TEAM", "TeamName")):
+        if column in raw.columns and raw[column].fillna("").ne("").any():
+            continue
+        pairs = results[["CarNumber", name]].dropna().drop_duplicates()
+        pairs = pairs.drop_duplicates("CarNumber", keep=False)
+        known = dict(zip(pairs["CarNumber"], pairs[name], strict=True))
+        found[column] = raw["NUMBER"].map(known)
+    return raw.assign(**found)
+
+
 def parse_laps(
     raw: pd.DataFrame,
     *,

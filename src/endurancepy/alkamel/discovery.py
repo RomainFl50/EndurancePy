@@ -20,7 +20,12 @@ from endurancepy.exceptions import SessionNotAvailableError
 from endurancepy.logger import LOGGER
 
 _RESULTS_RE = re.compile(r"Results/[^\"'<>]+?\.CSV", re.IGNORECASE)
-_HOUR_RE = re.compile(r"Hour\s*(\d+)", re.IGNORECASE)
+# "Hour 3", or "3 Hours" and "3H" at ELMS 2012 and 2013. A longer name, such as
+# "6 Hours Endurance Test", gives the length of the session and not an hour of it.
+_HOUR_RE = re.compile(
+    r"Hour\s*(?P<after>\d+)|(?:^|_)(?P<before>\d+)\s*H(?:ours?)?(?=\.|$)",
+    re.IGNORECASE,
+)
 _SESSION_PREFIX_RE = re.compile(r"^\d+_(.*)$")
 _SESSION_TS_RE = re.compile(r"^(\d{12})_")
 _EVENT_PREFIX_RE = re.compile(r"^(\d+)_(.*)$")
@@ -57,7 +62,8 @@ def _kind(filename: str) -> str:
     lower = filename.lower()
     if "flagsanalysis" in lower:
         return "other"  # flags and race-control messages, no laps
-    if "analysis" in lower or "time cards" in lower:  # the latter at IMSA
+    # "Time Cards" at IMSA, "Analsysis" at Le Mans from 2011 to 2015.
+    if any(name in lower for name in ("analysis", "analsysis", "time cards")):
         return "analysis"
     if "classification" in lower:
         return "classification"
@@ -111,12 +117,11 @@ def _parse_path(path: str, *, download_url: str | None = None) -> ResultFile | N
     filename = rest[-1]
     hour: int | None = None
     for segment in rest[:-1]:
-        match = _HOUR_RE.search(segment)
-        if match:
-            hour = int(match.group(1))
+        if match := _HOUR_RE.search(segment):
+            hour = int(match["after"] or match["before"])
     if hour is None and (match := _HOUR_RE.search(filename)):
         # A final file can sit next to the hourly folders (Sebring 2022).
-        hour = int(match.group(1))
+        hour = int(match["after"] or match["before"])
     return ResultFile(
         season=season,
         event=event,
@@ -204,6 +209,18 @@ def _find_session(query: str, folders: list[str]) -> str:
     hits = match_session(query, names)
     if len(hits) == 1:
         return folders[hits[0]]
+    if hits and len({names[i] for i in hits}) == 1:
+        # Two races in one meeting (ELMS Portimão 2023), or the days of a test.
+        dated = []
+        for folder in (folders[i] for i in hits):
+            start = session_datetime(folder)
+            dated.append(
+                f"{folder!r} ({start:%Y-%m-%d %H:%M})" if start else repr(folder)
+            )
+        raise SessionNotAvailableError(
+            f"Session {query!r} is ambiguous: {len(hits)} sessions have this name. "
+            f"Give the full name of one of them, with its date: {', '.join(dated)}."
+        )
     if hits:
         raise SessionNotAvailableError(
             f"Session {query!r} is ambiguous. "

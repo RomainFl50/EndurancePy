@@ -606,7 +606,7 @@ class Session:
         date: str | dt.date | None = None,
     ) -> None:
         """Parse all requested files before publishing or caching a new snapshot."""
-        from endurancepy.alkamel.analysis import parse_laps
+        from endurancepy.alkamel.analysis import complete_laps, parse_laps
         from endurancepy.alkamel.classification import read_classification
         from endurancepy.alkamel.headers import read_alkamel_csv
         from endurancepy.alkamel.weather import read_weather
@@ -615,14 +615,18 @@ class Session:
         weather = None if replace_weather else self._weather_data
         clock = SessionClock() if loaded is None else self._clock
         certain = True if loaded is None else self._order_certain
+        raw = None
         if source is not None:
             raw = read_alkamel_csv(self._read_source(source))
-            loaded, clock, certain = parse_laps(raw, session=self, date=date)
-            LOGGER.info("Parsed %d laps", len(loaded))
         if results_source is not None:
             results = read_classification(
                 self._read_source(results_source), session=self
             )
+        if raw is not None:
+            if results is not None:
+                raw = complete_laps(raw, results)
+            loaded, clock, certain = parse_laps(raw, session=self, date=date)
+            LOGGER.info("Parsed %d laps", len(loaded))
         if weather_source is not None:
             weather = read_weather(self._read_source(weather_source))
 
@@ -812,7 +816,11 @@ class Session:
 
     @property
     def weather_data(self) -> pd.DataFrame:
-        """Weather data. Available after ``load(weather=True)``."""
+        """Weather data. Available after ``load(weather=True)``.
+
+        ``Rainfall`` is missing when the source does not measure rain, and when its
+        gauge never shows any: that does not prove a dry session.
+        """
         if self._weather_data is None:
             raise DataNotLoadedError(
                 "Weather data is not loaded; call Session.load() first."

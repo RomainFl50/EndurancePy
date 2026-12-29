@@ -558,7 +558,7 @@ def test_laps_led_need_a_known_leader(write: Any) -> None:
     }
     race = small_race(cars, order=["1;1;GT;Classified;4;400"])
     page = write(_load(race, source=_blank_time(race, ("1", 2), ("3", 2))))
-    assert page.table("Laps led, GT")[1:] == [["1", "–", "3", "100%"]]
+    assert page.table("Laps led, GT")[1:] == [["1", "Team", "3", "100%"]]
     assert "2 laps have no elapsed time" in " ".join(page.notes)
     # Car 3 ended its second lap after the leader ended the third one.
     page = write(_load(race, source=_blank_time(race, ("3", 3))))

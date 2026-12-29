@@ -134,7 +134,8 @@ python -m sphinx -W --keep-going -b html docs docs/_build/html
   `NN_YYYY-YYYY` superseasons); nonseason entries like `zz_test` are excluded.
 - Season manifests contain recursive `folders[].children[]`; document leaves
   have `url`. Find the timestamped session folder by `^\d{12}_`, then take its
-  three parents as season/event/series. Race CSVs may be under `NN_Hour N`;
+  three parents as season/event/series. Race CSVs may be under `NN_Hour N`, `NH` or
+  `N Hours`, and the laps of Le Mans 2011 and 2012 in a file named `Analsysis`;
   select the numerically latest hour per kind, not the last traversal item. A
   file without an hour is the complete race (ELMS 2013). A classification that
   stops before the laps is intermediate and ignored.
