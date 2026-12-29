@@ -7,7 +7,6 @@ import pytest
 
 from endurancepy._types import (
     LAPS_COLUMNS,
-    LAPS_COMPAT_COLUMNS,
     RESULTS_COLUMNS,
     WEATHER_COLUMNS,
 )
@@ -89,7 +88,7 @@ def test_typed_empty_or_partial_input(row: bytes) -> None:
         (read_classification(b"NUMBER;FL_TIME;TOTAL_TIME\n" + row), RESULTS_COLUMNS),
         (
             read_analysis(b"NUMBER;LAP_TIME;PIT_TIME\n" + row),
-            {**LAPS_COLUMNS, **LAPS_COMPAT_COLUMNS},
+            LAPS_COLUMNS,
         ),
         (read_weather(b"TIME_UTC_SECONDS;AIR_TEMP\n" + row), WEATHER_COLUMNS),
     ]:

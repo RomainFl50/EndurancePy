@@ -27,7 +27,7 @@ import numpy as np
 import pandas as pd
 
 from endurancepy._clock import crossing_order, warn_if_order_uncertain
-from endurancepy._types import LAPS_COLUMNS, LAPS_COMPAT_COLUMNS, empty_column
+from endurancepy._types import LAPS_COLUMNS, empty_column
 from endurancepy.alkamel.clock import (
     SessionClock,
     approximate_start,
@@ -314,10 +314,9 @@ def _derive_accuracy(df: pd.DataFrame, out_lap: pd.Series) -> None:
 
 
 def _finalize(df: pd.DataFrame, *, session: Session | None) -> Laps:
-    schema = {**LAPS_COLUMNS, **LAPS_COMPAT_COLUMNS}
     df["Generated"] = False
     columns: dict[str, pd.Series] = {}
-    for name, dtype in schema.items():
+    for name, dtype in LAPS_COLUMNS.items():
         series = df[name] if name in df.columns else empty_column(dtype, df.index)
         columns[name] = series.astype(dtype)
     return Laps(columns, session=session)

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import csv
+import hashlib
 import json
 import os
 import re
@@ -29,7 +30,6 @@ from endurancepy import (
 )
 from endurancepy._types import (
     LAPS_COLUMNS,
-    LAPS_COMPAT_COLUMNS,
     RESULTS_COLUMNS,
     TRACK_STATUS_COLUMNS,
     WEATHER_COLUMNS,
@@ -42,7 +42,7 @@ from endurancepy.qualifying import QUALIFYING_COLUMNS
 __all__ = ["export", "read_export"]
 
 _SCHEMAS = {
-    "laps": {**LAPS_COLUMNS, **LAPS_COMPAT_COLUMNS},
+    "laps": LAPS_COLUMNS,
     "results": RESULTS_COLUMNS,
     "weather": WEATHER_COLUMNS,
     "track_status": TRACK_STATUS_COLUMNS,
@@ -69,7 +69,21 @@ _SCHEMAS = {
     "season_form_manufacturer": trends._form_schema("Manufacturer"),
     "qualifying_vs_race": trends._COMPARISON,
 }
+#: Always empty, and part of the laps until 0.8.1. Those exports can still be read.
+_OLD_LAPS_COLUMNS = {
+    "Compound": "string",
+    "TyreLife": "float64",
+    "FreshTyre": "boolean",
+    "SpeedI1": "float64",
+    "SpeedI2": "float64",
+    "SpeedFL": "float64",
+    "Deleted": "boolean",
+    "DeletedReason": "string",
+}
 _CATEGORIES = "DriverCategories"
+_SESSION_TABLES = ("laps", "results", "weather", "track_status")
+_FORMATS = ("csv", "parquet")
+_DIGEST = re.compile(r"^([0-9a-f]{64})  (\S+)$", re.MULTILINE)
 _EMPTY = r"\E"
 _DATE = re.compile(r"\d{4}-\d\d-\d\d \d\d:\d\d:\d\d(\.\d{1,9})?", re.ASCII)
 _DURATION = re.compile(r"(-?)([0-9]+):([0-5][0-9]):([0-5][0-9])\.([0-9]{3,9})")
@@ -80,6 +94,10 @@ EndurancePy is unofficial and unaffiliated with Al Kamel Systems, the FIA,
 the ACO or the championships.
 
 Tables in the latest export: {files}
+
+SHA-256 of these tables. An export over this one (overwrite=True) removes those that it
+does not write itself, if they have not changed:
+{digests}
 """
 
 _GUIDE = "https://romainfl50.github.io/EndurancePy/exports.html"
@@ -234,11 +252,19 @@ def _write_table(table: pd.DataFrame, target: Path) -> None:
 
 def _file_schema(columns: list[str], kind: str | None) -> dict[str, str]:
     if _CATEGORIES in columns:
-        names = columns.copy()
-        names.remove(_CATEGORIES)
-        if _schema(names, kind) is not RESULTS_COLUMNS:
+        others = columns.copy()
+        others.remove(_CATEGORIES)
+        if _schema(others, kind) is not RESULTS_COLUMNS:
             raise ValueError("DriverCategories requires the results schema")
         return {**RESULTS_COLUMNS, _CATEGORIES: "string"}
+    names = set(columns)
+    if (
+        kind in (None, "laps")
+        and _OLD_LAPS_COLUMNS.keys() <= names
+        and len(names) == len(columns)
+    ):
+        _schema([name for name in columns if name not in _OLD_LAPS_COLUMNS], "laps")
+        return {**LAPS_COLUMNS, **_OLD_LAPS_COLUMNS}
     return _schema(columns, kind)
 
 
@@ -299,6 +325,7 @@ def read_export(
 
     Set kind to resolve an ambiguous schema. Classification licences, when
     present, are available in the returned frame's attrs["driver_categories"].
+    The empty columns that laps had until 0.8.1 are left out.
     """
     source = Path(path)
     _check_suffix(source)
@@ -309,6 +336,14 @@ def read_export(
         schema = _file_schema(list(table.columns), kind)
         _check_dtypes(table, schema)
         table = table.reset_index(drop=True)
+    # Only a user can have filled one of them: then it stays.
+    table = table.drop(
+        columns=[
+            name
+            for name in _OLD_LAPS_COLUMNS
+            if name in table and table[name].isna().all()
+        ]
+    )
     if _CATEGORIES in table:
         licences = table.pop(_CATEGORIES)
         categories = {}
@@ -329,7 +364,7 @@ def read_export(
 
 def _session_tables(session: Session) -> dict[str, pd.DataFrame]:
     tables = {}
-    for kind in ("laps", "results", "weather", "track_status"):
+    for kind in _SESSION_TABLES:
         try:
             data = getattr(session, "weather_data" if kind == "weather" else kind)
         except DataNotLoadedError:
@@ -338,6 +373,44 @@ def _session_tables(session: Session) -> dict[str, pd.DataFrame]:
     if not tables:
         raise ValueError("Session has no loaded tables. Call Session.load() first.")
     return tables
+
+
+def _present_tables(folder: Path) -> list[str]:
+    """The files of a folder that have the name of a session table."""
+    names = [f"{kind}.{suffix}" for kind in _SESSION_TABLES for suffix in _FORMATS]
+    # Unlike Path.is_file, never raises when a link leads to a forbidden folder.
+    return [name for name in names if os.path.isfile(folder / name)]
+
+
+def _digest(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def _previous_tables(folder: Path) -> dict[str, str]:
+    """The tables that the last export wrote in a folder, with their digests.
+
+    A table that changed since belongs to the user and is not in the result. Neither
+    is a read-only one or a link. Exports of 0.8.1 and before have no digests.
+    """
+    source = folder / "NOTICE.txt"
+    if not os.path.isfile(source):
+        return {}
+    try:
+        notice = source.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return {}
+    digests = {name: digest for digest, name in _DIGEST.findall(notice)}
+    found = {}
+    for name in _present_tables(folder):
+        path = folder / name
+        if name not in digests or path.is_symlink():
+            continue
+        try:
+            if os.access(path, os.W_OK) and digests[name] == _digest(path):
+                found[name] = digests[name]
+        except OSError:  # unreadable: leave it
+            continue
+    return found
 
 
 def _link_or_copy(source: Path, target: Path) -> None:
@@ -356,70 +429,125 @@ def _link_or_copy(source: Path, target: Path) -> None:
             raise
 
 
-class _RestoreError(OSError):
-    """Keep the staging directory for manual recovery."""
-
-
-def _publish(staging: Path, names: list[str], overwrite: bool) -> None:
+def _publish(
+    staging: Path, names: list[str], overwrite: bool, removed: dict[str, str]
+) -> None:
     folder = staging.parent
-    written: list[Path] = []
-    backups: dict[Path, Path] = {}
+    linked: set[str] = set()
+    several = len(names) + len(removed) > 1
     try:
         for name in names:
             source, target = staging / name, folder / name
             if overwrite:
-                if len(names) > 1 and target.exists():
-                    backup = staging / (name + ".bak")
-                    shutil.copyfile(target, backup, follow_symlinks=False)
-                    backups[target] = backup
+                if several and os.path.lexists(target):
+                    _check_replaceable(target)
+                    target.replace(_backup(source))  # keeps its rights, or a link
                 source.replace(target)
             elif os.name == "nt":
                 source.rename(target)  # On Windows rename never replaces a file.
             else:
-                _link_or_copy(source, target)
-            written.append(target)
+                linked.add(name)  # first: an interruption can follow the link
+                try:
+                    _link_or_copy(source, target)
+                except FileExistsError:
+                    linked.discard(name)
+                    raise
+        for name, digest in removed.items():
+            target, backup = folder / name, _backup(staging / name)
+            target.replace(backup)
+            if not backup.is_file() or _digest(backup) != digest:
+                raise OSError(f"{target} changed during the export")
     except BaseException as exc:
-        failures = []
-        for target in reversed(written):
-            try:
-                if target in backups:
-                    backups[target].replace(target)
-                else:
-                    target.unlink()
-            except OSError:
-                failures.append(
-                    f"restore {target.name} from {backups[target]}"
-                    if target in backups
-                    else f"remove the new file {target}"
-                )
-        if failures:
-            raise _RestoreError(f"Could not {', or '.join(failures)}") from exc
+        # One file replaced in one step is either the old one or the new one.
+        if several or not overwrite:
+            _roll_back(staging, names, linked, removed, exc)
         raise
 
 
+def _check_replaceable(target: Path) -> None:
+    """Refuse what replacing a file in one step refuses, but moving it does not."""
+    if target.is_dir() and not target.is_symlink():
+        raise IsADirectoryError(target)
+    if os.name == "nt" and not os.access(target, os.W_OK):
+        raise PermissionError(f"{target} is read-only")
+
+
+def _backup(source: Path) -> Path:
+    return source.with_name(source.name + ".bak")
+
+
+def _roll_back(
+    staging: Path,
+    names: list[str],
+    linked: set[str],
+    removed: dict[str, str],
+    cause: BaseException,
+) -> None:
+    """Put the previous files back, and use up their backups.
+
+    Only the files on disk tell what was done: an interruption can come between a move
+    and any note of it.
+    """
+    failures = []
+    for name in reversed([*names, *removed]):
+        source, target = staging / name, staging.parent / name
+        backup = _backup(source)
+        saved = os.path.lexists(backup)
+        published = name not in removed and (name in linked or not source.exists())
+        try:
+            if saved:
+                if not published and os.path.lexists(target):  # someone wrote a new one
+                    raise FileExistsError(target)
+                backup.replace(target)
+            elif published:
+                target.unlink(missing_ok=True)
+        except OSError:
+            failures.append(
+                f"restore {name} from {backup}"
+                if saved
+                else f"remove the new file {target}"
+            )
+    if failures:
+        raise OSError(f"Could not {', or '.join(failures)}") from cause
+
+
+def _holds_backups(staging: Path) -> bool:
+    try:
+        return any(name.endswith(".bak") for name in os.listdir(staging))
+    except OSError:  # unknown: keep the folder
+        return True
+
+
 @contextmanager
-def _staged(folder: Path, names: list[str], overwrite: bool) -> Iterator[Path]:
+def _staged(
+    folder: Path,
+    names: list[str],
+    overwrite: bool,
+    removed: dict[str, str] | None = None,
+) -> Iterator[Path]:
     """Give a directory to write ``names`` in, then move them all to ``folder``.
 
-    Nothing is moved if the block fails. Existing files need ``overwrite``.
+    Nothing is moved if the block fails. Existing files need ``overwrite``. The files
+    ``removed``, given with their digests, leave the folder at the same time.
     """
     folder.mkdir(parents=True, exist_ok=True)
     for name in names:
-        if not overwrite and (folder / name).exists():
+        if not overwrite and os.path.lexists(folder / name):
             raise FileExistsError(folder / name)
 
     # Inherit the destination's permissions, including shared Windows ACLs.
     staging = folder / f".endurancepy-{uuid4().hex}"
     staging.mkdir()
-    cleanup = True
+    published = False
     try:
         yield staging
-        _publish(staging, names, overwrite)
-    except _RestoreError:
-        cleanup = False
-        raise
+        _publish(staging, names, overwrite, removed or {})
+        published = True
     finally:
-        if cleanup:
+        # A backup still there was not restored: it is the only copy.
+        if not published and _holds_backups(staging):
+            LOGGER.warning("The previous files (.bak) are in %s", staging)
+        else:
             try:
                 shutil.rmtree(staging)
             except OSError as exc:  # The files are in place, or it already failed.
@@ -438,7 +566,9 @@ def export(
 
     Return the written file or directory path. Session format defaults to
     "csv". For a table, kind checks the schema. Existing files require
-    overwrite=True. The supported schemas and the limitations are in the guide:
+    overwrite=True, which also removes the other tables of the previous session
+    export, unless they changed since. The supported schemas and the limitations are
+    in the guide:
     https://romainfl50.github.io/EndurancePy/exports.html
     """
     from endurancepy import __version__
@@ -456,7 +586,7 @@ def export(
         if kind is not None:
             raise ValueError("kind is only for a single table")
         suffix = "csv" if format is None else format.lower()
-        if suffix not in ("csv", "parquet"):
+        if suffix not in _FORMATS:
             raise ValueError("Session format must be csv or parquet")
         files = {
             f"{key}.{suffix}": table for key, table in _session_tables(data).items()
@@ -472,12 +602,26 @@ def export(
         raise TypeError("Expected a Session or a supported EndurancePy DataFrame")
 
     names = list(files)
+    removed: dict[str, str] = {}
     if isinstance(data, Session):
         names.append("NOTICE.txt")
-    with _staged(folder, names, overwrite) as staging:
+        previous = _previous_tables(folder) if overwrite else {}
+        removed = {name: previous[name] for name in previous.keys() - files.keys()}
+    with _staged(folder, names, overwrite, removed) as staging:
         for name, table in files.items():
             _write_table(table, staging / name)
         if isinstance(data, Session):
-            notice = _NOTICE.format(version=__version__, files=", ".join(files))
+            notice = _NOTICE.format(
+                version=__version__,
+                files=", ".join(files),
+                digests="\n".join(f"{_digest(staging / n)}  {n}" for n in files),
+            )
             (staging / "NOTICE.txt").write_text(notice, encoding="utf-8")
+    if isinstance(data, Session):
+        if others := [name for name in _present_tables(folder) if name not in files]:
+            LOGGER.warning(
+                "%s also holds %s, which this export did not write.",
+                folder,
+                ", ".join(others),
+            )
     return target

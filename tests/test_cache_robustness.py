@@ -53,17 +53,20 @@ def url() -> Iterator[str]:
 
 
 # -- parsed data ------------------------------------------------------------
+@pytest.mark.parametrize("version", [1, 7])  # 7 still had the empty columns
 def test_tables_of_an_older_parser_are_not_reused(
-    cache_dir: Path, monkeypatch: pytest.MonkeyPatch, publish: Any
+    version: int, cache_dir: Path, monkeypatch: pytest.MonkeyPatch, publish: Any
 ) -> None:
     publish(_FIXTURE)
-    assert PARSER_VERSION >= 2
+    assert PARSER_VERSION >= 8
     session = ep.get_session(2024, "WEC", "Le Mans", "Race")
     with monkeypatch.context() as older:
-        older.setattr(cache_module, "PARSER_VERSION", 1)
+        older.setattr(cache_module, "PARSER_VERSION", version)
         session.load()
         assert Cache.load_dataframe(session._cache_key()) is not None
-    assert list((cache_dir / "parsed").iterdir()) == [cache_dir / "parsed" / "v1"]
+    assert list((cache_dir / "parsed").iterdir()) == [
+        cache_dir / "parsed" / f"v{version}"
+    ]
 
     assert Cache.load_dataframe(session._cache_key()) is None
     monkeypatch.setattr(

@@ -13,6 +13,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   serve that session. They no longer replace the real session in the cache, so a new
   session with the same name finds the real one again. Give your files to each new
   session: without them, `load()` looks in the archive, which has nothing for IMSA.
+- `export` of a session with `overwrite=True` also removes the other tables of the
+  previous export, in another format or that the new session does not have. A table
+  that you changed stays, as do the tables of an export made by 0.8.1 or before.
+
+### Removed
+
+- `Laps` no longer has `Compound`, `TyreLife`, `FreshTyre`, `SpeedI1`, `SpeedI2`,
+  `SpeedFL`, `Deleted` and `DeletedReason`. They came from FastF1 and were always empty.
+  `read_export` still reads the laps exported by 0.8.0 and 0.8.1.
 
 ### Fixed
 
@@ -49,6 +58,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A temperature, humidity or pressure of exactly 0 is a broken sensor and is now missing.
 - When two sessions of a meeting have the same name, as the two races of ELMS Portimão
   2023, the error now gives the date of each one and says to use its full name.
+- A session `export` with `overwrite=True` that fails or that you stop with Ctrl+C puts the
+  previous files back, with their permissions. It could lose one of them.
 - Sessions cached by earlier versions need to be parsed again. This may require
   a connection. For a local file, pass the source again.
 

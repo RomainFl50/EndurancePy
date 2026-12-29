@@ -26,10 +26,15 @@ Read one file at a time.
 
 Existing files raise `FileExistsError` unless you pass `overwrite=True`. This
 includes `NOTICE.txt`, which gives the data notice, EndurancePy version and files
-from the **latest** export. Writing a second format with overwrite leaves the
-first format's tables in place. Use a fresh directory for each session. If a
-write fails, EndurancePy rolls back the changes. If recovery fails too, the
-error names the backup of each file to restore and each new file to remove.
+from the **latest** export. With overwrite, a session export also removes the other
+tables of the export before it: those in another format, or that the new session does
+not have. It recognises them by their exact content, from the digests in `NOTICE.txt`.
+Any other file stays: a table that you changed, a read-only one, a link, or those of
+0.8.1 and before, which have no digest. The log then names the tables that are not from this
+export. A table of the same name and format is always replaced. A fresh directory for
+each session is still simpler. If a write fails, EndurancePy rolls back the changes. If recovery fails too, the
+error names the backup of each file to restore and each new file to remove. If you stop
+the recovery itself (Ctrl+C twice), the log names the folder of the backups.
 
 ## What survives
 
@@ -49,13 +54,18 @@ each car's driver codes as JSON. The reader moves it to
 `results.attrs["driver_categories"]`, keyed by car number then normalised driver
 name. Use `ep.entry_metadata(results, level="driver")` for a visible `Category` column.
 
+Laps exported by 0.8.0 or 0.8.1 have eight more columns, always empty: `Compound`,
+`TyreLife`, `FreshTyre`, `SpeedI1`, `SpeedI2`, `SpeedFL`, `Deleted` and
+`DeletedReason`. `read_export` leaves them out, except one that you filled
+yourself: save it elsewhere and drop it before a new export.
+
 The file format may change until 1.0.0. Keep the EndurancePy version with your files.
 
 ## Supported tables
 
 Both functions recognise a complete schema. Today `kind="laps"` or another key
-below is an optional check. Keep all original columns (including lap compatibility
-columns) and dtypes. Remove added columns first. Championship standings, tables
+below is an optional check. Keep all original columns
+and dtypes. Remove added columns first. Championship standings, tables
 with variable round columns, Series and custom schemas are unsupported.
 
 | Source | Kind (also the filename stem for a session) |

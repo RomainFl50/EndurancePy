@@ -91,18 +91,6 @@ LAPS_COLUMNS: dict[str, str] = {
     "Hour": "float64",
 }
 
-# Columns kept for FastF1 compatibility but not populated for endurance data.
-LAPS_COMPAT_COLUMNS: dict[str, str] = {
-    "Compound": "string",
-    "TyreLife": "float64",
-    "FreshTyre": "boolean",
-    "SpeedI1": "float64",
-    "SpeedI2": "float64",
-    "SpeedFL": "float64",
-    "Deleted": "boolean",
-    "DeletedReason": "string",
-}
-
 # --- Session results --------------------------------------------------------
 # One row per *car/crew* (the endurance unit): individual driver identity is not
 # meaningful at the classification level, so only the crew (drivers "; "-joined)
