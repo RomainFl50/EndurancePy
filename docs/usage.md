@@ -578,6 +578,7 @@ weekend = ep.qualifying_vs_race(
 
 - [Season loading and championship standings](standings.md)
 - [Charts, colours and styles](plotting.md)
+- [Coverage by season](coverage.md): laps, flags, weather and driver categories
 - [Availability of the public archives](alkamel-public-manifests.md)
 
 There is no public source for telemetry (speed, throttle, GPS), and live timing is

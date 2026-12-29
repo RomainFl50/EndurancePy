@@ -66,6 +66,8 @@ tests/               offline suite + synthetic fixtures; invented_race.py writes
 tools/               check_coverage.py: loads the races of the four series, lists what is
                      missing or odd; for maintainers, writes outside Git only.
                      check_sdist.py: the source archive only holds the package.
+                     check_performance.py: time, memory and report size of Le Mans
+                     2024 against the agreed limits; run it before a release.
                      public_api.py: writes docs/api/guaranteed.md from the code
 examples/            network-based scripts, executed offline in CI via the faked
                      download layer (test_examples.py); the notebooks are only

@@ -15,6 +15,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The API is frozen. The site now has the [list of what is guaranteed](docs/api/guaranteed.md),
   with every argument and column, the [rules of a removal](docs/stability.md), and a
   [guide to move from 0.8 to 0.9](docs/migration.md).
+- A [coverage page](docs/coverage.md): what the archives hold for each season, from the 288
+  races of WEC, ELMS, Asian Le Mans Series and Le Mans Cup, which all load.
 
 ### Changed
 

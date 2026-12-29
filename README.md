@@ -59,10 +59,13 @@ convenient, **pandas-based** objects, primarily from the publicly available
 
 | Series | Automatic loading | Checked in December 2026 |
 |---|---|---|
-| WEC | yes | races from 2012 to 2026 compared with the official results |
-| ELMS | yes | races from 2013 to 2026 |
-| Asian Le Mans Series, Le Mans Cup | yes | a few races of each |
+| WEC | yes | the 110 races from 2011 to 2026 |
+| ELMS | yes | the 82 races from 2012 to 2026 |
+| Asian Le Mans Series, Le Mans Cup | yes | the 27 races from 2022 and the 69 from 2017 |
 | IMSA | **no** | its portal has no public manifest. Local CSV files can be parsed |
+
+The [coverage page](https://romainfl50.github.io/EndurancePy/coverage.html) says what each
+season has: laps, classification, flags, weather and driver categories.
 
 The first goal is explicit: **offer the same content as FastF1 wherever the
 underlying data exists.** Two structural limitations are known up front:
