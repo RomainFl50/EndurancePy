@@ -433,14 +433,19 @@ def _publish(
         for name in names:
             source, target = staging / name, folder / name
             if overwrite:
-                if several and target.exists():
-                    shutil.copyfile(target, _backup(source), follow_symlinks=False)
+                if several and os.path.lexists(target):
+                    _check_replaceable(target)
+                    target.replace(_backup(source))  # keeps its rights, or a link
                 source.replace(target)
             elif os.name == "nt":
                 source.rename(target)  # On Windows rename never replaces a file.
             else:
-                _link_or_copy(source, target)
-                linked.add(name)
+                linked.add(name)  # first: an interruption can follow the link
+                try:
+                    _link_or_copy(source, target)
+                except FileExistsError:
+                    linked.discard(name)
+                    raise
         for name, digest in removed.items():
             target, backup = folder / name, _backup(staging / name)
             target.replace(backup)
@@ -451,6 +456,14 @@ def _publish(
         if several or not overwrite:
             _roll_back(staging, names, linked, removed, exc)
         raise
+
+
+def _check_replaceable(target: Path) -> None:
+    """Refuse what replacing a file in one step refuses, but moving it does not."""
+    if target.is_dir() and not target.is_symlink():
+        raise IsADirectoryError(target)
+    if os.name == "nt" and not os.access(target, os.W_OK):
+        raise PermissionError(f"{target} is read-only")
 
 
 def _backup(source: Path) -> Path:
@@ -474,18 +487,14 @@ def _roll_back(
         source, target = staging / name, staging.parent / name
         backup = _backup(source)
         saved = os.path.lexists(backup)
+        published = name not in removed and (name in linked or not source.exists())
         try:
-            if name in removed:
-                if saved:
-                    if target.exists():  # someone wrote a new one
-                        raise FileExistsError(target)
-                    backup.replace(target)
-            elif source.exists() and name not in linked:  # not published
-                backup.unlink(missing_ok=True)
-            elif saved:
+            if saved:
+                if not published and os.path.lexists(target):  # someone wrote a new one
+                    raise FileExistsError(target)
                 backup.replace(target)
-            else:
-                target.unlink()
+            elif published:
+                target.unlink(missing_ok=True)
         except OSError:
             failures.append(
                 f"restore {name} from {backup}"
@@ -494,6 +503,13 @@ def _roll_back(
             )
     if failures:
         raise OSError(f"Could not {', or '.join(failures)}") from cause
+
+
+def _holds_backups(staging: Path) -> bool:
+    try:
+        return any(name.endswith(".bak") for name in os.listdir(staging))
+    except OSError:  # unknown: keep the folder
+        return True
 
 
 @contextmanager
@@ -522,8 +538,8 @@ def _staged(
         _publish(staging, names, overwrite, removed or {})
         published = True
     finally:
-        # A backup still there was not restored: it can be the only copy.
-        if not published and any(staging.glob("*.bak")):
+        # A backup still there was not restored: it is the only copy.
+        if not published and _holds_backups(staging):
             LOGGER.warning("The previous files (.bak) are in %s", staging)
         else:
             try:

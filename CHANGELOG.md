@@ -58,8 +58,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A temperature, humidity or pressure of exactly 0 is a broken sensor and is now missing.
 - When two sessions of a meeting have the same name, as the two races of ELMS Portimão
   2023, the error now gives the date of each one and says to use its full name.
-- An `export` with `overwrite=True` that you stop with Ctrl+C no longer loses a file that it
-  was replacing.
+- A session `export` with `overwrite=True` that fails or that you stop with Ctrl+C puts the
+  previous files back, with their permissions. It could lose one of them.
 - Sessions cached by earlier versions need to be parsed again. This may require
   a connection. For a local file, pass the source again.
 

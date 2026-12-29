@@ -5,6 +5,7 @@ from __future__ import annotations
 import csv
 import os
 import shutil
+import stat
 from codecs import BOM_UTF8
 from pathlib import Path
 
@@ -585,6 +586,115 @@ def test_an_interruption_never_loses_a_file(tmp_path, monkeypatch, caplog, forma
             assert bool(left) == ("The previous files (.bak) are in" in caplog.text)
 
 
+@pytest.mark.parametrize("links", [True, False])
+@pytest.mark.parametrize("after", [False, True])
+@pytest.mark.parametrize("name", ["laps.csv", "NOTICE.txt"])
+def test_an_interrupted_first_export_leaves_nothing(
+    tmp_path, monkeypatch, name, after, links
+):
+    session = _loaded()
+    windows = os.name == "nt"
+    publish = Path.rename if windows else exports._link_or_copy
+
+    def stop(source, target):
+        if target.name != name:
+            return publish(source, target)
+        if after:
+            publish(source, target)
+        raise KeyboardInterrupt
+
+    def no_links(target, source):
+        raise OSError("no hard links")
+
+    with monkeypatch.context() as patch:
+        if windows:
+            patch.setattr(Path, "rename", stop)
+        else:
+            patch.setattr(exports, "_link_or_copy", stop)
+        if not links:
+            patch.setattr(Path, "hardlink_to", no_links)
+        with pytest.raises(KeyboardInterrupt):
+            ep.export(session, tmp_path / "race")
+    assert not list((tmp_path / "race").iterdir())
+    ep.export(session, tmp_path / "race")
+
+
+def test_an_interrupted_first_table_leaves_nothing(tmp_path, monkeypatch):
+    windows = os.name == "nt"
+    publish = Path.rename if windows else exports._link_or_copy
+
+    def stop(source, target):
+        publish(source, target)
+        raise KeyboardInterrupt
+
+    owner, attribute = (Path, "rename") if windows else (exports, "_link_or_copy")
+    monkeypatch.setattr(owner, attribute, stop)
+    with pytest.raises(KeyboardInterrupt):
+        ep.export(_sample("laps"), tmp_path / "laps.csv")
+    assert not list(tmp_path.iterdir())
+
+
+def test_a_backup_stays_when_its_folder_cannot_be_listed(tmp_path, monkeypatch):
+    session = _loaded()
+    ep.export(session, tmp_path)
+    (tmp_path / "laps.csv").write_bytes(b"mine")
+    replace = Path.replace
+
+    def fail(source, target):
+        if source == tmp_path / "results.csv" or source.name == "laps.csv.bak":
+            raise PermissionError("locked")
+        return replace(source, target)
+
+    def unreadable(path):
+        raise PermissionError("busy")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "replace", fail)
+        patch.setattr(exports.os, "listdir", unreadable)
+        with pytest.raises(OSError, match=r"laps\.csv\.bak"):
+            ep.export(session, tmp_path, overwrite=True)
+    assert [p.read_bytes() for p in tmp_path.rglob("laps.csv.bak")] == [b"mine"]
+
+
+def test_what_cannot_be_replaced_stops_the_export(tmp_path):
+    session = _loaded()
+    ep.export(session, tmp_path)
+    (tmp_path / "laps.csv").write_bytes(b"mine")
+    notice = tmp_path / "NOTICE.txt"
+    notice.unlink()
+    notice.mkdir()
+    (notice / "mine.txt").write_bytes(b"mine")
+    with pytest.raises(IsADirectoryError):
+        ep.export(session, tmp_path, overwrite=True)
+    assert (notice / "mine.txt").read_bytes() == b"mine"
+    assert (tmp_path / "laps.csv").read_bytes() == b"mine"
+
+    shutil.rmtree(notice)
+    if os.name == "nt":  # elsewhere a read-only file can be replaced
+        table = tmp_path / "results.csv"
+        table.chmod(stat.S_IREAD)
+        with pytest.raises(PermissionError, match="read-only"):
+            ep.export(session, tmp_path, overwrite=True)
+        table.chmod(stat.S_IWRITE | stat.S_IREAD)
+        assert (tmp_path / "laps.csv").read_bytes() == b"mine"
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX permissions and links")
+def test_a_rollback_keeps_permissions_and_links(tmp_path):
+    session = _loaded()
+    ep.export(session, tmp_path)
+    private, link = tmp_path / "laps.csv", tmp_path / "results.csv"
+    private.chmod(0o600)
+    link.unlink()
+    link.symlink_to("missing.csv")
+    (tmp_path / "NOTICE.txt").unlink()
+    (tmp_path / "NOTICE.txt").mkdir()
+    with pytest.raises(IsADirectoryError):
+        ep.export(session, tmp_path, overwrite=True)
+    assert stat.S_IMODE(private.stat().st_mode) == 0o600
+    assert os.readlink(link) == "missing.csv"
+
+
 def test_an_interruption_leaves_one_whole_table(tmp_path, monkeypatch):
     table = _sample("laps")
     path = ep.export(table, tmp_path / "laps.csv")
@@ -718,14 +828,14 @@ def test_session_rollback(tmp_path, monkeypatch, restore_fails):
     replace = Path.replace
 
     def fail(source, target, *args, **kwargs):
-        if Path(target) == locked:
+        if source == locked:
             assert original.read_bytes() != b"old"
             assert (tmp_path / "results.csv").exists()
             raise PermissionError("open in Excel")
         if (
             restore_fails
             and Path(target) == original
-            and original.read_bytes() != b"old"
+            and Path(source).name == "laps.csv.bak"
         ):
             raise PermissionError("restore failed")
         return replace(source, target, *args, **kwargs)

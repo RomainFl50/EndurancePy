@@ -57,7 +57,7 @@ name. Use `ep.entry_metadata(results, level="driver")` for a visible `Category` 
 Laps exported by 0.8.0 or 0.8.1 have eight more columns, always empty: `Compound`,
 `TyreLife`, `FreshTyre`, `SpeedI1`, `SpeedI2`, `SpeedFL`, `Deleted` and
 `DeletedReason`. `read_export` leaves them out, except one that you filled
-yourself: rename or drop it before a new export.
+yourself: save it elsewhere and drop it before a new export.
 
 The file format may change until 1.0.0. Keep the EndurancePy version with your files.
 
