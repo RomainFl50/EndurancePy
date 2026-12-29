@@ -10,7 +10,7 @@ written from the code, and a test fails when the two differ.
 
 In `endurancepy`.
 
-```python
+```text
 battles(source, *, within='1s', min_laps=3, in_class=True) -> pd.DataFrame
 best_worst_stints(source, *, min_laps=5, green_only=True) -> pd.DataFrame
 compute_standings(results, *, points=None, by='CarNumber', per_class=False, round_names=None, use_source_points=False, best_only=False) -> Standings
@@ -51,7 +51,7 @@ undercuts(source, *, max_laps=3, max_gap='30s') -> pd.DataFrame
 
 In `endurancepy.plotting`.
 
-```python
+```text
 add_day_night(fig, source, *, night_start=20.0, night_end=6.0) -> go.Figure
 add_track_status(fig, source) -> go.Figure
 format_time_axis(ax, axis='y') -> Any
@@ -86,7 +86,7 @@ Their own members. Those that are a pandas object also have the pandas methods.
 
 In `endurancepy.core`, a pandas `Series`.
 
-```python
+```text
 CarResult.session
 ```
 
@@ -94,7 +94,7 @@ CarResult.session
 
 In `endurancepy.core`, a pandas `Series`.
 
-```python
+```text
 Lap.session
 ```
 
@@ -102,7 +102,7 @@ Lap.session
 
 In `endurancepy.core`, a pandas `DataFrame`.
 
-```python
+```text
 Laps.session
 Laps.QUICKLAP_THRESHOLD = 1.07
 Laps.pick_drivers(identifiers) -> Laps
@@ -124,7 +124,7 @@ Laps.pick_stints(numbers) -> Laps
 
 In `endurancepy.core`.
 
-```python
+```text
 Session.year
 Session.series
 Session.event
@@ -144,7 +144,7 @@ Session.get_car(number) -> CarResult
 
 In `endurancepy.core`, a pandas `DataFrame`.
 
-```python
+```text
 SessionResults.session
 SessionResults.pick_classes(classes) -> SessionResults
 ```
@@ -153,7 +153,7 @@ SessionResults.pick_classes(classes) -> SessionResults
 
 In `endurancepy`.
 
-```python
+```text
 Cache.enable_cache(cache_dir) -> None  # on the class
 Cache.get_cache_info() -> tuple[Path | None, int | None]  # on the class
 Cache.clear_cache(cache_dir=None, deep=False) -> None  # on the class
@@ -168,7 +168,7 @@ Cache.is_offline() -> bool  # on the class
 
 In `endurancepy`, a pandas `Series`.
 
-```python
+```text
 Event.year
 Event.series
 Event.season
@@ -182,7 +182,7 @@ Event.get_dates() -> tuple[dt.date, dt.date] | None
 
 In `endurancepy`, a pandas `DataFrame`.
 
-```python
+```text
 EventSchedule.year
 EventSchedule.series
 EventSchedule.season
@@ -194,7 +194,7 @@ EventSchedule.get_event_by_name(name) -> Event
 
 In `endurancepy`.
 
-```python
+```text
 PointsScheme(points, pole_bonus=0.0, fastest_lap_bonus=0.0, drop=0, round_multipliers={}, round_tables={}, tail_points=0.0, qualifying_fraction=0.0, countback=False)
 PointsScheme.points
 PointsScheme.pole_bonus
@@ -211,7 +211,7 @@ PointsScheme.countback
 
 In `endurancepy`, a pandas `DataFrame`.
 
-```python
+```text
 QualifyingOrder.sessions
 QualifyingOrder.issues
 ```
@@ -220,7 +220,7 @@ QualifyingOrder.issues
 
 In `endurancepy`.
 
-```python
+```text
 QualifyingSession.name
 QualifyingSession.stage
 QualifyingSession.published
@@ -235,7 +235,7 @@ QualifyingSession.note
 
 In `endurancepy`.
 
-```python
+```text
 Season.year
 Season.series
 Season.schedule
@@ -249,7 +249,7 @@ Season.standings(*, points=None, by='CarNumber', per_class=False, use_source_poi
 
 In `endurancepy`.
 
-```python
+```text
 Series.coerce(series) -> Series  # on the class
 Series.WEC
 Series.ELMS
@@ -266,7 +266,7 @@ In `endurancepy`, a pandas `DataFrame`.
 
 In `endurancepy.exceptions`.
 
-```python
+```text
 DataNotLoadedError(EndurancePyError)
 EndurancePyError(Exception)
 ParsingError(EndurancePyError)

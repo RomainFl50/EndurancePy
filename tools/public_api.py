@@ -131,7 +131,7 @@ def _members(name: str, cls: type, hidden: set[str]) -> list[str]:
 
 
 def _code(lines: Iterable[str]) -> str:
-    return "\n".join(["```python", *lines, "```"])
+    return "\n".join(["```text", *lines, "```"])
 
 
 def _functions(module: Any) -> list[str]:
