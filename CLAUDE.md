@@ -63,7 +63,7 @@ src/endurancepy/
 tests/               offline suite + synthetic fixtures; invented_race.py writes the
                      files of a whole fictional race, also for the gallery; report_page.py reads a report;
                      test_integration_network.py is network-marked (self-skips)
-tools/               check_coverage.py: loads every published race and lists what is
+tools/               check_coverage.py: loads the races of the four series, lists what is
                      missing or odd; for maintainers, writes outside Git only
 examples/            network-based scripts, executed offline in CI via the faked
                      download layer (test_examples.py); the notebooks are only

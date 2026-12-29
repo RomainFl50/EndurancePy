@@ -10,6 +10,7 @@ from typing import Any
 
 import pytest
 
+from endurancepy.exceptions import SessionNotAvailableError
 from invented_race import SMALL_FIELD, race_files, without_column
 
 _TOOL = Path(__file__).parents[1] / "tools" / "check_coverage.py"
@@ -43,11 +44,14 @@ def run(
         mock_manifests([f"{_FOLDER}/{path}" for path in archive], seasons=("13_2024",))
 
         def download(url: str) -> bytes:
-            return next(
+            content = next(
                 content
                 for path, content in archive.items()
                 if url.endswith(path.replace(" ", "%20"))
             )
+            if not content:  # like the real download
+                raise SessionNotAvailableError(f"{url} is empty")
+            return content
 
         monkeypatch.setattr("endurancepy.alkamel.client.download", download)
         monkeypatch.setattr(tool, "_run_analyses", lambda session: [])
@@ -118,19 +122,78 @@ def test_a_classification_that_stops_early_is_reported(run: Any, files: Any) -> 
     assert "both: the classification stops before the laps" in entry["findings"]
 
 
-def test_a_bad_file_does_not_hide_the_others(run: Any, files: Any) -> None:
+@pytest.mark.parametrize("content", [b"", b"<html></html>"], ids=["no file", "HTML"])
+def test_a_bad_file_does_not_hide_the_others(
+    run: Any, files: Any, content: bytes
+) -> None:
     race = "202406151500_Race"
     [entry] = run(
         {
-            f"{race}/23_Analysis_Race.CSV": files.analysis,
+            f"{race}/23_Analysis_Race.CSV": content,
             f"{race}/05_Classification_Race.CSV": files.classification,
-            f"{race}/26_Weather_Race.CSV": b"",
+            f"{race}/26_Weather_Race.CSV": files.weather,
         }
     )
 
-    assert entry["status"]["weather"] == "failed"
-    assert entry["status"]["classification"] == entry["status"]["flags"] == "yes"
-    assert any(text.startswith("load: weather: ") for text in entry["findings"])
+    assert entry["status"]["laps"] == "failed"
+    assert entry["status"]["classification"] == "yes"
+    assert entry["status"]["weather"] != "failed"
+    assert any("analysis: " in text for text in entry["findings"])
+
+
+def test_laps_that_stop_early_are_reported(run: Any, files: Any) -> None:
+    short = race_files(field=SMALL_FIELD, hours=1.0)
+    race = "202406151500_Race"
+    [entry] = run(
+        {
+            f"{race}/23_Analysis_Race.CSV": short.analysis,
+            f"{race}/05_Classification_Race.CSV": files.classification,
+        }
+    )
+
+    assert entry["status"]["laps"] == "partial"
+    assert any(text.endswith("with fewer laps") for text in entry["findings"])
+
+
+def test_a_classification_left_out_is_reported(run: Any, files: Any) -> None:
+    race = "202406151500_Race"
+    [entry] = run(
+        {
+            f"{race}/01_Hour 1/05_Classification_Race.CSV": files.classification,
+            f"{race}/02_Hour 2/23_Analysis_Race.CSV": files.analysis,
+        }
+    )
+
+    assert "files: no classification chosen, but one exists" in entry["findings"]
+
+
+def test_laps_without_an_official_best_are_reported(run: Any, files: Any) -> None:
+    [entry] = run(
+        {
+            "202406151500_Race/23_Analysis_Race.CSV": without_column(
+                files.analysis, "LAP_IMPROVEMENT"
+            )
+        }
+    )
+
+    assert "laps: no official best lap" in entry["findings"]
+
+
+def test_a_car_without_driver_is_reported(run: Any, files: Any) -> None:
+    header, first, *rest = files.classification.decode().split("\n")
+    crew = [i for i, name in enumerate(header.split(";")) if name.startswith("DRIVER")]
+    cells = ["" if i in crew else cell for i, cell in enumerate(first.split(";"))]
+    race = "202406151500_Race"
+    [entry] = run(
+        {
+            f"{race}/05_Classification_Race.CSV": "\n".join(
+                [header, ";".join(cells), *rest]
+            ).encode()
+        }
+    )
+
+    assert entry["status"]["classification"] == "partial"
+    assert any("no driver on 1 of" in text for text in entry["findings"])
 
 
 @pytest.mark.parametrize(
@@ -167,27 +230,45 @@ def test_a_classification_without_its_figures_is_partial(
         ("Race (Final)", True),
         ("Qualifying - Race 1", False),
         ("Free Practice 1", False),
+        ("Pre-Race", False),
+        ("Race Grid", False),
     ],
 )
 def test_the_names_of_a_race(tool: ModuleType, label: str, expected: bool) -> None:
-    assert bool(tool._RACE.fullmatch(label)) is expected
+    assert bool(tool._names_a_race(label)) is expected
 
 
-def test_a_sensor_at_zero_is_reported(run: Any, files: Any) -> None:
+@pytest.mark.parametrize(
+    ("rows_at_zero", "expected"), [(1.0, "is always 0"), (0.5, "is 0 on ")]
+)
+def test_a_sensor_at_zero_is_reported(
+    run: Any, files: Any, rows_at_zero: float, expected: str
+) -> None:
     header, *rows = files.weather.decode().strip().split("\n")
     column = header.split(";").index("PRESSURE")
-    lines = [row.split(";") for row in rows]
-    zeros = [";".join([*r[:column], "0", *r[column + 1 :]]) for r in lines]
+    for number in range(int(len(rows) * rows_at_zero)):
+        cells = rows[number].split(";")
+        rows[number] = ";".join([*cells[:column], "0", *cells[column + 1 :]])
     race = "202406151500_Race"
     [entry] = run(
         {
             f"{race}/23_Analysis_Race.CSV": files.analysis,
-            f"{race}/26_Weather_Race.CSV": "\n".join([header, *zeros]).encode(),
+            f"{race}/26_Weather_Race.CSV": "\n".join([header, *rows]).encode(),
         }
     )
 
     assert entry["status"]["weather"] == "partial"
-    assert "weather: Pressure is always 0" in entry["findings"]
+    assert any(f"weather: Pressure {expected}" in f for f in entry["findings"])
+
+
+def test_a_hole_in_the_weather_is_reported(run: Any, files: Any) -> None:
+    lines = files.weather.decode().strip().split("\n")
+    race = "202406151500_Race"
+    [entry] = run(
+        {f"{race}/26_Weather_Race.CSV": "\n".join([*lines[:5], *lines[-5:]]).encode()}
+    )
+
+    assert "weather: has a long hole" in entry["findings"]
 
 
 def test_two_races_with_the_same_name_are_both_checked(run: Any, files: Any) -> None:

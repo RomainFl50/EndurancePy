@@ -1,6 +1,7 @@
-"""Load every race of the public archive and list what is missing or odd.
+"""Load the races of the four series and list what is missing or odd.
 
-For maintainers, not part of the package:
+For maintainers, not part of the package. Only the championships that the package
+finds are checked: not those of 2011 before them, such as the Le Mans Series.
 
     python tools/check_coverage.py FOLDER [--series WEC] [--season 13_2024] [--jobs 4]
 
@@ -40,6 +41,7 @@ from endurancepy.alkamel import client, discovery
 from endurancepy.core import Session
 from endurancepy.events import Series
 from endurancepy.exceptions import EndurancePyError
+from endurancepy.reporting._race import _names_a_race
 from endurancepy.track_status import FLAG_STATUS
 
 SERIES = (Series.WEC, Series.ELMS, Series.ASLMS, Series.LMC)
@@ -47,8 +49,6 @@ KINDS = ("analysis", "classification", "weather")
 ITEMS = ("laps", "classification", "flags", "weather", "rain", "driver categories")
 #: Channels that cannot stay at zero for a whole race when they are measured.
 _SENSORS = ("AirTemp", "TrackTemp", "Humidity", "Pressure", "WindSpeed")
-#: Any race of the championship, but not "Qualifying - Race 1".
-_RACE = re.compile(r"(?!.*qualif).*\brace ?\d*\b.*", re.IGNORECASE)
 #: From the most to the least complete.
 _STATUSES = ("yes", "partial", "absent", "failed")
 #: A share of missing values above this one is reported.
@@ -57,8 +57,8 @@ _SOME = 0.01
 _MANY = 0.1
 #: The laps and the classification can differ by so much, in seconds.
 _CLOSE = 1.0
-#: The weather can stop so long before the laps do.
-_WEATHER_END = pd.Timedelta(minutes=15)
+#: The longest time without weather, also before the end of the laps.
+_WEATHER_GAP = pd.Timedelta(minutes=15)
 
 _SECTORS = ("Sector1Time", "Sector2Time", "Sector3Time")
 
@@ -102,7 +102,7 @@ def find_races(series: Series, season: str) -> list[Race]:
     folders = dict.fromkeys(
         (record.event, record.session)
         for record in discovery._series_records(records, series.keyword)
-        if _RACE.fullmatch(discovery._session_label(record.session))
+        if _names_a_race(discovery._session_label(record.session))
     )
     races = []
     for event, folder in folders:
@@ -129,6 +129,13 @@ def find_races(series: Series, season: str) -> list[Race]:
             if (record.event, record.session, record.kind) == (event, folder, "other")
         }
         problems += [f"files: {name!r} is not used" for name in sorted(unread)]
+        kinds = {
+            record.kind
+            for record in discovery._series_records(records, series.keyword)
+            if (record.event, record.session) == (event, folder)
+        }
+        left_out = [kind for kind in KINDS if kind in kinds and kind not in files]
+        problems += [f"files: no {kind} chosen, but one exists" for kind in left_out]
         races.append(Race(series.name, season, event, label, files, tuple(problems)))
     return races
 
@@ -137,22 +144,24 @@ def _copy_of(folder: Path, url: str) -> Path:
     return folder / f"{hashlib.sha256(url.encode()).hexdigest()[:20]}.csv.gz"
 
 
-def fetch(race: Race, folder: Path) -> str:
+def fetch(race: Race, folder: Path) -> list[str]:
     """Keep a compressed copy of the files of a race; return what went wrong."""
     host = Series[race.series].host
-    for file in race.files.values():
-        copy = _copy_of(folder, file.url(host))
-        if copy.exists():
+    problems = []
+    for kind, file in race.files.items():
+        kept = _copy_of(folder, file.url(host))
+        if kept.exists():
             continue
         try:
             with ep.Cache.disabled():  # the copy is enough
                 content = client.download(file.url(host))
         except EndurancePyError as exc:
-            return str(exc)
-        partial_copy = copy.with_suffix(".tmp")
-        partial_copy.write_bytes(gzip.compress(content))
-        partial_copy.replace(copy)
-    return ""
+            problems.append(f"download: {kind}: {exc}")
+            continue
+        unfinished = kept.with_suffix(".tmp")
+        unfinished.write_bytes(gzip.compress(content))
+        unfinished.replace(kept)
+    return problems
 
 
 class _Messages(logging.Handler):
@@ -261,6 +270,8 @@ def _look_at(session: Session, race: Race, status: dict[str, str]) -> list[str]:
             findings += compared
             if _STOPS_EARLY in compared:
                 status["classification"] = "partial"
+            if any(text.endswith(_LAPS_LACK) for text in compared):
+                status["laps"] = "partial"
         status["driver categories"] = _categories(session)
     if "weather" in race.files:
         found = _check_weather(session)
@@ -279,11 +290,17 @@ def _check_weather(session: Session) -> list[str]:
     for name in WEATHER_COLUMNS:
         if name != "Rainfall" and weather[name].isna().all():
             findings.append(f"weather: nothing in {name}")
-        elif name in _SENSORS and weather[name].fillna(0).eq(0).all():
-            findings.append(f"weather: {name} is always 0")
+        elif name in _SENSORS:
+            zero = weather[name].fillna(0).eq(0)
+            if zero.all():
+                findings.append(f"weather: {name} is always 0")
+            elif name != "WindSpeed" and zero.mean() > _SOME:  # the wind can drop
+                findings.append(f"weather: {name} is 0 on {_share(zero)}")
+    if weather["Time"].sort_values().diff().max() > _WEATHER_GAP:
+        findings.append("weather: has a long hole")
     if session._laps is not None:
         early = session.laps["Time"].max() - weather["Time"].max()
-        if early > _WEATHER_END:
+        if early > _WEATHER_GAP:
             findings.append("weather: stops long before the laps")
     return findings
 
@@ -315,7 +332,7 @@ def _check_laps(laps: pd.DataFrame) -> list[str]:
     differ = (total - laps["LapTime"]).abs().gt(pd.Timedelta(seconds=_CLOSE))
     if differ.mean() > _SOME:
         findings.append(f"laps: sectors differ from the lap time on {_share(differ)}")
-    if laps["IsPersonalBest"].isna().all():
+    if not laps["IsPersonalBest"].fillna(False).any():
         findings.append("laps: no official best lap")
     if laps["PitInTime"].isna().all():
         findings.append("laps: no pit stop")
@@ -338,12 +355,13 @@ def _check_date(session: Session, race: Race) -> list[str]:
 
 def _check_results(results: pd.DataFrame) -> list[str]:
     findings = []
-    for name in ("CarNumber", "Class", "TeamName", "Crew", "Laps", "Status"):
+    for name in ("CarNumber", "Class", "TeamName", "Laps", "Status"):
         missing = results[name].isna()
         if missing.any():
             findings.append(f"classification: {name} missing on {_share(missing)}")
-    if results["Crew"].fillna("").str.strip().eq("").all():
-        findings.append("classification: no driver")
+    crew = results["Crew"].fillna("").str.strip().eq("")
+    if crew.any():
+        findings.append(f"classification: no driver on {_share(crew)}")
     ran = results[results["Laps"].fillna(1).gt(1)]
     for name in ("Time", "BestLapTime"):
         missing = ran[name].isna()
@@ -365,6 +383,8 @@ def _check_results(results: pd.DataFrame) -> list[str]:
     return findings
 
 
+#: How the findings about missing laps end.
+_LAPS_LACK = ("without their laps", "with fewer laps")
 _STOPS_EARLY = "both: the classification stops before the laps"
 
 
@@ -505,12 +525,10 @@ def main(arguments: list[str] | None = None) -> None:
 
     ready = []
     for number, race in enumerate(races, 1):
-        problem = fetch(race, files)
-        if problem:
-            race = race._replace(problems=(*race.problems, f"download: {problem}"))
-        ready.append(race)
-        if problem or number % 20 == 0:
-            print(f"downloaded {number}: {race.name} {problem}", flush=True)
+        problems = fetch(race, files)
+        ready.append(race._replace(problems=(*race.problems, *problems)))
+        if problems or number % 20 == 0:
+            print(f"downloaded {number}: {race.name} {problems or ''}", flush=True)
 
     entries = []
     # One job stays in this process, which is simpler to debug and to test.
