@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import csv
+import hashlib
 import json
 import os
 import re
@@ -82,7 +83,7 @@ _OLD_LAPS_COLUMNS = {
 _CATEGORIES = "DriverCategories"
 _SESSION_TABLES = ("laps", "results", "weather", "track_status")
 _FORMATS = ("csv", "parquet")
-_LISTED = "Tables in the latest export: "
+_DIGEST = re.compile(r"^([0-9a-f]{64})  (\S+)$", re.MULTILINE)
 _EMPTY = r"\E"
 _DATE = re.compile(r"\d{4}-\d\d-\d\d \d\d:\d\d:\d\d(\.\d{1,9})?", re.ASCII)
 _DURATION = re.compile(r"(-?)([0-9]+):([0-5][0-9]):([0-5][0-9])\.([0-9]{3,9})")
@@ -92,7 +93,11 @@ Do not redistribute without permission from Al Kamel Systems.
 EndurancePy is unofficial and unaffiliated with Al Kamel Systems, the FIA,
 the ACO or the championships.
 
-{listed}{files}
+Tables in the latest export: {files}
+
+SHA-256 of these tables. An export over this one (overwrite=True) removes those that it
+does not write itself, if they have not changed:
+{digests}
 """
 
 _GUIDE = "https://romainfl50.github.io/EndurancePy/exports.html"
@@ -247,12 +252,17 @@ def _write_table(table: pd.DataFrame, target: Path) -> None:
 
 def _file_schema(columns: list[str], kind: str | None) -> dict[str, str]:
     if _CATEGORIES in columns:
-        names = columns.copy()
-        names.remove(_CATEGORIES)
-        if _schema(names, kind) is not RESULTS_COLUMNS:
+        others = columns.copy()
+        others.remove(_CATEGORIES)
+        if _schema(others, kind) is not RESULTS_COLUMNS:
             raise ValueError("DriverCategories requires the results schema")
         return {**RESULTS_COLUMNS, _CATEGORIES: "string"}
-    if kind in (None, "laps") and _OLD_LAPS_COLUMNS.keys() <= set(columns):
+    names = set(columns)
+    if (
+        kind in (None, "laps")
+        and _OLD_LAPS_COLUMNS.keys() <= names
+        and len(names) == len(columns)
+    ):
         _schema([name for name in columns if name not in _OLD_LAPS_COLUMNS], "laps")
         return {**LAPS_COLUMNS, **_OLD_LAPS_COLUMNS}
     return _schema(columns, kind)
@@ -371,30 +381,30 @@ def _present_tables(folder: Path) -> list[str]:
     return [name for name in names if (folder / name).is_file()]
 
 
-def _previous_tables(folder: Path) -> list[str]:
-    """The tables that the last export wrote in a folder, unchanged since then.
+def _digest(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
 
-    NOTICE.txt names them and is written last: a newer file belongs to the user.
+
+def _previous_tables(folder: Path) -> dict[str, str]:
+    """The tables that the last export wrote in a folder, with their digests.
+
+    A table that changed since belongs to the user and is not in the result. Neither
+    is a read-only one. Exports of 0.8.1 and before have no digests.
     """
-    notice = folder / "NOTICE.txt"
     try:
-        lines = notice.read_text(encoding="utf-8").splitlines()
-        written = notice.stat().st_mtime_ns
-        if not lines or not lines[0].startswith("EndurancePy "):
-            return []
-        listed = {
-            name
-            for line in lines
-            if line.startswith(_LISTED)
-            for name in line.removeprefix(_LISTED).split(", ")
-        }
-        return [
-            name
-            for name in _present_tables(folder)
-            if name in listed and (folder / name).stat().st_mtime_ns <= written
-        ]
+        notice = (folder / "NOTICE.txt").read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError):
-        return []
+        return {}
+    digests = {name: digest for digest, name in _DIGEST.findall(notice)}
+    found = {}
+    for name in _present_tables(folder):
+        path = folder / name
+        try:
+            if os.access(path, os.W_OK) and digests.get(name) == _digest(path):
+                found[name] = digests[name]
+        except OSError:  # unreadable: leave it
+            continue
+    return found
 
 
 def _link_or_copy(source: Path, target: Path) -> None:
@@ -418,7 +428,7 @@ class _RestoreError(OSError):
 
 
 def _publish(
-    staging: Path, names: list[str], overwrite: bool, removed: list[str]
+    staging: Path, names: list[str], overwrite: bool, removed: dict[str, str]
 ) -> None:
     folder = staging.parent
     written: list[Path] = []
@@ -437,16 +447,24 @@ def _publish(
             else:
                 _link_or_copy(source, target)
             written.append(target)
-        for name in removed:
+        for name, digest in removed.items():
             target, backup = folder / name, staging / (name + ".bak")
-            target.replace(backup)
+            # Noted first: an interruption after the move must not lose the file.
             backups[target] = backup
             written.append(target)
+            target.replace(backup)
+            if not backup.is_file() or _digest(backup) != digest:
+                raise OSError(f"{target} changed during the export")
     except BaseException as exc:
         failures = []
         for target in reversed(written):
             try:
-                if target in backups:
+                if target.name in removed:
+                    if backups[target].exists():
+                        if target.exists():  # someone wrote a new one
+                            raise FileExistsError(target)
+                        backups[target].replace(target)
+                elif target in backups:
                     backups[target].replace(target)
                 else:
                     target.unlink()
@@ -463,12 +481,15 @@ def _publish(
 
 @contextmanager
 def _staged(
-    folder: Path, names: list[str], overwrite: bool, removed: list[str] | None = None
+    folder: Path,
+    names: list[str],
+    overwrite: bool,
+    removed: dict[str, str] | None = None,
 ) -> Iterator[Path]:
     """Give a directory to write ``names`` in, then move them all to ``folder``.
 
     Nothing is moved if the block fails. Existing files need ``overwrite``. The files
-    ``removed`` leave the folder at the same time.
+    ``removed``, given with their digests, leave the folder at the same time.
     """
     folder.mkdir(parents=True, exist_ok=True)
     for name in names:
@@ -481,7 +502,7 @@ def _staged(
     cleanup = True
     try:
         yield staging
-        _publish(staging, names, overwrite, removed or [])
+        _publish(staging, names, overwrite, removed or {})
     except _RestoreError:
         cleanup = False
         raise
@@ -541,16 +562,19 @@ def export(
         raise TypeError("Expected a Session or a supported EndurancePy DataFrame")
 
     names = list(files)
-    removed: list[str] = []
+    removed: dict[str, str] = {}
     if isinstance(data, Session):
         names.append("NOTICE.txt")
-        removed = [name for name in _previous_tables(folder) if name not in files]
+        previous = _previous_tables(folder)
+        removed = {name: previous[name] for name in previous.keys() - files.keys()}
     with _staged(folder, names, overwrite, removed) as staging:
         for name, table in files.items():
             _write_table(table, staging / name)
         if isinstance(data, Session):
             notice = _NOTICE.format(
-                version=__version__, listed=_LISTED, files=", ".join(files)
+                version=__version__,
+                files=", ".join(files),
+                digests="\n".join(f"{_digest(staging / n)}  {n}" for n in files),
             )
             (staging / "NOTICE.txt").write_text(notice, encoding="utf-8")
     if isinstance(data, Session):

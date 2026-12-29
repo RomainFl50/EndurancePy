@@ -450,19 +450,17 @@ def test_a_second_export_removes_the_tables_it_does_not_have(tmp_path, caplog):
 def test_a_second_export_keeps_the_files_of_the_user(tmp_path, caplog):
     session = _loaded()
     ep.export(session, tmp_path)
-    notice = (tmp_path / "NOTICE.txt").stat().st_mtime_ns
     changed = tmp_path / "results.csv"
-    changed.write_text("my grid", encoding="utf-8")
-    later = notice + 1_000_000_000
-    os.utime(changed, ns=(later, later))
+    with changed.open("a", encoding="utf-8") as stream:
+        stream.write("mine")
+    os.utime(changed, ns=(0, 0))  # its date says nothing
     # Same names as tables, but no export wrote them.
     unlisted = [tmp_path / name for name in ("weather.csv", "notes.csv", "laps.txt")]
     for file in unlisted:
         file.write_text("mine", encoding="utf-8")
-        os.utime(file, ns=(0, 0))
     ep.export(session, tmp_path, format="parquet", overwrite=True)
 
-    assert changed.read_text(encoding="utf-8") == "my grid"
+    assert changed.read_text(encoding="utf-8").endswith("mine")
     assert all(file.read_text(encoding="utf-8") == "mine" for file in unlisted)
     assert not (tmp_path / "laps.csv").exists()
     [record] = caplog.records
@@ -470,9 +468,16 @@ def test_a_second_export_keeps_the_files_of_the_user(tmp_path, caplog):
 
 
 @pytest.mark.parametrize(
-    "notice", [None, b"", b"\xff\xfe", b"Mine\nTables in the latest export: laps.csv\n"]
+    "notice",
+    [
+        None,
+        b"\xff\xfe",
+        b"EndurancePy 0.8.1\nTables in the latest export: laps.csv\n",
+        b"0" * 64 + b"  laps.csv\n",
+    ],
+    ids=["none", "unreadable", "0.8.1", "other digest"],
 )
-def test_nothing_is_removed_without_a_notice_of_an_export(tmp_path, notice):
+def test_nothing_is_removed_without_its_digest(tmp_path, notice):
     mine = tmp_path / "laps.csv"
     mine.write_text("mine", encoding="utf-8")
     if notice is not None:
@@ -481,21 +486,93 @@ def test_nothing_is_removed_without_a_notice_of_an_export(tmp_path, notice):
     assert mine.read_text(encoding="utf-8") == "mine"
 
 
-def test_a_table_that_cannot_be_removed_undoes_the_export(tmp_path, monkeypatch):
+def test_a_read_only_table_stays(tmp_path):
     session = _loaded()
     ep.export(session, tmp_path)
-    before = {file.name: file.read_bytes() for file in tmp_path.iterdir()}
+    table = tmp_path / "laps.csv"
+    table.chmod(0o444)
+    if os.access(table, os.W_OK):
+        pytest.skip("this user can write any file")
+    ep.export(session, tmp_path, format="parquet", overwrite=True)
+    assert table.exists()
+    assert not list(tmp_path.glob(".endurancepy-*"))
+    table.chmod(0o666)
+
+
+def _contents(folder):
+    return {file.name: file.read_bytes() for file in folder.iterdir()}
+
+
+@pytest.mark.parametrize("moved", [False, True])
+@pytest.mark.parametrize("error", [PermissionError, KeyboardInterrupt])
+def test_a_removal_that_stops_undoes_the_export(tmp_path, monkeypatch, moved, error):
+    session = _loaded()
+    ep.export(session, tmp_path)
+    with (tmp_path / "results.csv").open("a", encoding="utf-8") as stream:
+        stream.write("mine")
+    before = _contents(tmp_path)
     replace = Path.replace
 
-    def fail(source, target):
+    def stop(source, target):
         if source == tmp_path / "track_status.csv":
-            raise PermissionError("open in Excel")
+            if moved:
+                replace(source, target)
+            raise error("stopped")
         return replace(source, target)
 
-    monkeypatch.setattr(Path, "replace", fail)
-    with pytest.raises(PermissionError, match="Excel"):
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "replace", stop)
+        with pytest.raises(error, match="stopped"):
+            ep.export(session, tmp_path, format="parquet", overwrite=True)
+    assert _contents(tmp_path) == before
+
+    # The next one still knows what the user changed.
+    ep.export(session, tmp_path, format="parquet", overwrite=True)
+    assert (tmp_path / "results.csv").read_bytes() == before["results.csv"]
+
+
+@pytest.mark.parametrize("folder", [False, True])
+def test_a_table_changed_during_the_export_is_put_back(tmp_path, monkeypatch, folder):
+    session = _loaded()
+    ep.export(session, tmp_path)
+    write = exports._write_table
+    table = tmp_path / "laps.csv"
+
+    def edited(frame, target):
+        write(frame, target)
+        if table.is_file():
+            table.unlink()
+            if folder:
+                table.mkdir()
+            mine = table / "mine.txt" if folder else table
+            mine.write_text("mine", encoding="utf-8")
+
+    monkeypatch.setattr(exports, "_write_table", edited)
+    with pytest.raises(OSError, match="changed during the export"):
         ep.export(session, tmp_path, format="parquet", overwrite=True)
-    assert {file.name: file.read_bytes() for file in tmp_path.iterdir()} == before
+    mine = table / "mine.txt" if folder else table
+    assert mine.read_text(encoding="utf-8") == "mine"
+    assert not list(tmp_path.glob("*.parquet"))
+
+
+def test_a_new_file_is_not_replaced_by_the_old_table(tmp_path, monkeypatch):
+    session = _loaded()
+    ep.export(session, tmp_path)
+    old = (tmp_path / "laps.csv").read_bytes()
+    replace = Path.replace
+
+    def stop(source, target):
+        replace(source, target)
+        if source.parent == tmp_path and source.suffix == ".csv":
+            source.write_text("new", encoding="utf-8")
+            raise PermissionError("stopped")
+
+    monkeypatch.setattr(Path, "replace", stop)
+    monkeypatch.setattr(exports, "_SESSION_TABLES", ("laps",))
+    with pytest.raises(OSError, match="laps.csv.bak"):
+        ep.export(session, tmp_path, format="parquet", overwrite=True)
+    assert (tmp_path / "laps.csv").read_text(encoding="utf-8") == "new"
+    assert [file.read_bytes() for file in tmp_path.rglob("laps.csv.bak")] == [old]
 
 
 @pytest.mark.parametrize("kind", [None, "laps"])
@@ -518,6 +595,14 @@ def test_laps_exported_by_an_older_version(path, kind, monkeypatch):
     assert list(ep.read_export(path)) == [*laps, "Compound"]
     with pytest.raises(ValueError, match="schema"):
         ep.read_export(path, kind="results")
+
+
+def test_a_repeated_old_column_is_refused(tmp_path):
+    old = [*exports.LAPS_COLUMNS, *exports._OLD_LAPS_COLUMNS]
+    file = tmp_path / "laps.csv"
+    file.write_text(",".join([*old, "Compound"]) + "\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="Duplicate"):
+        ep.read_export(file)
 
 
 def test_concurrent_writer_wins(path, monkeypatch):

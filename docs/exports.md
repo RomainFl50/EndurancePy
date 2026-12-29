@@ -28,9 +28,11 @@ Existing files raise `FileExistsError` unless you pass `overwrite=True`. This
 includes `NOTICE.txt`, which gives the data notice, EndurancePy version and files
 from the **latest** export. With overwrite, a session export also removes the other
 tables of the export before it: those in another format, or that the new session does
-not have. It keeps a table that changed since, and any file that `NOTICE.txt` does not
-name, with a warning if it has the name of a table. A fresh directory for each session
-is still simpler. If a write fails, EndurancePy rolls back the changes. If recovery fails too, the
+not have. It recognises them by their exact content, from the digests in `NOTICE.txt`.
+Any other file stays: a table that you changed, a read-only one, or those of 0.8.1 and
+before, which have no digest. The log then names the tables that are not from this
+export. A table of the same name and format is always replaced. A fresh directory for
+each session is still simpler. If a write fails, EndurancePy rolls back the changes. If recovery fails too, the
 error names the backup of each file to restore and each new file to remove.
 
 ## What survives
@@ -53,7 +55,8 @@ name. Use `ep.entry_metadata(results, level="driver")` for a visible `Category` 
 
 Laps exported by 0.8.0 or 0.8.1 have eight more columns, always empty: `Compound`,
 `TyreLife`, `FreshTyre`, `SpeedI1`, `SpeedI2`, `SpeedFL`, `Deleted` and
-`DeletedReason`. `read_export` leaves them out, except one that you filled yourself.
+`DeletedReason`. `read_export` leaves them out, except one that you filled
+yourself: rename or drop it before a new export.
 
 The file format may change until 1.0.0. Keep the EndurancePy version with your files.
 

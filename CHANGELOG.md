@@ -15,7 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   session: without them, `load()` looks in the archive, which has nothing for IMSA.
 - `export` of a session with `overwrite=True` also removes the other tables of the
   previous export, in another format or that the new session does not have. A table
-  changed since then and any other file stay.
+  that you changed stays, as do the tables of an export made by 0.8.1 or before.
 
 ### Removed
 
