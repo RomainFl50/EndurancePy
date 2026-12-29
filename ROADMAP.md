@@ -161,7 +161,8 @@ No new theme. This is the release candidate for 1.0.0.
 - **Coverage** — for the four series that load automatically, check at least one
   race of every season that publishes CSV files. Publish the result as a table:
   laps, classification, flags, weather, driver categories. Every format quirk found
-  becomes a synthetic fixture.
+  becomes a synthetic fixture. `tools/check_coverage.py` now loads the 288 races; the
+  defects it found are to be fixed before the table is published.
 - **API review** — one pass over names, arguments, columns and extras. Remove or
   rename here what 1.0.0 should not carry, so that 0.9.x is the exact surface that
   freezes. Decide on the unused `pdf` and `live` extras, the `timecards` stub, the
