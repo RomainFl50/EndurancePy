@@ -73,14 +73,7 @@ jobs:
           uv build
           uvx twine check --strict dist/*
       - name: Check that the source archive only holds the package
-        run: |
-          tar -tzf dist/*.tar.gz | cut -d/ -f2- > content.txt
-          grep -q '^src/endurancepy/py.typed$' content.txt
-          allowed='^(src/endurancepy/.+|CHANGELOG\.md|LICENSE|README\.md|pyproject\.toml|PKG-INFO|\.gitignore)$'
-          if grep -vE "$allowed" content.txt; then
-            echo "::error::Unexpected files in the source archive"
-            exit 1
-          fi
+        run: python tools/check_sdist.py dist
       - name: Install the wheel alone and use it
         run: |
           uv venv clean

@@ -64,7 +64,8 @@ tests/               offline suite + synthetic fixtures; invented_race.py writes
                      files of a whole fictional race, also for the gallery; report_page.py reads a report;
                      test_integration_network.py is network-marked (self-skips)
 tools/               check_coverage.py: loads the races of the four series, lists what is
-                     missing or odd; for maintainers, writes outside Git only
+                     missing or odd; for maintainers, writes outside Git only.
+                     check_sdist.py: the source archive only holds the package
 examples/            network-based scripts, executed offline in CI via the faked
                      download layer (test_examples.py); the notebooks are only
                      linted there, so run them by hand

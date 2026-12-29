@@ -32,7 +32,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Python 3.11 or later, and NumPy 1.23.2 or later. On Python 3.10, pip keeps installing
   0.8.1.
 - The `pdf` and `live` extras. They installed packages that EndurancePy never used. Remove
-  them from your requirements; with them, pip only shows a warning.
+  them from your requirements; with them, pip only shows a warning. If you relied on them
+  for `pdfplumber` or `python-socketio`, install these directly.
 - The source archive on PyPI only holds the package, without the tests, the internal
   documents or the examples. They are all on GitHub.
 - `Laps` no longer has `Compound`, `TyreLife`, `FreshTyre`, `SpeedI1`, `SpeedI2`,

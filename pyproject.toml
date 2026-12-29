@@ -69,7 +69,8 @@ Changelog = "https://github.com/RomainFl50/EndurancePy/blob/main/CHANGELOG.md"
 packages = ["src/endurancepy"]
 
 [tool.hatch.build.targets.sdist]
-# Hatchling adds pyproject.toml, the README and the licence. CI checks the content.
+# Hatchling adds pyproject.toml, the README and the licence. tools/check_sdist.py checks
+# the content, in CI and before a release.
 only-include = ["src/endurancepy", "CHANGELOG.md"]
 
 [tool.ruff]
