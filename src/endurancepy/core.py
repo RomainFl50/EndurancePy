@@ -406,7 +406,6 @@ class Session:
         *,
         laps: bool = True,
         weather: bool = True,
-        messages: bool = True,
         source: bytes | str | os.PathLike[str] | None = None,
         weather_source: bytes | str | os.PathLike[str] | None = None,
         results_source: bytes | str | os.PathLike[str] | None = None,
@@ -437,8 +436,6 @@ class Session:
             on access unless an explicit ``results_source`` is given.
         weather:
             Load weather data (from ``weather_source`` or via ``season``).
-        messages:
-            Accepted for FastF1 API compatibility; not loaded yet.
         source:
             Analysis CSV to read laps from: raw ``bytes``, a filesystem path, or
             an ``http(s)`` URL. When omitted, the parsed tables are loaded from

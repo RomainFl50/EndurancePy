@@ -12,6 +12,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `highlight` on `plot_position_evolution` and `plot_lap_evolution`, as on the race trace:
   the first five cars of a class, or those you choose, have their own colour. The charts
   do not change without it.
+- The API is frozen. The site now has the [list of what is guaranteed](docs/api/guaranteed.md),
+  with every argument and column, the [rules of a removal](docs/stability.md), and a
+  [guide to move from 0.8 to 0.9](docs/migration.md).
 
 ### Changed
 
@@ -36,6 +39,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   for `pdfplumber` or `python-socketio`, install these directly.
 - The source archive on PyPI only holds the package, without the tests, the internal
   documents or the examples. They are all on GitHub.
+- The `messages` argument of `Session.load`, which did nothing. Passing it is now a
+  `TypeError`.
+- The module `endurancepy.alkamel.timecards`, which did not work.
 - `Laps` no longer has `Compound`, `TyreLife`, `FreshTyre`, `SpeedI1`, `SpeedI2`,
   `SpeedFL`, `Deleted` and `DeletedReason`. They came from FastF1 and were always empty.
   `read_export` still reads the laps exported by 0.8.0 and 0.8.1.

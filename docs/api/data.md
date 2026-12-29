@@ -13,6 +13,7 @@
 .. autoclass:: endurancepy.Event
 .. autoclass:: endurancepy.Series
    :undoc-members:
+   :exclude-members: host, keyword
 ```
 
 ## Session data
@@ -51,6 +52,7 @@
 
 ```{eval-rst}
 .. autoclass:: endurancepy.Cache
+   :exclude-members: requests_session, forget_response, save_dataframe, load_dataframe, save_metadata, load_metadata
 ```
 
 ## Logs, formatting and version
