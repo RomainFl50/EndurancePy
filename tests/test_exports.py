@@ -823,6 +823,7 @@ _COLUMNS_OF_0_8_1 = {
     "SpeedFL": "float64",
     "Deleted": "boolean",
     "DeletedReason": "string",
+    "Generated": "boolean",
 }
 
 
@@ -835,6 +836,7 @@ def test_laps_exported_by_an_older_version(path, kind, monkeypatch):
             for name, dtype in _COLUMNS_OF_0_8_1.items()
         }
     )
+    old["Generated"] = old["Generated"].fillna(False)  # never missing, always False
     exports._write_table(old, path)
     restored = ep.read_export(path, kind=kind)
     pd.testing.assert_frame_equal(restored, laps, check_exact=True)
@@ -844,6 +846,9 @@ def test_laps_exported_by_an_older_version(path, kind, monkeypatch):
     old["Compound"] = pd.array(["Soft", None, None, None], dtype="string")
     exports._write_table(old, path)
     assert list(ep.read_export(path)) == [*laps, "Compound"]
+    old["Generated"] = pd.array([True, False, False, False], dtype="boolean")
+    exports._write_table(old, path)
+    assert list(ep.read_export(path)) == [*laps, "Compound", "Generated"]
     with pytest.raises(ValueError, match="schema"):
         ep.read_export(path, kind="results")
 

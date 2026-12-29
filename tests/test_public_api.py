@@ -200,6 +200,7 @@ def test_the_command_is_parsed_as_before() -> None:
 
 
 def test_the_removed_names_are_gone() -> None:
+    assert "Generated" not in exports.LAPS_COLUMNS
     assert importlib.util.find_spec("endurancepy.alkamel.timecards") is None
     session = ep.get_session(2025, "WEC", "Spa", "Race")
     with pytest.raises(TypeError, match="messages"):

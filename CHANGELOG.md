@@ -43,7 +43,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `TypeError`.
 - The module `endurancepy.alkamel.timecards`, which did not work.
 - `Laps` no longer has `Compound`, `TyreLife`, `FreshTyre`, `SpeedI1`, `SpeedI2`,
-  `SpeedFL`, `Deleted` and `DeletedReason`. They came from FastF1 and were always empty.
+  `SpeedFL`, `Deleted` and `DeletedReason`, which were always empty, nor `Generated`,
+  which was always `False`: EndurancePy never adds a lap. They came from FastF1.
   `read_export` still reads the laps exported by 0.8.0 and 0.8.1.
 
 ### Fixed

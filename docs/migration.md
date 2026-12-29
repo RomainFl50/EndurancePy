@@ -18,6 +18,7 @@ Most scripts work without a change. This page says what to check. The
 |---|---|
 | `session.load(messages=...)` | Delete the argument. It did nothing, and is now a `TypeError` |
 | `Compound`, `TyreLife`, `FreshTyre`, `SpeedI1`, `SpeedI2`, `SpeedFL`, `Deleted`, `DeletedReason` in the laps | Delete them from your code. They were always empty. For the top speed, use `SpeedST` |
+| `Generated` in the laps | Delete it from your code. It was always `False`: every lap comes from the timing |
 | `endurancepy.alkamel.timecards` | Nothing: this module did not work |
 
 `read_export` still reads the laps exported by 0.8.

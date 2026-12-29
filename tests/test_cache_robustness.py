@@ -53,12 +53,12 @@ def url() -> Iterator[str]:
 
 
 # -- parsed data ------------------------------------------------------------
-@pytest.mark.parametrize("version", [1, 7])  # 7 still had the empty columns
+@pytest.mark.parametrize("version", [1, 8])  # 8 still had ``Generated``
 def test_tables_of_an_older_parser_are_not_reused(
     version: int, cache_dir: Path, monkeypatch: pytest.MonkeyPatch, publish: Any
 ) -> None:
     publish(_FIXTURE)
-    assert PARSER_VERSION >= 8
+    assert PARSER_VERSION >= 9
     session = ep.get_session(2024, "WEC", "Le Mans", "Race")
     with monkeypatch.context() as older:
         older.setattr(cache_module, "PARSER_VERSION", version)

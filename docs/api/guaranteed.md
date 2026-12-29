@@ -351,7 +351,6 @@ A title is the `kind` of the table in [`export`](../exports.md#supported-tables)
 `TrackStatus` string,
 `IsPersonalBest` boolean,
 `IsAccurate` boolean,
-`Generated` boolean,
 `DriverChange` boolean,
 `Hour` float64.
 

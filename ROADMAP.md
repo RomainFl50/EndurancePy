@@ -168,7 +168,7 @@ No new theme. This is the release candidate for 1.0.0.
 - **API review** — one pass over names, arguments, columns and extras. Remove or
   rename here what 1.0.0 should not carry, so that 0.9.x is the exact surface that
   freezes. The unused `pdf` and `live` extras, the `timecards` stub, the
-  ignored `messages` argument and the always-empty columns of the laps are removed. The
+  ignored `messages` argument and the unused columns of the laps are removed. The
   [guaranteed API](docs/api/guaranteed.md) and the [rules](docs/stability.md) are published.
 - **Partial data** — keep the usable rows, return a typed empty table when nothing
   can be computed, and name the file or field at fault where there is one.

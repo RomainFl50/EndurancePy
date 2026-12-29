@@ -314,7 +314,6 @@ def _derive_accuracy(df: pd.DataFrame, out_lap: pd.Series) -> None:
 
 
 def _finalize(df: pd.DataFrame, *, session: Session | None) -> Laps:
-    df["Generated"] = False
     columns: dict[str, pd.Series] = {}
     for name, dtype in LAPS_COLUMNS.items():
         series = df[name] if name in df.columns else empty_column(dtype, df.index)

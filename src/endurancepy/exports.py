@@ -69,7 +69,8 @@ _SCHEMAS = {
     "season_form_manufacturer": trends._form_schema("Manufacturer"),
     "qualifying_vs_race": trends._COMPARISON,
 }
-#: Always empty, and part of the laps until 0.8.1. Those exports can still be read.
+#: Part of the laps until 0.8.1, whose exports can still be read. They were always
+#: empty, and ``Generated`` always False.
 _OLD_LAPS_COLUMNS = {
     "Compound": "string",
     "TyreLife": "float64",
@@ -79,6 +80,7 @@ _OLD_LAPS_COLUMNS = {
     "SpeedFL": "float64",
     "Deleted": "boolean",
     "DeletedReason": "string",
+    "Generated": "boolean",
 }
 _CATEGORIES = "DriverCategories"
 _SESSION_TABLES = ("laps", "results", "weather", "track_status")
@@ -341,7 +343,8 @@ def read_export(
         columns=[
             name
             for name in _OLD_LAPS_COLUMNS
-            if name in table and table[name].isna().all()
+            if name in table
+            and set(table[name].dropna()) <= ({False} if name == "Generated" else set())
         ]
     )
     if _CATEGORIES in table:
