@@ -197,6 +197,50 @@ def test_the_axis_of_the_positions_keeps_room_for_the_hidden_cars(
     assert tuple(fig.layout.yaxis.range) == (8.5, 0.5)
 
 
+@pytest.mark.parametrize(
+    ("chart", "options"),
+    [
+        (plot_lap_evolution, {}),
+        (plot_position_evolution, {}),
+        (plot_position_evolution, {"in_class": True}),
+        (plot_gap, {}),
+        (plot_gap, {"in_class": True}),
+    ],
+)
+def test_highlight_does_not_move_the_points(
+    chart: Any, options: dict[str, bool]
+) -> None:
+    laps = pd.concat([_laps(), _laps("LMGT3", {"92": 103.5, "46": 120})])
+    laps = laps.reset_index(drop=True)
+    laps["LapTime"] += pd.to_timedelta(laps["LapNumber"], unit="s")
+    times = laps.groupby("LapNumber")["Time"]
+    laps["GapToLeader"] = laps["Time"] - times.transform("min")
+    laps["Position"] = times.rank(method="first").astype("Int64")
+
+    def points(**highlight: Any) -> dict[str, Any]:
+        fig = chart(laps, **options, **highlight)
+        return {t.name: (list(t.x), list(t.y)) for t in fig.data}
+
+    assert points(highlight=True) == points()
+
+
+@pytest.mark.parametrize("chart", [plot_gap, plot_position_evolution])
+def test_highlight_keeps_in_class(chart: Any) -> None:
+    laps = pd.concat([_laps(), _laps("LMGT3", {"92": 103.5, "46": 120})])
+    laps.loc[laps["Class"] == "LMGT3", ["Position", "GapToLeader"]] = [
+        9,
+        pd.Timedelta(9, "s"),
+    ]
+    last = {
+        in_class: {
+            t.name: t.y[-1] for t in chart(laps, in_class=in_class, highlight=9).data
+        }
+        for in_class in (False, True)
+    }
+    assert last[False]["92"] == last[False]["46"] == 9
+    assert last[True]["92"] == (0 if chart is plot_gap else 1)
+
+
 def test_lap_times_keep_their_driver_with_highlight() -> None:
     first = plot_lap_evolution(_session(), highlight=["007"]).data[0]
     assert first.name == "007"
@@ -233,6 +277,9 @@ def test_colours_are_the_same_on_every_chart() -> None:
     *lines, strategy = (_colours(c(session, highlight=True)) for c in CHARTS)
     trace = lines[0]
     assert all(colours == trace for colours in lines)
+    for chart in LINES:
+        fig = chart(session, highlight=True)
+        assert {t.name: t.line.color for t in fig.data} == trace
     assert {car: strategy[car] for car in _ORDER[:5]} == {
         car: trace[car] for car in _ORDER[:5]
     }
@@ -670,7 +717,8 @@ def test_a_number_alone_only_counts_when_it_is_unambiguous() -> None:
 def test_laps_that_a_chart_cannot_draw(chart: Any) -> None:
     bare = pd.DataFrame({"CarNumber": ["7"], "LapNumber": [1]})
     blank = bare.assign(Time=pd.NaT, LapTime=pd.NaT, GapToLeader=pd.NaT, Stint=np.nan)
-    for source in (bare, blank):
+    unplaced = blank.assign(Position=pd.NA)
+    for source in (bare, blank, unplaced, blank.assign(Position="x")):
         for highlight in (["7"], True):
             fig = chart(source, highlight=highlight)
             assert not fig.data
