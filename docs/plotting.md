@@ -38,10 +38,10 @@ session.load()
 |---|---|
 | `plot_strategy(session, show_stop_durations=False, highlight=False)` | Stint/strategy Gantt — one bar per stint per car; borders mark pit stops; driver changes marked; the hover gives the duration of the stop that ended the stint. |
 | `plot_pit_stops(session)` | A bubble per pit stop (x = in-lap, y = car, size = time in the pits). |
-| `plot_lap_evolution(session)` | Lap time vs lap, one line per car (clock axis; switches to `H:MM:SS` when laps exceed one hour). |
+| `plot_lap_evolution(session, highlight=False)` | Lap time vs lap, one line per car (clock axis; switches to `H:MM:SS` when laps exceed one hour). |
 | `plot_pace(session, kind="box"\|"violin")` | Lap-time distribution per class. |
 | `plot_stint_pace(session, car=...)` | Lap time vs lap-in-stint — tyre/fuel degradation (pass `car` to isolate and distinguish each stint). |
-| `plot_position_evolution(session, in_class=False)` | Position lap-by-lap (P1 on top). |
+| `plot_position_evolution(session, in_class=False, highlight=False)` | Position lap-by-lap (P1 on top). |
 | `plot_gap(session, in_class=False, highlight=False)` | Gap to the overall or class leader at equal lap count, with the leader on top. A missing gap breaks the line. An isolated value appears as a point. |
 | `plot_race_trace(session, undercuts=False, highlight=False)` | Cumulative delta to a constant reference pace, with undercuts and overcuts marked on request. |
 | `plot_fastest_laps(session)` | Each car's official best lap as a bar (delta to overall best); a car without one is left out. |
@@ -74,15 +74,17 @@ plotting.add_track_status(fig, hypercars)  # the laps of the class, not the sess
 fig.show()
 
 plotting.plot_gap(hypercars, in_class=True, highlight=3).show()  # the first three
+plotting.plot_position_evolution(hypercars, in_class=True, highlight=3).show()
+plotting.plot_lap_evolution(hypercars, highlight=3).show()
 plotting.plot_strategy(hypercars, highlight=["7", "007"]).show()  # these two cars
 ```
 
-Each highlighted car has its own colour, the same on the three charts for the same
+Each highlighted car has its own colour, the same on the five charts for the same
 laps and the same `highlight`. There are six colours: from the seventh car on, they
 come back with another dash, or a pattern on the bars. After 24 cars, the whole style
-repeats. On the trace and the gaps, the
+repeats. On the charts with lines, the
 other cars are grey and hidden: click one in the legend to show it, and the axis
-adapts. A double-click shows one car alone, and a second one shows every car. On the
+adapts. The axis of the positions always has room for all of them. A double-click shows one car alone, and a second one shows every car. On the
 strategy chart, the other cars stay in grey and the rows are in finishing order. A
 highlighted car that a chart cannot draw is named above it.
 
