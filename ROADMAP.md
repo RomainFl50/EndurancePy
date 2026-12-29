@@ -174,7 +174,7 @@ No new theme. This is the release candidate for 1.0.0.
 - **Partial data** — keep the usable rows, return a typed empty table when nothing
   can be computed, and name the file or field at fault where there is one.
 - **Performance** — limits for Le Mans 2024, checked by `tools/check_performance.py`: 15 s
-  to load without a download (4.6 s measured), 15 s for the report (7.8 s), 500 MB of
+  to load without a download (2 to 5 s measured), 15 s for the report (3 to 8 s), 500 MB of
   memory (218 MB) and 10 MB for the file (6.2 MB).
 
 Done when: the coverage table, the list of the public API and the deprecation

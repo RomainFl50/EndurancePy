@@ -50,8 +50,9 @@ Most scripts work without a change. This page says what to check. The
 - A temperature, humidity or pressure of exactly 0 is a broken sensor, and is now missing.
 - Some ELMS races of 2012 and 2013 gave the classification after one hour. They now give
   the final one.
-- In the races of 2012 to 2014, `session.laps` now has the class and team of each car,
-  with its position and gap in class. They come from the classification.
+- When the lap file gives no class or team, as in most races of 2011 to 2014,
+  `session.laps` takes them from the classification, and has the position and gap in
+  class.
 - The race report says "Unknown" where the data does not prove a duration or a
   neutralisation.
 

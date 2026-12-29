@@ -16,7 +16,7 @@ lit toutes les saisons et fige l'API avant la 1.0.0.
 | Les anciennes courses et la pluie sont lues | Notebook | § 4 |
 | Une nouvelle session retrouve toujours la vraie course | Notebook | § 5 |
 | Un second export ne laisse rien d'ancien et ne touche pas à tes fichiers | Notebook | § 5 |
-| Le tableau de couverture, la liste garantie et la règle de retrait sont publiés | Site, puis **toi** | § 6 et § 8 |
+| Le tableau de couverture, la liste garantie et la règle de retrait se comprennent | **Toi** | § 6 et § 8 |
 | Les limites de temps, de mémoire et de taille sont tenues | Outil et notebook | § 7 |
 | Ce plan est suivi sur une vraie course | **Toi** | § 8 |
 
@@ -29,8 +29,8 @@ python -m pytest -q -n auto   # attendu : tout passe (tests réseau ignorés)
 
 > **Version exécutable** : le notebook
 > [`examples/test_plan_0_9_0.ipynb`](../examples/test_plan_0_9_0.ipynb) déroule les § 2 à 5
-> et une partie du § 7. Il imprime 41 contrôles en ✅/❌, et sa dernière cellule échoue
-> s'il reste un ❌.
+> et une partie du § 7. Il imprime 47 contrôles en ✅/❌, et sa dernière cellule échoue
+> s'il reste un ❌ ou s'il manque un contrôle.
 
 Le cache est dans le dossier temporaire du système, ou dans `ENDURANCEPY_CACHE`. **Ne jamais
 le placer dans le dépôt** : le notebook s'arrête si c'est le cas. Chiffres relevés le
@@ -86,23 +86,32 @@ python tools/public_api.py   # ne doit rien changer
 - 288 courses trouvées, **aucun échec**. Chaque analyse et le rapport tournent sur chacune.
 - Le tableau est celui de [`coverage.md`](coverage.md), sans aucun résultat.
 - Les [garanties](api/guaranteed.md), la [règle de retrait](stability.md) et le
-  [guide de migration](migration.md) sont sur le site.
+  [guide de migration](migration.md) sont dans le site construit ici, sans avertissement :
+
+```bash
+# Dans un environnement à part, en Python 3.13
+pip install -r docs/requirements.txt -e .
+python -m sphinx -W --keep-going -b html docs docs/_build/html
+```
+
+Ouvrir ensuite `docs/_build/html/index.html`.
 
 ## 7. Les 24 Heures du Mans 2024
 
 ```bash
-python tools/check_performance.py /chemin/hors/du/depot
+python tools/check_performance.py
 ```
 
 | | Limite | Relevé |
 |---|---|---|
-| Chargement, sans téléchargement | 15 s | 4,6 s |
-| Rapport | 15 s | 7,8 s |
+| Chargement, sans téléchargement | 15 s | 2 à 5 s |
+| Rapport | 15 s | 3 à 8 s |
 | Mémoire | 500 Mo | 218 Mo |
 | Taille du rapport | 10 Mo | 6,2 Mo |
 
-L'outil fait trois essais, chacun dans un nouveau processus, et garde le pire. Fermer les
-autres programmes avant de mesurer.
+L'outil fait trois essais, chacun dans un nouveau processus, et garde le pire. Il
+travaille dans un dossier temporaire, supprimé à la fin. Fermer les autres programmes avant
+de mesurer.
 
 ## 8. À juger à l'œil
 
@@ -115,11 +124,15 @@ Compter un quart d'heure.
 3. [ ] `couleurs-positions.html` et `couleurs-temps-au-tour.html` : on distingue les cinq
    voitures sans effort.
 4. [ ] `le-mans-2024.html` s'ouvre et répond bien, réseau coupé.
-5. [ ] La page « Coverage » se comprend sans explication.
-6. [ ] La page « Move from 0.8 to 0.9 » dit quoi faire, sans jargon inutile.
-7. [ ] Un de tes propres scripts, écrit pour la 0.8, marche encore en suivant ce guide.
+5. [ ] Dans le site construit au § 6, ou sur GitHub : la page [Coverage](coverage.md) se
+   comprend sans explication.
+6. [ ] La page [Move from 0.8 to 0.9](migration.md) dit quoi faire, sans jargon inutile.
+7. [ ] La page [Stability](stability.md) dit clairement ce qui ne changera plus, et la
+   [liste garantie](api/guaranteed.md) se parcourt facilement.
+8. [ ] Facultatif : si tu as un script ou un notebook écrit pour la 0.8, il marche encore.
 
-**Ensuite, supprimer les rapports et les exports.**
+**Ensuite, supprimer le dossier** que le § 12 du notebook affiche : il contient les rapports
+et les exports.
 
 ## 9. Reste à faire côté release
 
@@ -128,4 +141,4 @@ Suivre [`RELEASING.md`](../RELEASING.md), puis cocher :
 - [ ] <https://romainfl50.github.io/EndurancePy/> affiche la version 0.9.0, avec les pages
   « Coverage », « Stability » et « Move from 0.8 to 0.9 ».
 - [ ] `pip install --upgrade "endurancepy[interactive]"` dans un environnement neuf, puis
-  `endurancepy report 2024 WEC "Le Mans"`.
+  `endurancepy report 2024 WEC "Le Mans" -o le-mans.html`, lancé hors du dépôt.

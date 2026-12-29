@@ -2,12 +2,13 @@
 
 What the public archives hold for each season, and what EndurancePy reads from them.
 All the 288 races that it finds were loaded on 29 December 2026 with the code of 0.9.0:
-110 WEC, 82 ELMS, 27 Asian Le Mans Series and 69 Le Mans Cup races. Every one of them
+110 WEC, 82 ELMS, 27 Asian Le Mans Series (ASLMS) and 69 Le Mans Cup (LMC) races. Every one of them
 loads, and the strategy tables, the driver tables and the race report run on it.
 
 The table says what is **available**. It does not hold any result.
 
-- **yes**: the data is there, and the check found nothing missing.
+- **yes**: the data is there. A few isolated values can still be missing, such as the
+  sector time of 1 lap in 100, or the best lap of a car that stopped early.
 - **partial**: some of it is missing at the source. The rest can be used.
 - **absent**: the source does not give it.
 
