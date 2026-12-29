@@ -389,6 +389,8 @@ class Session:
         self.name = name
         self.default_season = default_season
         self._laps: Laps | None = None
+        #: Columns that the lap file does not give, completed from the results.
+        self._lacking: list[str] = []
         self._results: SessionResults | None = None
         self._weather_data: pd.DataFrame | None = None
         self._track_status: pd.DataFrame | None = None
@@ -606,7 +608,7 @@ class Session:
         date: str | dt.date | None = None,
     ) -> None:
         """Parse all requested files before publishing or caching a new snapshot."""
-        from endurancepy.alkamel.analysis import parse_laps
+        from endurancepy.alkamel.analysis import complete_laps, parse_laps
         from endurancepy.alkamel.classification import read_classification
         from endurancepy.alkamel.headers import read_alkamel_csv
         from endurancepy.alkamel.weather import read_weather
@@ -615,18 +617,22 @@ class Session:
         weather = None if replace_weather else self._weather_data
         clock = SessionClock() if loaded is None else self._clock
         certain = True if loaded is None else self._order_certain
+        lacking = self._lacking
         if source is not None:
             raw = read_alkamel_csv(self._read_source(source))
             loaded, clock, certain = parse_laps(raw, session=self, date=date)
             LOGGER.info("Parsed %d laps", len(loaded))
+            lacking = [name for name in ("Class", "Team") if loaded[name].isna().all()]
         if results_source is not None:
             results = read_classification(
                 self._read_source(results_source), session=self
             )
+            if loaded is not None and lacking:
+                loaded = complete_laps(loaded, results, lacking)
         if weather_source is not None:
             weather = read_weather(self._read_source(weather_source))
 
-        if loaded is not self._laps:
+        if source is not None or loaded is None:
             self._track_status = None
             self._order_warned = False
         # Tables that stay keep the name and the date of the session they come from.
@@ -635,6 +641,7 @@ class Session:
             self._event_folder = archive.event if archive else None
             self._session_folder = archive.session if archive else None
         self._laps = loaded
+        self._lacking = lacking
         self._clock = clock
         self._order_certain = certain
         self._results = results
@@ -689,6 +696,7 @@ class Session:
                 else {},
                 "weather_checked": self._weather_checked and not self._weather_given,
                 "order_certain": self._order_certain,
+                "lacking": self._lacking,
                 "season": self._loaded_season,
                 "event_folder": self._event_folder,
                 "session_folder": self._session_folder,
@@ -725,6 +733,7 @@ class Session:
             return False
         self._laps = Laps(tables["laps"], session=self)
         self._order_certain = info["order_certain"]
+        self._lacking = info.get("lacking", [])
         self._order_warned = False
         self._loaded_season = season
         self._event_folder = info.get("event_folder")
@@ -812,7 +821,11 @@ class Session:
 
     @property
     def weather_data(self) -> pd.DataFrame:
-        """Weather data. Available after ``load(weather=True)``."""
+        """Weather data. Available after ``load(weather=True)``.
+
+        ``Rainfall`` is missing when the source does not measure rain, and when its
+        gauge never shows any: that does not prove a dry session.
+        """
         if self._weather_data is None:
             raise DataNotLoadedError(
                 "Weather data is not loaded; call Session.load() first."

@@ -437,7 +437,7 @@ surrounding spaces. Both views use the latest spelling in input order, so
 `ENSO` and `Enso` share one column in the pivot. Laps missing a class,
 manufacturer, car number, lap number or positive lap time are skipped.
 Unloaded races and rounds with no eligible laps are skipped with a warning.
-The WEC lap files of 2012 to 2014 give no class or manufacturer, so those seasons
+The WEC lap files of 2012 to 2014 give no manufacturer, so those seasons
 return an empty table. `season_form` works there, because it uses the results.
 
 Each car contributes its median lap time. `MedianLap` is the median of those

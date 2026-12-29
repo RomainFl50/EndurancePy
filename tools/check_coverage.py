@@ -47,8 +47,6 @@ from endurancepy.track_status import FLAG_STATUS
 SERIES = (Series.WEC, Series.ELMS, Series.ASLMS, Series.LMC)
 KINDS = ("analysis", "classification", "weather")
 ITEMS = ("laps", "classification", "flags", "weather", "rain", "driver categories")
-#: Channels that cannot stay at zero for a whole race when they are measured.
-_SENSORS = ("AirTemp", "TrackTemp", "Humidity", "Pressure", "WindSpeed")
 #: From the most to the least complete.
 _STATUSES = ("yes", "partial", "absent", "failed")
 #: A share of missing values above this one is reported.
@@ -288,14 +286,15 @@ def _check_weather(session: Session) -> list[str]:
     weather = session.weather_data
     findings = []
     for name in WEATHER_COLUMNS:
-        if name != "Rainfall" and weather[name].isna().all():
+        missing = weather[name].isna()
+        if name == "Rainfall":
+            continue
+        if missing.all():
             findings.append(f"weather: nothing in {name}")
-        elif name in _SENSORS:
-            zero = weather[name].fillna(0).eq(0)
-            if zero.all():
-                findings.append(f"weather: {name} is always 0")
-            elif name != "WindSpeed" and zero.mean() > _SOME:  # the wind can drop
-                findings.append(f"weather: {name} is 0 on {_share(zero)}")
+        elif missing.mean() > _SOME:
+            findings.append(f"weather: {name} missing on {_share(missing)}")
+        elif name == "WindSpeed" and weather[name].fillna(0).eq(0).all():
+            findings.append("weather: WindSpeed is always 0")
     if weather["Time"].sort_values().diff().max() > _WEATHER_GAP:
         findings.append("weather: has a long hole")
     if session._laps is not None:

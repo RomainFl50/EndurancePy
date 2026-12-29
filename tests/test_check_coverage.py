@@ -239,7 +239,8 @@ def test_the_names_of_a_race(tool: ModuleType, label: str, expected: bool) -> No
 
 
 @pytest.mark.parametrize(
-    ("rows_at_zero", "expected"), [(1.0, "is always 0"), (0.5, "is 0 on ")]
+    ("rows_at_zero", "expected"),
+    [(1.0, "nothing in Pressure"), (0.5, "Pressure missing on ")],
 )
 def test_a_sensor_at_zero_is_reported(
     run: Any, files: Any, rows_at_zero: float, expected: str
@@ -258,7 +259,7 @@ def test_a_sensor_at_zero_is_reported(
     )
 
     assert entry["status"]["weather"] == "partial"
-    assert any(f"weather: Pressure {expected}" in f for f in entry["findings"])
+    assert any(f"weather: {expected}" in f for f in entry["findings"])
 
 
 def test_a_hole_in_the_weather_is_reported(run: Any, files: Any) -> None:

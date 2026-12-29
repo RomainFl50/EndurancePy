@@ -3,11 +3,14 @@
 Verified real header (semicolon-separated)::
 
     TIME_UTC_SECONDS;TIME_UTC_STR;AIR_TEMP;TRACK_TEMP;HUMIDITY;PRESSURE;
-    WIND_SPEED;WIND_DIRECTION;
+    WIND_SPEED;WIND_DIRECTION;RAIN;
 
 Produces the same channels as FastF1's ``weather_data`` where available. ``Time``
-is relative to the first sample (derived from ``TIME_UTC_SECONDS``); ``Rainfall``
-is not provided by Al Kamel and is left empty.
+is relative to the first sample (derived from ``TIME_UTC_SECONDS``).
+
+Older files have no ``RAIN``, and it often holds -1 or -999: no gauge. A gauge can
+also stay at 0 in a wet race, and dry ones have tiny amounts or one isolated value.
+``Rainfall`` is thus only known when the gauge measures rain twice in the session.
 """
 
 from __future__ import annotations
@@ -19,6 +22,9 @@ import pandas as pd
 
 from endurancepy._types import WEATHER_COLUMNS
 from endurancepy.alkamel.headers import _numeric, read_alkamel_csv
+
+#: The smallest amount that counts as rain. Dry races have values up to 0.09.
+_RAIN = 0.1
 
 
 def read_weather(source: bytes | str | os.PathLike[str]) -> pd.DataFrame:
@@ -35,6 +41,11 @@ def to_weather(raw: pd.DataFrame) -> pd.DataFrame:
             return _numeric(raw[name])
         return pd.Series(np.nan, index=index)
 
+    def sensor(name: str) -> pd.Series:
+        """A channel that reads exactly 0 when its sensor is not working."""
+        values = num(name)
+        return values.mask(values.eq(0))
+
     epoch = num("TIME_UTC_SECONDS")
     limit = pd.Timedelta.max.total_seconds()
     epoch = epoch.where(epoch.abs() < limit)
@@ -43,13 +54,19 @@ def to_weather(raw: pd.DataFrame) -> pd.DataFrame:
 
     data = {
         "Time": time,
-        "AirTemp": num("AIR_TEMP"),
-        "TrackTemp": num("TRACK_TEMP"),
-        "Humidity": num("HUMIDITY"),
-        "Pressure": num("PRESSURE"),
-        "Rainfall": pd.Series(pd.NA, index=index, dtype="boolean"),
+        "AirTemp": sensor("AIR_TEMP"),
+        "TrackTemp": sensor("TRACK_TEMP"),
+        "Humidity": sensor("HUMIDITY"),
+        "Pressure": sensor("PRESSURE"),
+        "Rainfall": _rainfall(num("RAIN")),
         "WindSpeed": num("WIND_SPEED"),
         "WindDirection": num("WIND_DIRECTION"),
     }
     frame = pd.DataFrame(data)
     return frame.astype(WEATHER_COLUMNS)
+
+
+def _rainfall(amount: pd.Series) -> pd.Series:
+    rain = amount.ge(_RAIN)
+    known = (rain | amount.eq(0)) & (rain.sum() >= 2)
+    return rain.astype("boolean").where(known)

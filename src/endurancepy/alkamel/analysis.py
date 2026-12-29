@@ -89,6 +89,29 @@ def to_laps(
     return laps
 
 
+def complete_laps(laps: Laps, results: pd.DataFrame, lacking: list[str]) -> Laps:
+    """Fill the columns that the lap file lacks from the classification.
+
+    ``lacking`` can hold ``Class`` and ``Team``, which the files of 2012 to 2014 do
+    not give. A car that the classification does not list, or lists with two
+    different names, keeps what it has.
+    """
+    from endurancepy.reporting._crossings import rerank
+
+    found = {}
+    for column in lacking:
+        name = "TeamName" if column == "Team" else column
+        pairs = results[["CarNumber", name]].dropna().drop_duplicates()
+        pairs = pairs.drop_duplicates("CarNumber", keep=False)
+        known = dict(zip(pairs["CarNumber"], pairs[name], strict=True))
+        names = laps["CarNumber"].map(known).astype("string")
+        found[column] = names.fillna(laps[column])
+    completed = laps.assign(**found)
+    if "Class" in found:
+        completed = rerank(completed, found["Class"], laps)
+    return completed
+
+
 def parse_laps(
     raw: pd.DataFrame,
     *,

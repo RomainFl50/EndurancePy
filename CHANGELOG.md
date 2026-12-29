@@ -37,6 +37,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   does not change the result. If they do not prove the times, it says "Unknown".
 - A retired car without a time or a flag on its last lap no longer hides the duration
   of the race, if its published time proves that it stopped earlier.
+- ELMS 2012 Paul Ricard and ELMS 2013 Red Bull Ring, Hungaroring and Paul Ricard gave
+  the classification after one hour, and two wrong winners. The final one is now used.
+- The laps of Le Mans 2011 and 2012 are now found: the source misspells their files.
+- `Laps` now has the class and team of each car for the races of 2012 to 2014, with its
+  position and gap in class. The lap files lack them, so they come from the
+  classification. The manufacturer stays empty.
+- `weather_data["Rainfall"]` is now filled when the rain gauge of the source shows rain
+  at least twice during the session. It stays missing for the other sessions: a gauge can stay at 0 in
+  a wet race, so that does not prove that it was dry.
+- A temperature, humidity or pressure of exactly 0 is a broken sensor and is now missing.
+- When two sessions of a meeting have the same name, as the two races of ELMS Portimão
+  2023, the error now gives the date of each one and says to use its full name.
 - Sessions cached by earlier versions need to be parsed again. This may require
   a connection. For a local file, pass the source again.
 

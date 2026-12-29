@@ -264,11 +264,10 @@ def _weather(race: Race) -> str:
                     else (f"{low:.0f} to {high:.0f}")
                 )
                 parts.append(f"{name} {span}{suffix}")
-    if not parts:
+    if weather is None or (not parts and weather["Rainfall"].isna().all()):
         return "Weather unknown"
-    assert weather is not None
     if weather["Rainfall"].isna().all():
         rain = "The source does not say if it rained"
     else:
         rain = "Rain recorded" if weather["Rainfall"].any() else "No rain recorded"
-    return f"{', '.join(parts)}. {rain}"
+    return f"{', '.join(parts)}. {rain}" if parts else rain
