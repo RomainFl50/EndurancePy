@@ -48,7 +48,7 @@ underlying public data exists.
 git clone https://github.com/<your-username>/EndurancePy.git
 cd EndurancePy
 
-# 2. Create a virtual environment (Python 3.10+)
+# 2. Create a virtual environment (Python 3.11+)
 python -m venv .venv
 source .venv/bin/activate        # Windows: .venv\Scripts\activate
 
@@ -58,7 +58,7 @@ pip install -e ".[dev,interactive,plot]"
 
 ## Coding guidelines
 
-- **Python 3.10+**, with type hints on public functions.
+- **Python 3.11+**, with type hints on public functions.
 - **Formatting & linting**: [`ruff`](https://docs.astral.sh/ruff/)
   (`ruff format` + `ruff check`).
 - **Type checking**: `mypy`.
@@ -79,7 +79,7 @@ pip install -e ".[dev,interactive,plot]"
   ```
 - Without the plotting extras the chart tests are skipped.
 - CI also runs the suite with the lowest versions declared in `pyproject.toml`
-  (Python 3.10, pandas 2.0) and uses the wheel without any extra.
+  (Python 3.11, pandas 2.0) and uses the wheel without any extra.
 - New parsing logic must come with tests.
 - Prefer **small, synthetic fixtures** that reproduce the format (a couple of
   cars, two classes, a few laps, a pit stop, a caution period). **Do not commit

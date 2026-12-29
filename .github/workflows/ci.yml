@@ -39,11 +39,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.10", "3.11", "3.12", "3.13", "3.14"]
+        python-version: ["3.11", "3.12", "3.13", "3.14"]
         resolution: [highest]
         include:
           # The lowest versions that pyproject.toml declares.
-          - python-version: "3.10"
+          - python-version: "3.11"
             resolution: lowest-direct
             label: ", minimum versions"
     steps:
@@ -72,6 +72,8 @@ jobs:
           python -m pip install uv
           uv build
           uvx twine check --strict dist/*
+      - name: Check that the source archive only holds the package
+        run: python tools/check_sdist.py dist
       - name: Install the wheel alone and use it
         run: |
           uv venv clean

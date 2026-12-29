@@ -167,7 +167,7 @@ No new theme. This is the release candidate for 1.0.0.
   a class, rain and broken weather sensors.
 - **API review** — one pass over names, arguments, columns and extras. Remove or
   rename here what 1.0.0 should not carry, so that 0.9.x is the exact surface that
-  freezes. Decide on the unused `pdf` and `live` extras, the `timecards` stub, the
+  freezes. The unused `pdf` and `live` extras are removed. Decide on the `timecards` stub, the
   ignored `messages` argument. The always-empty columns of the laps are removed.
 - **Partial data** — keep the usable rows, return a typed empty table when nothing
   can be computed, and name the file or field at fault where there is one.

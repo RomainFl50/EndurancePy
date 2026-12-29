@@ -8,7 +8,7 @@
 <p align="center">
   <a href="#status"><img alt="Status" src="https://img.shields.io/badge/status-alpha-yellow"></a>
   <a href="https://github.com/RomainFl50/EndurancePy/blob/main/LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-blue.svg"></a>
-  <img alt="Python" src="https://img.shields.io/badge/python-3.10%2B-blue">
+  <img alt="Python" src="https://img.shields.io/badge/python-3.11%2B-blue">
 </p>
 
 <p align="center">
@@ -80,7 +80,7 @@ Use 0.5.0 or later: older versions can no longer find the archives.
 
 `interactive` (Plotly charts) and `plot` (matplotlib styling) are optional.
 
-Python 3.10 to 3.14. To work on the package itself, see
+Python 3.11 to 3.14. To work on the package itself, see
 [CONTRIBUTING.md](https://github.com/RomainFl50/EndurancePy/blob/main/CONTRIBUTING.md).
 
 ## Usage

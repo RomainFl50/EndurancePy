@@ -28,7 +28,7 @@ Objectif : vérifier sur des **données réelles** (portail Al Kamel) tout ce qu
 ## 0. Pré-requis
 
 ```bash
-pip install -e ".[dev,interactive,plot,pdf]" notebook
+pip install -e ".[dev,interactive,plot]" pdfplumber notebook
 python -m pytest -q -n auto   # attendu : tout passe (tests réseau ignorés)
 python -m pytest -v tests/test_intervals.py tests/test_undercut.py tests/test_pit_cost.py
 ```

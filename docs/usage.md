@@ -12,7 +12,7 @@ pip install "endurancepy[interactive,plot]"
 ```
 
 The charts need the `interactive` extra (Plotly), and the matplotlib styling needs the
-`plot` extra. Both are optional. Python 3.10 to 3.14.
+`plot` extra. Both are optional. Python 3.11 to 3.14.
 
 ## Enable the cache
 

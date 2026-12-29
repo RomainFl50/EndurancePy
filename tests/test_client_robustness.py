@@ -111,7 +111,7 @@ def test_retry_after_in_seconds(portal: _Portal, delays: list[float]) -> None:
 
 
 def test_retry_after_as_a_date(portal: _Portal, delays: list[float]) -> None:
-    when = dt.datetime.now(dt.timezone.utc) + dt.timedelta(seconds=20)
+    when = dt.datetime.now(dt.UTC) + dt.timedelta(seconds=20)
     header = {"Retry-After": format_datetime(when, usegmt=True)}
     portal.replies = [_Reply(503, headers=header), _Reply()]
     assert client.download(portal.url) == _CSV
