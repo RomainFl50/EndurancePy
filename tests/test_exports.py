@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import csv
+import os
 import shutil
 from codecs import BOM_UTF8
 from pathlib import Path
@@ -227,7 +228,7 @@ def test_unloaded_then_results_only(tmp_path):
 def test_refuse_incomplete_ambiguous_or_unknown_tables(path, monkeypatch):
     laps = _sample("laps")
     for table in [
-        laps.drop(columns="Deleted"),
+        laps.drop(columns="Hour"),
         laps.assign(Custom=1),
         laps.assign(Stint=pd.array([1, 2, 3, None], dtype="Int64")),
         laps[["Position", "Stint"]],
@@ -426,7 +427,97 @@ def test_session_arguments_and_second_format(path):
     ep.export(session, folder, format="parquet", overwrite=True)
     notice = (folder / "NOTICE.txt").read_text(encoding="utf-8")
     assert "latest" in notice.lower() and "laps.parquet" in notice
-    assert "laps.csv" not in notice and (folder / "laps.csv").exists()
+    assert "laps.csv" not in notice
+    assert not list(folder.glob("*.csv"))
+
+
+def _loaded(**sources):
+    session = ep.get_session(2024, "WEC", "Test", "Race")
+    session.load(source=FIXTURES / "analysis_sample.csv", **sources)
+    return session
+
+
+def test_a_second_export_removes_the_tables_it_does_not_have(tmp_path, caplog):
+    ep.export(_loaded(weather_source=FIXTURES / "weather_sample.csv"), tmp_path)
+    assert (tmp_path / "weather.csv").exists()
+    ep.export(_loaded(), tmp_path, overwrite=True)
+    assert {p.name for p in tmp_path.iterdir()} == {
+        *("laps.csv", "results.csv", "track_status.csv", "NOTICE.txt")
+    }
+    assert not caplog.records
+
+
+def test_a_second_export_keeps_the_files_of_the_user(tmp_path, caplog):
+    session = _loaded()
+    ep.export(session, tmp_path)
+    notice = (tmp_path / "NOTICE.txt").stat().st_mtime_ns
+    changed = tmp_path / "results.csv"
+    changed.write_text("my grid", encoding="utf-8")
+    later = notice + 1_000_000_000
+    os.utime(changed, ns=(later, later))
+    # Same names as tables, but no export wrote them.
+    unlisted = [tmp_path / name for name in ("weather.csv", "notes.csv", "laps.txt")]
+    for file in unlisted:
+        file.write_text("mine", encoding="utf-8")
+        os.utime(file, ns=(0, 0))
+    ep.export(session, tmp_path, format="parquet", overwrite=True)
+
+    assert changed.read_text(encoding="utf-8") == "my grid"
+    assert all(file.read_text(encoding="utf-8") == "mine" for file in unlisted)
+    assert not (tmp_path / "laps.csv").exists()
+    [record] = caplog.records
+    assert "results.csv, weather.csv" in record.getMessage()
+
+
+@pytest.mark.parametrize(
+    "notice", [None, b"", b"\xff\xfe", b"Mine\nTables in the latest export: laps.csv\n"]
+)
+def test_nothing_is_removed_without_a_notice_of_an_export(tmp_path, notice):
+    mine = tmp_path / "laps.csv"
+    mine.write_text("mine", encoding="utf-8")
+    if notice is not None:
+        (tmp_path / "NOTICE.txt").write_bytes(notice)
+    ep.export(_loaded(), tmp_path, format="parquet", overwrite=True)
+    assert mine.read_text(encoding="utf-8") == "mine"
+
+
+def test_a_table_that_cannot_be_removed_undoes_the_export(tmp_path, monkeypatch):
+    session = _loaded()
+    ep.export(session, tmp_path)
+    before = {file.name: file.read_bytes() for file in tmp_path.iterdir()}
+    replace = Path.replace
+
+    def fail(source, target):
+        if source == tmp_path / "track_status.csv":
+            raise PermissionError("open in Excel")
+        return replace(source, target)
+
+    monkeypatch.setattr(Path, "replace", fail)
+    with pytest.raises(PermissionError, match="Excel"):
+        ep.export(session, tmp_path, format="parquet", overwrite=True)
+    assert {file.name: file.read_bytes() for file in tmp_path.iterdir()} == before
+
+
+@pytest.mark.parametrize("kind", [None, "laps"])
+def test_laps_exported_by_an_older_version(path, kind, monkeypatch):
+    laps = _sample("laps")
+    old = laps.assign(
+        **{
+            name: pd.Series(None, index=laps.index, dtype=dtype)
+            for name, dtype in exports._OLD_LAPS_COLUMNS.items()
+        }
+    )
+    exports._write_table(old, path)
+    restored = ep.read_export(path, kind=kind)
+    pd.testing.assert_frame_equal(restored, laps, check_exact=True)
+    ep.export(restored, path, overwrite=True)
+
+    # A user can have filled a column: it is not lost.
+    old["Compound"] = pd.array(["Soft", None, None, None], dtype="string")
+    exports._write_table(old, path)
+    assert list(ep.read_export(path)) == [*laps, "Compound"]
+    with pytest.raises(ValueError, match="schema"):
+        ep.read_export(path, kind="results")
 
 
 def test_concurrent_writer_wins(path, monkeypatch):

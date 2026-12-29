@@ -29,7 +29,6 @@ from endurancepy import (
 )
 from endurancepy._types import (
     LAPS_COLUMNS,
-    LAPS_COMPAT_COLUMNS,
     RESULTS_COLUMNS,
     TRACK_STATUS_COLUMNS,
     WEATHER_COLUMNS,
@@ -42,7 +41,7 @@ from endurancepy.qualifying import QUALIFYING_COLUMNS
 __all__ = ["export", "read_export"]
 
 _SCHEMAS = {
-    "laps": {**LAPS_COLUMNS, **LAPS_COMPAT_COLUMNS},
+    "laps": LAPS_COLUMNS,
     "results": RESULTS_COLUMNS,
     "weather": WEATHER_COLUMNS,
     "track_status": TRACK_STATUS_COLUMNS,
@@ -69,7 +68,21 @@ _SCHEMAS = {
     "season_form_manufacturer": trends._form_schema("Manufacturer"),
     "qualifying_vs_race": trends._COMPARISON,
 }
+#: Always empty, and part of the laps until 0.8.1. Those exports can still be read.
+_OLD_LAPS_COLUMNS = {
+    "Compound": "string",
+    "TyreLife": "float64",
+    "FreshTyre": "boolean",
+    "SpeedI1": "float64",
+    "SpeedI2": "float64",
+    "SpeedFL": "float64",
+    "Deleted": "boolean",
+    "DeletedReason": "string",
+}
 _CATEGORIES = "DriverCategories"
+_SESSION_TABLES = ("laps", "results", "weather", "track_status")
+_FORMATS = ("csv", "parquet")
+_LISTED = "Tables in the latest export: "
 _EMPTY = r"\E"
 _DATE = re.compile(r"\d{4}-\d\d-\d\d \d\d:\d\d:\d\d(\.\d{1,9})?", re.ASCII)
 _DURATION = re.compile(r"(-?)([0-9]+):([0-5][0-9]):([0-5][0-9])\.([0-9]{3,9})")
@@ -79,7 +92,7 @@ Do not redistribute without permission from Al Kamel Systems.
 EndurancePy is unofficial and unaffiliated with Al Kamel Systems, the FIA,
 the ACO or the championships.
 
-Tables in the latest export: {files}
+{listed}{files}
 """
 
 _GUIDE = "https://romainfl50.github.io/EndurancePy/exports.html"
@@ -239,6 +252,9 @@ def _file_schema(columns: list[str], kind: str | None) -> dict[str, str]:
         if _schema(names, kind) is not RESULTS_COLUMNS:
             raise ValueError("DriverCategories requires the results schema")
         return {**RESULTS_COLUMNS, _CATEGORIES: "string"}
+    if kind in (None, "laps") and _OLD_LAPS_COLUMNS.keys() <= set(columns):
+        _schema([name for name in columns if name not in _OLD_LAPS_COLUMNS], "laps")
+        return {**LAPS_COLUMNS, **_OLD_LAPS_COLUMNS}
     return _schema(columns, kind)
 
 
@@ -299,6 +315,7 @@ def read_export(
 
     Set kind to resolve an ambiguous schema. Classification licences, when
     present, are available in the returned frame's attrs["driver_categories"].
+    The empty columns that laps had until 0.8.1 are left out.
     """
     source = Path(path)
     _check_suffix(source)
@@ -309,6 +326,14 @@ def read_export(
         schema = _file_schema(list(table.columns), kind)
         _check_dtypes(table, schema)
         table = table.reset_index(drop=True)
+    # Only a user can have filled one of them: then it stays.
+    table = table.drop(
+        columns=[
+            name
+            for name in _OLD_LAPS_COLUMNS
+            if name in table and table[name].isna().all()
+        ]
+    )
     if _CATEGORIES in table:
         licences = table.pop(_CATEGORIES)
         categories = {}
@@ -329,7 +354,7 @@ def read_export(
 
 def _session_tables(session: Session) -> dict[str, pd.DataFrame]:
     tables = {}
-    for kind in ("laps", "results", "weather", "track_status"):
+    for kind in _SESSION_TABLES:
         try:
             data = getattr(session, "weather_data" if kind == "weather" else kind)
         except DataNotLoadedError:
@@ -338,6 +363,38 @@ def _session_tables(session: Session) -> dict[str, pd.DataFrame]:
     if not tables:
         raise ValueError("Session has no loaded tables. Call Session.load() first.")
     return tables
+
+
+def _present_tables(folder: Path) -> list[str]:
+    """The files of a folder that have the name of a session table."""
+    names = [f"{kind}.{suffix}" for kind in _SESSION_TABLES for suffix in _FORMATS]
+    return [name for name in names if (folder / name).is_file()]
+
+
+def _previous_tables(folder: Path) -> list[str]:
+    """The tables that the last export wrote in a folder, unchanged since then.
+
+    NOTICE.txt names them and is written last: a newer file belongs to the user.
+    """
+    notice = folder / "NOTICE.txt"
+    try:
+        lines = notice.read_text(encoding="utf-8").splitlines()
+        written = notice.stat().st_mtime_ns
+        if not lines or not lines[0].startswith("EndurancePy "):
+            return []
+        listed = {
+            name
+            for line in lines
+            if line.startswith(_LISTED)
+            for name in line.removeprefix(_LISTED).split(", ")
+        }
+        return [
+            name
+            for name in _present_tables(folder)
+            if name in listed and (folder / name).stat().st_mtime_ns <= written
+        ]
+    except (OSError, UnicodeDecodeError):
+        return []
 
 
 def _link_or_copy(source: Path, target: Path) -> None:
@@ -360,7 +417,9 @@ class _RestoreError(OSError):
     """Keep the staging directory for manual recovery."""
 
 
-def _publish(staging: Path, names: list[str], overwrite: bool) -> None:
+def _publish(
+    staging: Path, names: list[str], overwrite: bool, removed: list[str]
+) -> None:
     folder = staging.parent
     written: list[Path] = []
     backups: dict[Path, Path] = {}
@@ -368,7 +427,7 @@ def _publish(staging: Path, names: list[str], overwrite: bool) -> None:
         for name in names:
             source, target = staging / name, folder / name
             if overwrite:
-                if len(names) > 1 and target.exists():
+                if len(names) + len(removed) > 1 and target.exists():
                     backup = staging / (name + ".bak")
                     shutil.copyfile(target, backup, follow_symlinks=False)
                     backups[target] = backup
@@ -377,6 +436,11 @@ def _publish(staging: Path, names: list[str], overwrite: bool) -> None:
                 source.rename(target)  # On Windows rename never replaces a file.
             else:
                 _link_or_copy(source, target)
+            written.append(target)
+        for name in removed:
+            target, backup = folder / name, staging / (name + ".bak")
+            target.replace(backup)
+            backups[target] = backup
             written.append(target)
     except BaseException as exc:
         failures = []
@@ -398,10 +462,13 @@ def _publish(staging: Path, names: list[str], overwrite: bool) -> None:
 
 
 @contextmanager
-def _staged(folder: Path, names: list[str], overwrite: bool) -> Iterator[Path]:
+def _staged(
+    folder: Path, names: list[str], overwrite: bool, removed: list[str] | None = None
+) -> Iterator[Path]:
     """Give a directory to write ``names`` in, then move them all to ``folder``.
 
-    Nothing is moved if the block fails. Existing files need ``overwrite``.
+    Nothing is moved if the block fails. Existing files need ``overwrite``. The files
+    ``removed`` leave the folder at the same time.
     """
     folder.mkdir(parents=True, exist_ok=True)
     for name in names:
@@ -414,7 +481,7 @@ def _staged(folder: Path, names: list[str], overwrite: bool) -> Iterator[Path]:
     cleanup = True
     try:
         yield staging
-        _publish(staging, names, overwrite)
+        _publish(staging, names, overwrite, removed or [])
     except _RestoreError:
         cleanup = False
         raise
@@ -438,7 +505,9 @@ def export(
 
     Return the written file or directory path. Session format defaults to
     "csv". For a table, kind checks the schema. Existing files require
-    overwrite=True. The supported schemas and the limitations are in the guide:
+    overwrite=True, which also removes the other tables of the previous session
+    export, unless they changed since. The supported schemas and the limitations are
+    in the guide:
     https://romainfl50.github.io/EndurancePy/exports.html
     """
     from endurancepy import __version__
@@ -456,7 +525,7 @@ def export(
         if kind is not None:
             raise ValueError("kind is only for a single table")
         suffix = "csv" if format is None else format.lower()
-        if suffix not in ("csv", "parquet"):
+        if suffix not in _FORMATS:
             raise ValueError("Session format must be csv or parquet")
         files = {
             f"{key}.{suffix}": table for key, table in _session_tables(data).items()
@@ -472,12 +541,23 @@ def export(
         raise TypeError("Expected a Session or a supported EndurancePy DataFrame")
 
     names = list(files)
+    removed: list[str] = []
     if isinstance(data, Session):
         names.append("NOTICE.txt")
-    with _staged(folder, names, overwrite) as staging:
+        removed = [name for name in _previous_tables(folder) if name not in files]
+    with _staged(folder, names, overwrite, removed) as staging:
         for name, table in files.items():
             _write_table(table, staging / name)
         if isinstance(data, Session):
-            notice = _NOTICE.format(version=__version__, files=", ".join(files))
+            notice = _NOTICE.format(
+                version=__version__, listed=_LISTED, files=", ".join(files)
+            )
             (staging / "NOTICE.txt").write_text(notice, encoding="utf-8")
+    if isinstance(data, Session):
+        if others := [name for name in _present_tables(folder) if name not in files]:
+            LOGGER.warning(
+                "%s also holds %s, which this export did not write.",
+                folder,
+                ", ".join(others),
+            )
     return target

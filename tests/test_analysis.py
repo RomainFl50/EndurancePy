@@ -7,7 +7,7 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
-from endurancepy._types import LAPS_COLUMNS, LAPS_COMPAT_COLUMNS
+from endurancepy._types import LAPS_COLUMNS
 from endurancepy.alkamel.analysis import read_analysis
 from endurancepy.core import Lap, Laps
 
@@ -31,7 +31,7 @@ def test_returns_laps_with_all_rows(laps: Laps) -> None:
 
 
 def test_columns_match_schema(laps: Laps) -> None:
-    expected = list({**LAPS_COLUMNS, **LAPS_COMPAT_COLUMNS})
+    expected = list(LAPS_COLUMNS)
     assert list(laps.columns) == expected
 
 

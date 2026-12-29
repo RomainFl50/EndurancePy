@@ -167,7 +167,7 @@ No new theme. This is the release candidate for 1.0.0.
 - **API review** — one pass over names, arguments, columns and extras. Remove or
   rename here what 1.0.0 should not carry, so that 0.9.x is the exact surface that
   freezes. Decide on the unused `pdf` and `live` extras, the `timecards` stub, the
-  ignored `messages` argument and the always-empty compatibility columns.
+  ignored `messages` argument. The always-empty columns of the laps are removed.
 - **Partial data** — keep the usable rows, return a typed empty table when nothing
   can be computed, and name the file or field at fault where there is one.
 - **Performance** — set time and memory budgets for a full 24-hour race, report

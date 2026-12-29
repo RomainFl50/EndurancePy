@@ -13,6 +13,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   serve that session. They no longer replace the real session in the cache, so a new
   session with the same name finds the real one again. Give your files to each new
   session: without them, `load()` looks in the archive, which has nothing for IMSA.
+- `export` of a session with `overwrite=True` also removes the other tables of the
+  previous export, in another format or that the new session does not have. A table
+  changed since then and any other file stay.
+
+### Removed
+
+- `Laps` no longer has `Compound`, `TyreLife`, `FreshTyre`, `SpeedI1`, `SpeedI2`,
+  `SpeedFL`, `Deleted` and `DeletedReason`. They came from FastF1 and were always empty.
+  `read_export` still reads the laps exported by 0.8.0 and 0.8.1.
 
 ### Fixed
 
