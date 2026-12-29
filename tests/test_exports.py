@@ -650,7 +650,8 @@ def test_a_backup_stays_when_its_folder_cannot_be_listed(tmp_path, monkeypatch):
 
     with monkeypatch.context() as patch:
         patch.setattr(Path, "replace", fail)
-        patch.setattr(exports.os, "listdir", unreadable)
+        patch.setattr(os, "listdir", unreadable)
+        patch.setattr(os, "scandir", unreadable)
         with pytest.raises(OSError, match=r"laps\.csv\.bak"):
             ep.export(session, tmp_path, overwrite=True)
     assert [p.read_bytes() for p in tmp_path.rglob("laps.csv.bak")] == [b"mine"]
@@ -693,6 +694,66 @@ def test_a_rollback_keeps_permissions_and_links(tmp_path):
         ep.export(session, tmp_path, overwrite=True)
     assert stat.S_IMODE(private.stat().st_mode) == 0o600
     assert os.readlink(link) == "missing.csv"
+
+
+def test_only_an_overwrite_reads_the_previous_tables(tmp_path, monkeypatch):
+    session = _loaded()
+    ep.export(session, tmp_path)
+    read = []
+    digest = exports._digest
+    monkeypatch.setattr(
+        exports, "_digest", lambda path: read.append(path.name) or digest(path)
+    )
+    with pytest.raises(FileExistsError):
+        ep.export(session, tmp_path, format="parquet")
+    assert not read
+
+    # Without its digest, a table is not read either.
+    (tmp_path / "NOTICE.txt").write_text("EndurancePy 0.8.1", encoding="utf-8")
+    ep.export(session, tmp_path, format="parquet", overwrite=True)
+    assert not [name for name in read if name.endswith(".csv")]
+    assert (tmp_path / "laps.csv").exists()
+
+
+@pytest.mark.skipif(os.name == "nt", reason="links need a privilege")
+@pytest.mark.parametrize("absolute", [False, True])
+def test_a_link_is_never_removed(tmp_path, absolute):
+    session = _loaded()
+    ep.export(session, tmp_path)
+    link, table = tmp_path / "laps.csv", tmp_path / "mine"
+    link.rename(table)
+    link.symlink_to(table if absolute else table.name)
+    ep.export(session, tmp_path, format="parquet", overwrite=True)
+    assert link.is_symlink()
+    assert table.exists()
+
+
+@pytest.mark.skipif(os.name == "nt", reason="links need a privilege")
+def test_a_broken_link_is_an_existing_file(tmp_path):
+    notice = tmp_path / "NOTICE.txt"
+    notice.symlink_to("missing")
+    with pytest.raises(FileExistsError):
+        ep.export(_loaded(), tmp_path)
+    assert _names(tmp_path) == ["NOTICE.txt"]
+    assert notice.is_symlink()
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX permissions and links")
+def test_a_link_to_a_forbidden_folder_does_not_stop_an_export(tmp_path):
+    private, folder = tmp_path / "private", tmp_path / "race"
+    private.mkdir()
+    folder.mkdir()
+    (folder / "weather.csv").symlink_to(private / "weather.csv")
+    private.chmod(0)
+    try:
+        ep.export(_loaded(), folder, overwrite=True)
+    finally:
+        private.chmod(0o700)
+    assert (folder / "laps.csv").exists()
+
+
+def _names(folder):
+    return sorted(path.name for path in folder.iterdir())
 
 
 def test_an_interruption_leaves_one_whole_table(tmp_path, monkeypatch):
@@ -752,13 +813,26 @@ def test_a_new_file_is_not_replaced_by_the_old_table(tmp_path, monkeypatch):
     assert [file.read_bytes() for file in tmp_path.rglob("laps.csv.bak")] == [old]
 
 
+#: As 0.8.1 wrote them, on purpose not taken from the code under test.
+_COLUMNS_OF_0_8_1 = {
+    "Compound": "string",
+    "TyreLife": "float64",
+    "FreshTyre": "boolean",
+    "SpeedI1": "float64",
+    "SpeedI2": "float64",
+    "SpeedFL": "float64",
+    "Deleted": "boolean",
+    "DeletedReason": "string",
+}
+
+
 @pytest.mark.parametrize("kind", [None, "laps"])
 def test_laps_exported_by_an_older_version(path, kind, monkeypatch):
     laps = _sample("laps")
     old = laps.assign(
         **{
             name: pd.Series(None, index=laps.index, dtype=dtype)
-            for name, dtype in exports._OLD_LAPS_COLUMNS.items()
+            for name, dtype in _COLUMNS_OF_0_8_1.items()
         }
     )
     exports._write_table(old, path)
@@ -775,7 +849,7 @@ def test_laps_exported_by_an_older_version(path, kind, monkeypatch):
 
 
 def test_a_repeated_old_column_is_refused(tmp_path):
-    old = [*exports.LAPS_COLUMNS, *exports._OLD_LAPS_COLUMNS]
+    old = [*exports.LAPS_COLUMNS, *_COLUMNS_OF_0_8_1]
     file = tmp_path / "laps.csv"
     file.write_text(",".join([*old, "Compound"]) + "\n", encoding="utf-8")
     with pytest.raises(ValueError, match="Duplicate"):

@@ -29,8 +29,8 @@ includes `NOTICE.txt`, which gives the data notice, EndurancePy version and file
 from the **latest** export. With overwrite, a session export also removes the other
 tables of the export before it: those in another format, or that the new session does
 not have. It recognises them by their exact content, from the digests in `NOTICE.txt`.
-Any other file stays: a table that you changed, a read-only one, or those of 0.8.1 and
-before, which have no digest. The log then names the tables that are not from this
+Any other file stays: a table that you changed, a read-only one, a link, or those of
+0.8.1 and before, which have no digest. The log then names the tables that are not from this
 export. A table of the same name and format is always replaced. A fresh directory for
 each session is still simpler. If a write fails, EndurancePy rolls back the changes. If recovery fails too, the
 error names the backup of each file to restore and each new file to remove. If you stop

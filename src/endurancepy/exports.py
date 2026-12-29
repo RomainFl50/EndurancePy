@@ -378,7 +378,8 @@ def _session_tables(session: Session) -> dict[str, pd.DataFrame]:
 def _present_tables(folder: Path) -> list[str]:
     """The files of a folder that have the name of a session table."""
     names = [f"{kind}.{suffix}" for kind in _SESSION_TABLES for suffix in _FORMATS]
-    return [name for name in names if (folder / name).is_file()]
+    # Unlike Path.is_file, never raises when a link leads to a forbidden folder.
+    return [name for name in names if os.path.isfile(folder / name)]
 
 
 def _digest(path: Path) -> str:
@@ -389,18 +390,23 @@ def _previous_tables(folder: Path) -> dict[str, str]:
     """The tables that the last export wrote in a folder, with their digests.
 
     A table that changed since belongs to the user and is not in the result. Neither
-    is a read-only one. Exports of 0.8.1 and before have no digests.
+    is a read-only one or a link. Exports of 0.8.1 and before have no digests.
     """
+    source = folder / "NOTICE.txt"
+    if not os.path.isfile(source):
+        return {}
     try:
-        notice = (folder / "NOTICE.txt").read_text(encoding="utf-8")
+        notice = source.read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError):
         return {}
     digests = {name: digest for digest, name in _DIGEST.findall(notice)}
     found = {}
     for name in _present_tables(folder):
         path = folder / name
+        if name not in digests or path.is_symlink():
+            continue
         try:
-            if os.access(path, os.W_OK) and digests.get(name) == _digest(path):
+            if os.access(path, os.W_OK) and digests[name] == _digest(path):
                 found[name] = digests[name]
         except OSError:  # unreadable: leave it
             continue
@@ -526,7 +532,7 @@ def _staged(
     """
     folder.mkdir(parents=True, exist_ok=True)
     for name in names:
-        if not overwrite and (folder / name).exists():
+        if not overwrite and os.path.lexists(folder / name):
             raise FileExistsError(folder / name)
 
     # Inherit the destination's permissions, including shared Windows ACLs.
@@ -599,7 +605,7 @@ def export(
     removed: dict[str, str] = {}
     if isinstance(data, Session):
         names.append("NOTICE.txt")
-        previous = _previous_tables(folder)
+        previous = _previous_tables(folder) if overwrite else {}
         removed = {name: previous[name] for name in previous.keys() - files.keys()}
     with _staged(folder, names, overwrite, removed) as staging:
         for name, table in files.items():
