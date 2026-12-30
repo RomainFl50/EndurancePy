@@ -85,10 +85,6 @@ Use `fresh` for the new analysis. This one-off read leaves the open session
 and its cached copy unchanged. During a race, results can still be estimated
 from laps if no classification is available.
 
-To keep a new copy, enable caching in a new, empty directory and load a new
-session online. Alternatively, `ep.Cache.clear_cache(deep=True)` removes
-**all** parsed sessions and downloads in the active cache before you reload.
-
 For a season, create a new calendar inside the same kind of block. An existing
 season reuses successful rounds. Request only published classifications and
 check the loaded rounds before calculating points.
@@ -122,8 +118,10 @@ without the cache lists the two dated identifiers in the ambiguity error.
 Pass each full identifier to `weekend.get_session(...)` and load the sessions
 separately. A calendar round number alone cannot distinguish the two starts.
 
-To reopen the earlier saved copy offline, keep caching enabled and reuse
-the event from the first example. This can show the **old** classification.
+To reopen the earlier saved copy offline, use the **original cache directory**
+and the event from the first example. If you switched directories, pass the
+original path to `ep.Cache.enable_cache` before running this block. This can
+show the **old** classification.
 Without a saved parsed session, offline loading depends on the cached
 downloads. It can fail if any are missing or have expired after 12 hours.
 
@@ -136,6 +134,10 @@ try:
 finally:
     ep.Cache.offline_mode(was_offline)
 ```
+
+To keep a new copy as well, enable caching in a new, empty directory and load
+a new session online. Alternatively, `ep.Cache.clear_cache(deep=True)` removes
+**all** parsed sessions and downloads in the active cache before you reload.
 
 ### Local files
 

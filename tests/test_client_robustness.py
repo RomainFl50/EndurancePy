@@ -421,7 +421,7 @@ def _serve_manifest(
     # Keep settings and the season index synthetic, but cache the changing
     # season manifest over HTTP just like the classification itself.
     download_json = client.download_json
-    mock_manifests([])
+    mock_manifests([], seasons=(season_id,))
     settings = client.download_json
 
     def local_json(url: str, **kwargs: Any) -> dict[str, Any]:
