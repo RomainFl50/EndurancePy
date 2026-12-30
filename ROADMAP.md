@@ -162,7 +162,8 @@ No new theme. This is the release candidate for 1.0.0.
 - **Coverage** — for the four series that load automatically, check at least one
   race of every season that publishes CSV files. Publish the result as a table:
   laps, classification, flags, weather, driver categories. Every format quirk found
-  becomes a synthetic fixture. `tools/check_coverage.py` now loads their 288 races. The
+  becomes a synthetic fixture. `tools/check_coverage.py` loads their 288 races, without a
+  failure, and the [table](docs/coverage.md) is published. The
   defects it found are fixed: first-hour classifications, misspelt files, laps without
   a class, rain and broken weather sensors.
 - **API review** — one pass over names, arguments, columns and extras. Remove or
@@ -172,8 +173,9 @@ No new theme. This is the release candidate for 1.0.0.
   [guaranteed API](docs/api/guaranteed.md) and the [rules](docs/stability.md) are published.
 - **Partial data** — keep the usable rows, return a typed empty table when nothing
   can be computed, and name the file or field at fault where there is one.
-- **Performance** — set time and memory budgets for a full 24-hour race, report
-  included.
+- **Performance** — limits for Le Mans 2024, checked by `tools/check_performance.py`: 15 s
+  to load without a download (2 to 5 s measured), 15 s for the report (3 to 8 s), 500 MB of
+  memory (218 MB) and 10 MB for the file (6.2 MB).
 
 Done when: the coverage table, the list of the public API and the deprecation
 policy are published, the partial-data tests pass, and the 24-hour benchmark is

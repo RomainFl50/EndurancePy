@@ -15,6 +15,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The API is frozen. The site now has the [list of what is guaranteed](docs/api/guaranteed.md),
   with every argument and column, the [rules of a removal](docs/stability.md), and a
   [guide to move from 0.8 to 0.9](docs/migration.md).
+- A [coverage page](docs/coverage.md): what the archives hold for each season, from the 288
+  races of WEC, ELMS, Asian Le Mans Series and Le Mans Cup, which all load.
 
 ### Changed
 
@@ -73,9 +75,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - ELMS 2012 Paul Ricard and ELMS 2013 Red Bull Ring, Hungaroring and Paul Ricard gave
   the classification after one hour, and two wrong winners. The final one is now used.
 - The laps of Le Mans 2011 and 2012 are now found: the source misspells their files.
-- `Laps` now has the class and team of each car for the races of 2012 to 2014, with its
-  position and gap in class. The lap files lack them, so they come from the
-  classification. The manufacturer stays empty.
+- When the lap file gives no class or team, as in most races of 2011 to 2014, `Laps` now
+  takes them from the classification, and has the position and gap in class. The
+  manufacturer stays empty.
 - `weather_data["Rainfall"]` is now filled when the rain gauge of the source shows rain
   at least twice during the session. It stays missing for the other sessions: a gauge can stay at 0 in
   a wet race, so that does not prove that it was dry.

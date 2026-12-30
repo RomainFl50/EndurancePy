@@ -49,6 +49,7 @@ plotting.plot_strategy(session).show()
 - [Season standings](standings.md): load a season and score it
 - [Race report](report.md): one HTML file that opens without a network
 - [Save and reload tables](exports.md): CSV and Parquet files
+- [Coverage](coverage.md): what each season has, for 288 races
 
 ## Reference
 
@@ -69,6 +70,7 @@ qualifying
 standings
 report
 exports
+coverage
 ```
 
 ```{toctree}

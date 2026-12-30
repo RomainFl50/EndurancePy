@@ -437,8 +437,8 @@ surrounding spaces. Both views use the latest spelling in input order, so
 `ENSO` and `Enso` share one column in the pivot. Laps missing a class,
 manufacturer, car number, lap number or positive lap time are skipped.
 Unloaded races and rounds with no eligible laps are skipped with a warning.
-The WEC lap files of 2012 to 2014 give no manufacturer, so those seasons
-return an empty table. `season_form` works there, because it uses the results.
+Nearly all the lap files until 2014 give no manufacturer, so those races are
+skipped, and a season without any returns an empty table. `season_form` works there, because it uses the results.
 
 Each car contributes its median lap time. `MedianLap` is the median of those
 car medians, so a car that ran longer gets the same weight as a car that retired
@@ -578,6 +578,7 @@ weekend = ep.qualifying_vs_race(
 
 - [Season loading and championship standings](standings.md)
 - [Charts, colours and styles](plotting.md)
+- [Coverage by season](coverage.md): laps, flags, weather and driver categories
 - [Availability of the public archives](alkamel-public-manifests.md)
 
 There is no public source for telemetry (speed, throttle, GPS), and live timing is

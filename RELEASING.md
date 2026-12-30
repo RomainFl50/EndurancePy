@@ -19,6 +19,9 @@ required reviewers.
 
 ## Cutting a release
 
+Before a feature release, run `python tools/check_coverage.py FOLDER` and
+`python tools/check_performance.py`, with a `FOLDER` outside Git, and copy the new table to [`docs/coverage.md`](docs/coverage.md).
+
 1. Update [`CHANGELOG.md`](CHANGELOG.md): move `Unreleased` entries under a new
    `## [X.Y.Z] - YYYY-MM-DD` section and update the link references.
 2. Bump `version` in [`pyproject.toml`](pyproject.toml).
