@@ -124,6 +124,9 @@ session.track_status  # green / FCY / SC / code 60 / red
 Use [`export` and `read_export`](https://romainfl50.github.io/EndurancePy/exports.html) to save and reload session
 and analysis tables locally as CSV or Parquet for personal and research use.
 
+Run the following examples from a **private folder outside Git**. They save
+reports in the current folder.
+
 `ep.report(session, "race.html")` writes a [race report](https://romainfl50.github.io/EndurancePy/report.html): results, race
 story, gaps, strategy, stops and pace in one file that opens without a network. It
 contains Al Kamel's timing data, so keep it for personal and research use.

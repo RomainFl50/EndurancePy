@@ -15,6 +15,9 @@ session = ep.get_session(2024, "WEC", "Fuji", "Race")
 session.load()
 ```
 
+When using real data, run these examples from a **private folder outside Git**.
+The chart and report examples save HTML files in the current folder.
+
 End with `fig.show()` to open the chart, or `fig.write_html("chart.html")` to save it. Hover
 over a chart to read the values, drag to zoom in, and double-click to zoom out. Click
 a car or a class in the legend to hide it or bring it back. On this page, the charts take

@@ -6,7 +6,8 @@ EndurancePy is unofficial and unaffiliated with Al Kamel Systems, the FIA, the
 ACO or the championships.
 
 With a loaded `session`, choose a file suffix for one table or a directory for
-the whole session.
+the whole session. Run this example from a **private folder outside Git**.
+The relative paths below save files in the current folder.
 
 ```python
 import endurancepy as ep
