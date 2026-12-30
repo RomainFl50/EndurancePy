@@ -20,7 +20,7 @@ Guiding principles:
 
 ## Where we are
 
-**0.8.1 is published.** It loads calendars, sessions and whole seasons for WEC,
+**EndurancePy 0.9.0** loads calendars, sessions and whole seasons for WEC,
 ELMS, Asian Le Mans Series and Le Mans Cup, and provides dated laps, results,
 weather, track status, strategy and race-craft tables (pit stops and costs,
 stints, on-track intervals, undercuts, day/night driver pace), qualifying orders,
@@ -43,8 +43,9 @@ What the source does not give shapes the plan below:
 | FIA driver categories in the lap files | `entry_metadata()` reads them from the practice and qualifying classifications that publish them. The caller supplies the others |
 | A public IMSA manifest | No automatic discovery: IMSA files must be given explicitly |
 
-Race analysis, seasons and sharing are done. Next come the API freeze and
-1.0.0. Live timing is a separate track that does not hold up 1.0.0.
+The [public API](docs/api/guaranteed.md) is frozen. Before 1.0.0, we want to use
+0.9.x over a full race weekend without needing a fix. Live timing is a separate
+track that does not hold up 1.0.0.
 
 ---
 
@@ -159,27 +160,23 @@ No new theme. This is the release candidate for 1.0.0.
 - **Local files** — a given file only serves its own session and no longer takes the
   place of the real one in the cache.
 - **Readable class charts** — the position and lap-time charts have `highlight` too.
-- **Coverage** — for the four series that load automatically, check at least one
-  race of every season that publishes CSV files. Publish the result as a table:
-  laps, classification, flags, weather, driver categories. Every format quirk found
-  becomes a synthetic fixture. `tools/check_coverage.py` loads their 288 races, without a
-  failure, and the [table](docs/coverage.md) is published. The
-  defects it found are fixed: first-hour classifications, misspelt files, laps without
-  a class, rain and broken weather sensors.
-- **API review** — one pass over names, arguments, columns and extras. Remove or
-  rename here what 1.0.0 should not carry, so that 0.9.x is the exact surface that
-  freezes. The unused `pdf` and `live` extras, the `timecards` stub, the
-  ignored `messages` argument and the unused columns of the laps are removed. The
-  [guaranteed API](docs/api/guaranteed.md) and the [rules](docs/stability.md) are published.
+- **Coverage** — `tools/check_coverage.py` loaded all 288 races across the four
+  series. The [table](docs/coverage.md) shows which seasons have laps, classifications,
+  flags, weather and driver categories. The checks led to fixes for first-hour
+  classifications, misspelt files, laps without a class, rain and broken weather sensors.
+- **API freeze** — the [guaranteed API](docs/api/guaranteed.md) and the
+  [stability policy](docs/stability.md) apply from 0.9.0. The
+  [migration guide](docs/migration.md) covers Python 3.11, the removed extras,
+  module, argument and lap columns, and changes to local files and exports.
 - **Partial data** — keep the usable rows, return a typed empty table when nothing
   can be computed, and name the file or field at fault where there is one.
 - **Performance** — limits for Le Mans 2024, checked by `tools/check_performance.py`: 15 s
   to load without a download (2 to 5 s measured), 15 s for the report (3 to 8 s), 500 MB of
   memory (218 MB) and 10 MB for the file (6.2 MB).
 
-Done when: the coverage table, the list of the public API and the deprecation
-policy are published, the partial-data tests pass, and the 24-hour benchmark is
-within budget.
+The [test plan](docs/test_plan_0.9.0.md) and its
+[notebook](examples/test_plan_0_9_0.ipynb) cover the changes on real races,
+including Spa, Fuji and Le Mans 2024.
 
 ## 1.0.0 — Stable
 
