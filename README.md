@@ -182,10 +182,14 @@ Available today:
   the [guaranteed API](https://romainfl50.github.io/EndurancePy/api/guaranteed.html)
 - [x] Tests, typing, packaging and PyPI releases
 
-Next:
+Planned for 0.10.0:
 
-- [ ] Use 0.9.x over a race weekend before releasing 1.0.0
-- [ ] Live timing, if a public stream can be used
+- [ ] Choose one or two cars in Python or at the command line and follow them
+  through the offline race report
+- [ ] See each selected crew and how many laps count towards each stint's pace
+
+Development continues in 0.x. We aim to test the library over a full season
+across several series. There is no target date for 1.0.0.
 
 See **[ROADMAP.md](https://github.com/RomainFl50/EndurancePy/blob/main/ROADMAP.md)** for the detailed plan and the plotting library
 evaluation.

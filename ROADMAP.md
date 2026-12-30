@@ -43,9 +43,9 @@ What the source does not give shapes the plan below:
 | FIA driver categories in the lap files | `entry_metadata()` reads them from the practice and qualifying classifications that publish them. The caller supplies the others |
 | A public IMSA manifest | No automatic discovery: IMSA files must be given explicitly |
 
-The [public API](docs/api/guaranteed.md) is frozen. Before 1.0.0, we want to use
-0.9.x over a full race weekend without needing a fix. Live timing is a separate
-track that does not hold up 1.0.0.
+Development continues in 0.x under the [stability guarantees](docs/stability.md)
+introduced in 0.9.0. The next milestone is the [personalised race report](#0100--personalised-race-report).
+There is no target date for 1.0.0. Moving to it will require a separate decision.
 
 ---
 
@@ -149,7 +149,7 @@ only WEC Spa 2024 changes.
 
 ## 0.9.0 — Coverage and API freeze
 
-No new theme. This is the release candidate for 1.0.0.
+This release established the [guaranteed public API](docs/api/guaranteed.md).
 
 - **Stopped session clock** — lap positions, gaps, estimated results, battles and
   chart overlays now use the same ordering rule as track status. The gap chart and
@@ -192,20 +192,39 @@ including Spa, Fuji and Le Mans 2024.
 - [x] Restore nullable text when reading Parquet exports and cached sessions
   with pandas string inference and older versions of PyArrow.
 
-## 1.0.0 — Stable
+## 0.10.0 — Personalised race report
 
-0.9.x plus time in use. Semantic versioning then applies to the documented public
-API: the `endurancepy` namespace and its exceptions, the data objects, the
-strategy, pace and standings tables with their documented columns, the `pick_*`
-filters, `plotting` and the CLI. `alkamel` internals and the cache layout stay free
-to change.
+How did car 007 compare with car 7? A median based on three green laps can
+tell a different story from one based on a whole stint. The aim is to let
+readers check the lap range and the sample size behind each figure.
 
-Conditions:
+- [ ] Check the public API and the default report against the latest release,
+  starting with 0.9.1.
+- [ ] Let readers choose one or two car numbers in Python and at the command
+  line. Keep leading zeros and the current report when no cars are selected.
+- [ ] Highlight the selected cars without changing the field or class benchmarks.
+  Use labels as well as colour.
+- [ ] Show the crew and, for each stint, the first and last lap, the number
+  of laps observed and how many count towards the median. Show the median
+  even for a single eligible lap. The ten-clean-lap minimum still applies
+  to the driver ranking. Explain missing flags and unavailable medians.
+- [ ] Provide a beginner's guide, a fictional notebook example and a manual
+  test plan. Check the report offline, on narrow screens, with a keyboard
+  and in print.
 
-- 0.9.x has been used over at least one race weekend without a corrective release;
-- no known bug gives a wrong figure.
+Done when readers can find both 007 and 7 without relying on colour, verify
+each stint's median from the example and reproduce the default report by
+omitting the selection.
 
-IMSA automatic loading and live timing are **not** conditions.
+## Testing across race weekends
+
+We aim to use EndurancePy throughout a season across several series. Compare
+figures with official results, including revised classifications. Cover long
+races, night running, rain, interruptions, qualifying and double-headers.
+Track synthetic tests, archive checks, race-weekend use and reader feedback
+separately. Keep race files and reports made from them out of Git and the site.
+Investigate discrepancies against the source, reproduce confirmed calculation
+errors with fictional data and fix them before building on the affected figures.
 
 ---
 
