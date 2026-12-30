@@ -141,8 +141,14 @@ def to_results(raw: pd.DataFrame, *, session: Session | None = None) -> SessionR
     # that order, but only rank classified cars within a class. A missing
     # STATUS (e.g. qualifying) does not disqualify an entry.
     ranked = summary["Position"].mask(is_unclassified(summary["Status"]))
+    # pandas 2.x can turn ranks for missing group keys into the minimum int64.
+    classes = summary["Class"].dropna()
     summary["PositionInClass"] = (
-        ranked.groupby(summary["Class"], sort=False).rank(method="min").astype("Int64")
+        ranked.loc[classes.index]
+        .groupby(classes, sort=False)
+        .rank(method="min")
+        .astype("Int64")
+        .reindex(summary.index)
     )
     summary["ClassifiedPosition"] = summary["Position"].astype("string")
     summary["ClassifiedPositionInClass"] = summary["PositionInClass"].astype("string")

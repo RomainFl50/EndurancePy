@@ -276,6 +276,26 @@ def test_published_results_are_told_from_estimated_ones(portal: Portal) -> None:
     assert again._results_published
 
 
+def test_restore_missing_class_rank_from_pandas_2(portal: Portal) -> None:
+    first = _session()
+    first.load()
+    key = first._cache_key("results")
+    legacy = ep.Cache.load_dataframe(key)
+    assert legacy is not None
+    legacy.loc[0, "Class"] = pd.NA
+    legacy.loc[0, "PositionInClass"] = -(2**63)
+    legacy.loc[0, "ClassifiedPositionInClass"] = str(-(2**63))
+    assert ep.Cache.save_dataframe(key, legacy) is not None
+    portal.close()
+    again = _session()
+    again.load()
+    assert pd.isna(again.results.loc[0, "PositionInClass"])
+    assert pd.isna(again.results.loc[0, "ClassifiedPositionInClass"])
+    assert again.results.loc[0, "Position"] == 1
+    assert again.results.loc[1, "PositionInClass"] == 2
+    pd.testing.assert_frame_equal(ep.Cache.load_dataframe(key), legacy)
+
+
 def test_restored_results_are_published(portal: Portal) -> None:
     _session().load()
     portal.close()

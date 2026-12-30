@@ -724,7 +724,14 @@ class Session:
         hint = info.get("start_hint")
         self._start_hint = pd.Timestamp(hint) if hint else None
         if "results" in tables:
-            self._results = SessionResults(tables["results"], session=self)
+            results = tables["results"]
+            # Repair pandas 2.x class ranks in older snapshots in memory only.
+            missing = results["Class"].isna() & results["PositionInClass"].eq(-(2**63))
+            if missing.any():
+                results.loc[
+                    missing, ["PositionInClass", "ClassifiedPositionInClass"]
+                ] = pd.NA
+            self._results = SessionResults(results, session=self)
             self._results._categories = info.get("categories", {})
             # Only _load_sources stores a snapshot, before any estimate is made.
             self._results_published = True
