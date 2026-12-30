@@ -241,7 +241,14 @@ def test_plot_race_trace(session: Session, tmp_path: Path) -> None:
     assert output.exists() and output.stat().st_size > 0
 
 
-def test_season_example(monkeypatch: pytest.MonkeyPatch, mock_manifests: Any) -> None:
+def test_season_example(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mock_manifests: Any
+) -> None:
+    project = tmp_path / "checkout"
+    project.mkdir()
+    monkeypatch.chdir(project)
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path))
+    monkeypatch.delenv("ENDURANCEPY_CACHE", raising=False)
     paths = [
         f"Results/13_2024/{event}/267_FIA WEC/202406011200_{label}/Classification.CSV"
         for event, pole in [
@@ -262,6 +269,7 @@ def test_season_example(monkeypatch: pytest.MonkeyPatch, mock_manifests: Any) ->
     table = _load("season_example").lmgt3()
     assert table.CarNumber.tolist() == ["2", "1"]
     assert table.Points.tolist() == [78, 75]
+    assert not list(project.iterdir())
 
 
 @pytest.mark.parametrize(

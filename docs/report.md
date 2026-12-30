@@ -35,7 +35,7 @@ use [Python with local files](#from-python).
 
 ```bash
 endurancepy report 2024 WEC "Le Mans" -o short.html --sections results,pace
-endurancepy report 2019 WEC Spa --season 08_2018-2019 --cache ./cache --overwrite
+endurancepy report 2019 WEC Spa --season 08_2018-2019
 ```
 
 | Option | Effect |
