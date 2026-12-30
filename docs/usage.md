@@ -106,6 +106,15 @@ unnumbered events and double headers. A missing round can also mean that the
 classification was unavailable or unreadable. A published result can still
 change after an appeal.
 
+For a double header, check **both starts** with `weekend.get_sessions()` inside
+the cache-disabled block. A saved session called `Race` can still point to the
+first start if it was the only one listed when you loaded it. For numbered
+races, select each one explicitly with `weekend.get_session("Race 1")` and
+`weekend.get_session("Race 2")`. If both are called `Race`, loading that name
+without the cache lists the two dated identifiers in the ambiguity error.
+Pass each full identifier to `weekend.get_session(...)` and load the sessions
+separately. A calendar round number alone cannot distinguish the two starts.
+
 To reopen the earlier saved copy offline, keep caching enabled and reuse
 the event from the first example. This can show the **old** classification.
 If the files were never cached, offline mode cannot fetch them.
