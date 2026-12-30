@@ -139,6 +139,36 @@ def test_example_files_stay_private(
     assert list((home / ".cache" / "endurancepy").rglob("*.parquet"))
 
 
+@pytest.mark.parametrize("configured", [False, True])
+def test_quickstart_respects_private_cache(
+    configured: bool,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    mock_manifests: Any,
+) -> None:
+    project = tmp_path / "checkout"
+    project.mkdir()
+    monkeypatch.chdir(project)
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path))
+    monkeypatch.setattr(ep, "set_log_level", lambda *args: None)
+    monkeypatch.setattr("endurancepy.alkamel.client.download", _fake_download)
+    mock_manifests(_PATHS)
+    env_cache = tmp_path / "environment cache"
+    monkeypatch.setenv("ENDURANCEPY_CACHE", str(env_cache))
+    expected = env_cache
+    if configured:
+        expected = tmp_path / "notebook cache"
+        expected.mkdir()
+        Cache.enable_cache(expected)
+
+    _load("quickstart").main()
+    assert list(expected.rglob("*.parquet"))
+    assert not list(project.iterdir())
+    assert not (tmp_path / ".cache" / "endurancepy").exists()
+    if configured:
+        assert not env_cache.exists()
+
+
 def test_notebooks_are_clean() -> None:
     for path in _EXAMPLES.glob("*.ipynb"):
         for cell in json.loads(path.read_text(encoding="utf8"))["cells"]:
