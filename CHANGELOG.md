@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Class positions stay missing for cars without a class on pandas 2.x.
+  Reloading an older session also clears the invalid rank in memory.
 - Reading laps with pit crossings now works on pandas 2.0 when strings use
   PyArrow storage. Counting stints no longer fails on the crossing markers.
 - The examples use the library's default cache instead of creating one in the

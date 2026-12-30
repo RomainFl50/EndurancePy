@@ -59,7 +59,7 @@ track that does not hold up 1.0.0.
   Document how to keep reports private when using the CLI, which still writes
   to the current directory by default.
 - [x] Count stints with PyArrow string storage on pandas 2.0.
-- [ ] Leave class positions missing when a classification has no class for a car.
+- [x] Leave class positions missing when a classification has no class for a car.
 
 ---
 

@@ -63,6 +63,30 @@ def test_in_class_positions(results: SessionResults) -> None:
     assert _car(results, "91")["PositionInClass"] == 1  # only LMGTE Pro car
 
 
+@pytest.mark.parametrize("storage", ["python", "pyarrow"])
+def test_missing_class_has_no_rank(storage: str) -> None:
+    with pd.option_context("mode.string_storage", storage):
+        unknown = read_classification(b"POS;NUMBER;TEAM\n1;7;A\n2;8;B\n")
+        mixed = read_classification(
+            b"POS;NUMBER;CLASS;STATUS\n"
+            b"1;7;GT;Classified\n2;8;;Classified\n"
+            b"3;9;GT;Classified\n3;10;GT;Classified\n"
+            b"5;11;GT;Retired\n6;12;GT;Classified\n"
+        )
+    assert unknown["Position"].tolist() == [1, 2]
+    assert unknown[["PositionInClass", "ClassifiedPositionInClass"]].isna().all().all()
+    assert mixed["Position"].tolist() == [1, 2, 3, 3, 5, 6]
+    assert mixed["PositionInClass"].tolist() == [1, pd.NA, 2, 2, pd.NA, 4]
+    assert mixed["ClassifiedPositionInClass"].tolist() == [
+        "1",
+        pd.NA,
+        "2",
+        "2",
+        pd.NA,
+        "4",
+    ]
+
+
 def test_session_load_results_source(tmp_path: Path) -> None:
     Cache.enable_cache(tmp_path)
     session = ep.get_session(2019, "WEC", "Spa", "Race")

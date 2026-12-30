@@ -265,6 +265,12 @@ to a minute. A lap without a lap time, session time or time of day has no date.
 estimated from the laps, without a `Status`: penalties and retirements are then
 unknown.
 
+If a published classification omits a car's class, its overall position is
+preserved but `PositionInClass` and `ClassifiedPositionInClass` are missing.
+Older versions with pandas 2.x could show `-9223372036854775808` instead.
+Loading a cached session corrects this in memory. To update an old export,
+export the session again to a new file.
+
 `Session.track_status` records the first finish-line crossing observed under
 each new status. Both `SF` and `SC` mean `SafetyCar`. Switching between the two
 codes keeps the same timeline row. Its `Message` retains the first crossing's
