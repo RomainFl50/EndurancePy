@@ -198,15 +198,23 @@ How did car 007 compare with car 7? A median based on three green laps can
 tell a different story from one based on a whole stint. The aim is to let
 readers check the lap range and the sample size behind each figure.
 
-- [ ] Check compatibility against the latest release, starting with 0.9.1.
+- [ ] Check the public API and the default report against the latest release,
+  starting with 0.9.1.
 - [ ] Let readers choose one or two car numbers in Python and at the command
   line. Keep leading zeros and the current report when no cars are selected.
 - [ ] Highlight the selected cars without changing the field or class benchmarks.
   Use labels as well as colour.
-- [ ] Show the crew, stint boundaries, laps observed and laps used for pace.
-  Explain missing flag data and why a median may be unavailable.
-- [ ] Provide a beginner's guide and a fictional example. Check the report
-  offline, on narrow screens, with a keyboard and in print.
+- [ ] Show the crew and, for each stint, the first and last lap, the number
+  of laps observed and how many count towards the median. Show the median
+  even for a single eligible lap. The ten-clean-lap minimum still applies
+  to the driver ranking. Explain missing flags and unavailable medians.
+- [ ] Provide a beginner's guide, a fictional notebook example and a manual
+  test plan. Check the report offline, on narrow screens, with a keyboard
+  and in print.
+
+Done when readers can find both 007 and 7 without relying on colour, verify
+each stint's median from the example and reproduce the default report by
+omitting the selection.
 
 ## Testing across race weekends
 
@@ -215,6 +223,8 @@ figures with official results, including revised classifications. Cover long
 races, night running, rain, interruptions, qualifying and double-headers.
 Track synthetic tests, archive checks, race-weekend use and reader feedback
 separately. Keep race files and reports made from them out of Git and the site.
+Investigate discrepancies against the source, reproduce confirmed calculation
+errors with fictional data and fix them before building on the affected figures.
 
 ---
 

@@ -185,8 +185,8 @@ Available today:
 Planned for 0.10.0:
 
 - [ ] Choose one or two cars in Python or at the command line and follow them
-  through the offline race report.
-- [ ] See each selected crew and how many laps count towards each stint's pace.
+  through the offline race report
+- [ ] See each selected crew and how many laps count towards each stint's pace
 
 Development continues in 0.x. We aim to test the library over a full season
 across several series. There is no target date for 1.0.0.
