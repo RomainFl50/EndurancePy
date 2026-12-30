@@ -407,6 +407,31 @@ def test_the_whole_address_is_still_requested(portal: _Portal) -> None:
     assert portal.paths == [f"/file?token={_SECRET}"]
 
 
+def _manifest(files: list[str]) -> bytes:
+    children = [{"url": path} for path in files]
+    return json.dumps({"folders": [{"children": children}]}).encode()
+
+
+def _serve_manifest(
+    portal: _Portal,
+    mock_manifests: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    season_id: str,
+) -> None:
+    # Keep settings and the season index synthetic, but cache the changing
+    # season manifest over HTTP just like the classification itself.
+    download_json = client.download_json
+    mock_manifests([])
+    settings = client.download_json
+
+    def local_json(url: str, **kwargs: Any) -> dict[str, Any]:
+        if url.endswith(f"/{season_id}.json"):
+            return download_json(portal.url.replace("/file", "/manifest"))
+        return settings(url, **kwargs)
+
+    monkeypatch.setattr(client, "download_json", local_json)
+
+
 @pytest.mark.parametrize("estimated", [False, True])
 def test_revised_classification_in_usage_guide(
     portal: _Portal,
@@ -424,23 +449,9 @@ def test_revised_classification_in_usage_guide(
         base.replace("04_LE MANS", "05_TEST") + "/23_Analysis_Race.CSV",
     ]
     classification = f"{base}/05_Classification_Race.CSV"
-    # Keep settings and the season index synthetic, but cache the changing
-    # season manifest over HTTP just like the classification itself.
-    download_json = client.download_json
-    mock_manifests([])
-    settings = client.download_json
-
-    def manifest(files: list[str]) -> bytes:
-        children = [{"url": path} for path in files]
-        return json.dumps({"folders": [{"children": children}]}).encode()
-
-    def local_json(url: str, **kwargs: Any) -> dict[str, Any]:
-        if url.endswith(f"/{season_id}.json"):
-            return download_json(portal.url.replace("/file", "/manifest"))
-        return settings(url, **kwargs)
-
-    monkeypatch.setattr(client, "download_json", local_json)
-    initial_manifest = manifest(paths if estimated else [*paths, classification])
+    _serve_manifest(portal, mock_manifests, monkeypatch, season_id)
+    local_json = client.download_json
+    initial_manifest = _manifest(paths if estimated else [*paths, classification])
     portal.manifest = initial_manifest
     laps = (Path(__file__).parent / "fixtures" / "analysis_sample.csv").read_bytes()
     download = client.download
@@ -476,7 +487,7 @@ def test_revised_classification_in_usage_guide(
     if estimated:
         assert original.results["Status"].isna().all()
         assert not season.races()
-        portal.manifest = manifest([*paths, classification])
+        portal.manifest = _manifest([*paths, classification])
     else:
         assert season.races()[4].results.iloc[0]["CarNumber"] == "8"
     initial_hits = 0 if estimated else 1
@@ -511,3 +522,66 @@ def test_revised_classification_in_usage_guide(
         assert season.races()[4].results.iloc[0]["CarNumber"] == "8"
         assert download(portal.url) == portal.replies[0].body
     assert portal.hits == initial_hits + 2
+
+
+@pytest.mark.parametrize("numbered", [False, True])
+def test_second_start_published_after_first_was_cached(
+    portal: _Portal,
+    mock_manifests: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    numbered: bool,
+) -> None:
+    """Follow the double-header instructions with an out-of-date manifest."""
+    season = "08_2018-2019"
+    _serve_manifest(portal, mock_manifests, monkeypatch, season)
+    names = ["Race 1", "Race 2"] if numbered else ["Race", "Race"]
+    folders = [f"201906{day}1500_{name}" for day, name in enumerate(names, 15)]
+    paths = [
+        f"Results/{season}/04_TEST/267_FIA WEC/{folder}/23_Analysis_Race.CSV"
+        for folder in folders
+    ]
+    portal.manifest = _manifest(paths[:1])
+    sample = (Path(__file__).parent / "fixtures" / "analysis_sample.csv").read_bytes()
+    header, *rows = sample.splitlines()
+    complete = False
+
+    def laps(url: str) -> bytes:
+        car = b"7;" if "20190615" in url else b"8;"
+        selected = [row for row in rows if row.startswith(car)]
+        return b"\n".join([header, *(selected if complete else selected[:1])])
+
+    monkeypatch.setattr(client, "download", laps)
+    weekend = ep.get_event(2019, "WEC", 4, season=season)
+    original = weekend.get_session(names[0])
+    original.load()
+    assert original.cars == ["7"]
+    assert len(original.laps) == 1
+
+    complete = True
+    portal.manifest = _manifest(paths)
+    assert weekend.get_sessions()["Session"].tolist() == names[:1]
+    with Cache.disabled():
+        assert weekend.get_sessions()["Session"].tolist() == names
+        if not numbered:
+            with pytest.raises(SessionNotAvailableError, match="ambiguous") as error:
+                weekend.get_race().load()
+            assert all(folder in str(error.value) for folder in folders)
+        keys = names if numbered else folders
+        for key, car in zip(keys, ["7", "8"], strict=True):
+            fresh = weekend.get_session(key)
+            fresh.load()
+            assert fresh.cars == [car]
+            assert len(fresh.laps) > 1
+
+        portal.manifest = _manifest(paths[:1])
+        with pytest.raises(SessionNotAvailableError):
+            weekend.get_session(keys[1]).load()
+        portal.manifest = _manifest(paths)
+
+    Cache.offline_mode(True)
+    assert weekend.get_sessions()["Session"].tolist() == names[:1]
+    monkeypatch.setattr(client, "download", lambda url: pytest.fail("download"))
+    saved = weekend.get_session(names[0])
+    saved.load()
+    assert saved.cars == original.cars == ["7"]
+    assert len(saved.laps) == len(original.laps) == 1
