@@ -9,7 +9,6 @@ Quick start::
 
     import endurancepy as ep
 
-    ep.Cache.enable_cache("./cache")
     session = ep.get_session(2019, "WEC", "Spa", "Race")
     session.load(season="08_2018-2019")   # discover + download automatically
     session.laps, session.results, session.weather_data

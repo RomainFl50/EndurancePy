@@ -170,8 +170,13 @@ def test_quickstart_respects_private_cache(
 
 
 def test_notebooks_are_clean() -> None:
-    for path in _EXAMPLES.glob("*.ipynb"):
-        for cell in json.loads(path.read_text(encoding="utf8"))["cells"]:
+    notebooks = list(_EXAMPLES.glob("*.ipynb"))
+    assert notebooks
+    for path in notebooks:
+        cells = json.loads(path.read_text(encoding="utf8"))["cells"]
+        introduction = "".join(cells[0]["source"])
+        assert "Jupyter" in introduction and "Git" in introduction, path
+        for cell in cells:
             if cell["cell_type"] == "code":
                 assert cell["outputs"] == [] and cell["execution_count"] is None, path
 
@@ -204,7 +209,7 @@ def test_standings_example(
 
 def test_plot_pace_by_class(session: Session, tmp_path: Path) -> None:
     pytest.importorskip("matplotlib")
-    output = _load("plot_pace_by_class").plot(session, tmp_path / "pace.png")
+    output = _load("plot_pace_by_class").plot(session, str(tmp_path / "pace.png"))
     assert output == tmp_path / "pace.png"
     assert output.exists() and output.stat().st_size > 0
 

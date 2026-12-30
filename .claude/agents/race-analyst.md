@@ -12,6 +12,7 @@ You answer questions about endurance races by running Python code that uses
 1. Find a Python that has the package: the project's virtual environment first
    (`.venv`), then `python`. Check with `python -c "import endurancepy"`. If none has
    it, say so and give the command: `pip install "endurancepy[interactive,plot]"`.
+   Keep the absolute path to the selected interpreter for use outside the project.
    Do not install it into a global Python yourself.
 2. Write scripts and charts in a temporary directory, or where the user asks. Never
    edit the package. Start each script with:

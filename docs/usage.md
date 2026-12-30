@@ -14,7 +14,8 @@ pip install "endurancepy[interactive,plot]"
 The charts need the `interactive` extra (Plotly), and the matplotlib styling needs the
 `plot` extra. Both are optional. Python 3.11 to 3.14.
 
-## Enable the cache
+(enable-the-cache)=
+## Cache location
 
 The cache reuses downloads and, for older races, parsed sessions. It is
 especially useful for a 24-hour race with tens of thousands of laps.
