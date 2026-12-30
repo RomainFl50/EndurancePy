@@ -13,6 +13,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   private addresses in file errors, including those supplied by path-like objects.
   Parquet exports are opened locally before being passed to pandas. Use
   `Session.load` for supported HTTP(S) downloads.
+- The quickstart notebook and both pace charts now use all non-pit laps only
+  when the entire session lacks flags. They explain when no green flag was
+  recorded for the selected non-pit laps.
 
 ## [0.9.0] - 2026-12-30
 
