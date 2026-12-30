@@ -19,6 +19,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from endurancepy._local import read_local
 from endurancepy.exceptions import ParsingError
 
 
@@ -62,9 +63,10 @@ def read_alkamel_csv(source: bytes | str | os.PathLike[str]) -> pd.DataFrame:
     trailing fields are padded. Duplicate headers, extra data fields, malformed
     quoting and HTML responses raise ValueError.
     """
-    data = (
-        source if isinstance(source, (bytes, bytearray)) else Path(source).read_bytes()
-    )
+    if isinstance(source, (bytes, bytearray)):
+        data = source
+    else:
+        data = read_local(source, Path.read_bytes)
     if data.startswith((b"\xff\xfe", b"\xfe\xff")):
         text = data.decode("utf-16")
     else:

@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Local lap, classification, weather, entry and export readers now mask likely
+  private addresses in file errors, including those supplied by path-like objects.
+  Parquet exports are opened locally before being passed to pandas. Use
+  `Session.load` for supported HTTP(S) downloads.
+
 ## [0.9.0] - 2026-12-30
 
 ### Added
