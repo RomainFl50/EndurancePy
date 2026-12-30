@@ -19,6 +19,16 @@ required reviewers.
 
 ## Cutting a release
 
+Keep the compatibility baseline fixed throughout development. After a successful
+publication, in the next development branch, run the tests against the previous
+baseline first. From the newly published sources run
+`python tools/public_api.py --snapshot released_api.json` with that release
+installed. Review the differences against `tests/fixtures/released_api.json`
+and the release notes before replacing that fixture. Update the command
+reference in `tests/test_cli_compatibility.py` for newly published options.
+Rerun the compatibility tests. Regenerating the documentation alone never
+updates the baseline.
+
 Before a feature release, run `python tools/check_coverage.py FOLDER` and
 `python tools/check_performance.py`, with a `FOLDER` outside Git, and copy the new table to [`docs/coverage.md`](docs/coverage.md).
 

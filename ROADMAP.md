@@ -198,8 +198,8 @@ How did car 007 compare with car 7? A median based on three green laps can
 tell a different story from one based on a whole stint. The aim is to let
 readers check the lap range and the sample size behind each figure.
 
-- [ ] Check the public API and the default report against the latest release,
-  starting with 0.9.1.
+- [x] Check the public API against the latest release, starting with 0.9.1.
+- [ ] Compare the default report with 0.9.1 when adding car selection.
 - [ ] Let readers choose one or two car numbers in Python and at the command
   line. Keep leading zeros and the current report when no cars are selected.
 - [ ] Highlight the selected cars without changing the field or class benchmarks.

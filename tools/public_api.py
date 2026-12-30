@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import dataclasses
 import inspect
+import json
 import re
 import tomllib
 from collections.abc import Iterable, Mapping
@@ -34,6 +35,7 @@ from endurancepy.standings import POINTS_SYSTEMS
 
 ROOT = Path(__file__).parents[1]
 PAGE = ROOT / "docs/api/guaranteed.md"
+BASELINE = ROOT / "tests/fixtures/released_api.json"
 #: The words that an argument accepts. ``tests/test_public_api.py`` tries each of them.
 VALUES = {
     "Laps.pick_track_status(how=)": ("equals", "contains", "excludes", "any", "none"),
@@ -53,14 +55,14 @@ _INTRO = """\
 
 <!-- Written by tools/public_api.py: do not edit. -->
 
-Everything on this page keeps working until the next major version. The
+The guarantees introduced in 0.9.0 apply to subsequent 0.x releases,
+1.0.0 and every 1.x release. The
 [stability page](../stability.md) gives the rules and what is not covered. This list is
 written from the code, and a test fails when the two differ.
 """
 
 
-def _signature(name: str, obj: Any, *, method: bool = False) -> str:
-    """``name(arguments) -> result``, without the types of the arguments."""
+def _parameters(obj: Any, method: bool) -> list[inspect.Parameter]:
     signature = inspect.signature(obj)
     parameters = list(signature.parameters.values())[1 if method else 0 :]
     # A dataclass builds some defaults for each object: show what it builds.
@@ -69,20 +71,26 @@ def _signature(name: str, obj: Any, *, method: bool = False) -> str:
         for field in (dataclasses.fields(obj) if dataclasses.is_dataclass(obj) else ())
         if field.default_factory is not dataclasses.MISSING
     }
-    bare = [
+    return [
         parameter.replace(
             annotation=inspect.Parameter.empty,
             default=built.get(parameter.name, parameter.default),
         )
         for parameter in parameters
     ]
+
+
+def _signature(name: str, obj: Any, *, method: bool = False) -> str:
+    """``name(arguments) -> result``, without the types of the arguments."""
+    signature = inspect.signature(obj)
+    bare = _parameters(obj, method)
     text = str(
         signature.replace(parameters=bare, return_annotation=inspect.Signature.empty)
     )
     result = signature.return_annotation
     if inspect.isgeneratorfunction(inspect.unwrap(obj)):  # used with ``with``
         text += " -> context manager"
-    elif result is not inspect.Signature.empty and not built:
+    elif result is not inspect.Signature.empty and not dataclasses.is_dataclass(obj):
         text += f" -> {result}"
     return name + text
 
@@ -171,16 +179,21 @@ def _standings_columns() -> Mapping[str, str]:
     return {name: given.get(name, str(table[name].dtype)) for name in table}
 
 
-def _tables() -> list[str]:
-    tables: dict[str, Mapping[str, str]] = {
+def _schemas() -> dict[str, Mapping[str, str]]:
+    return {
         **exports._SCHEMAS,
         "EventSchedule": events._SCHEDULE_DTYPES,
         "Event.get_sessions": events._SESSION_DTYPES,
         "Standings": _standings_columns(),
     }
+
+
+def _tables() -> list[str]:
     notes = {
         "Standings": "\n\nThe first column has the name given to `by`. It and `Class` "
-        "keep the type that they have in the results. `Class`, the rounds `R1`, `R2`… "
+        "keep the type that they have in the results. Conflicting types for a "
+        "column across populated rounds give `object`. Empty rounds supply types "
+        "only if all rounds are empty. `Class`, the rounds `R1`, `R2`… "
         "and `Dropped` are only there when the options ask for them."
     }
     return [
@@ -188,7 +201,7 @@ def _tables() -> list[str]:
         + ",\n".join(f"`{column}` {dtype}" for column, dtype in columns.items())
         + "."
         + notes.get(name, "")
-        for name, columns in tables.items()
+        for name, columns in _schemas().items()
     ]
 
 
@@ -258,6 +271,68 @@ def _extras() -> str:
     return _names(name for name in _project()["optional-dependencies"] if name != "dev")
 
 
+def contract() -> dict[str, Any]:
+    """Machine-readable promises, independent of the wording of the API page."""
+    calls = {}
+    guarantees = set()
+
+    def record(label: str, obj: Any, method: bool = False) -> None:
+        args = []
+        for i, p in enumerate(_parameters(obj, method)):
+            # A new optional parameter must not displace a positional argument.
+            index = str(i) if p.kind <= p.VAR_POSITIONAL else ""
+            args.append(f"{p.kind.name}{index} {p}")
+        calls[label] = args
+
+    hidden = _hidden()
+    for module in (ep, core, plotting):
+        for name in module.__all__:
+            obj = getattr(module, name)
+            label = f"{module.__name__}.{name}"
+            if inspect.isroutine(obj):
+                record(label, obj)
+            elif inspect.isclass(obj):
+                guarantees.add(f"class {label}")
+                for base in obj.__bases__:
+                    if base.__module__.startswith("pandas"):
+                        guarantees.add(f"{label} inherits {base.__name__}")
+                if obj is ep.PointsScheme:
+                    record(label, obj)
+                excluded = hidden.get(name, set())
+                for attr in _attributes(obj):
+                    if attr not in excluded:
+                        guarantees.add(f"{label}.{attr}")
+                for attr, member in vars(obj).items():
+                    if attr.startswith("_") or attr in excluded:
+                        continue
+                    key = f"{label}.{attr}"
+                    if isinstance(member, (classmethod, staticmethod)):
+                        record(f"{type(member).__name__} {key}", getattr(obj, attr))
+                    elif inspect.isfunction(member):
+                        record(key, member, method=True)
+                    else:
+                        guarantees.add(_member(key, member))
+            else:
+                guarantees.add(f"constant {label}")
+    for name, cls in inspect.getmembers(exceptions, inspect.isclass):
+        for base in cls.__mro__[1:]:
+            guarantees.add(f"error {name} inherits {base.__name__}")
+    for table, columns in _schemas().items():
+        guarantees.update(f"{table}.{k}: {v}" for k, v in columns.items())
+    project = _project()
+    values = {
+        **VALUES,
+        "points": [*ep.POINTS_PRESETS, *POINTS_SYSTEMS],
+        "report(sections=)": reporting._SECTIONS,
+        "command": project["scripts"],
+        "extra": project["optional-dependencies"].keys() - {"dev"},
+        "cache": [cache.CACHE_ENV_VAR],
+    }
+    for key, items in values.items():
+        guarantees.update(f"{key}: {value}" for value in items)
+    return {"version": ep.__version__, "calls": calls, "guarantees": sorted(guarantees)}
+
+
 def render() -> str:
     """The whole page."""
     parts = [
@@ -286,5 +361,13 @@ def render() -> str:
 
 
 if __name__ == "__main__":
-    PAGE.write_text(render(), encoding="utf-8", newline="\n")
-    print(PAGE)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--snapshot", type=Path, help="write a new release reference")
+    destination = parser.parse_args().snapshot
+    if destination:
+        with destination.open("x", encoding="utf-8", newline="\n") as out:
+            json.dump(contract(), out, indent=2, ensure_ascii=False)
+            out.write("\n")
+    else:
+        PAGE.write_text(render(), encoding="utf-8", newline="\n")
+        print(PAGE)
