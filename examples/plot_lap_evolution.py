@@ -11,13 +11,14 @@ are available, keep only laps with a green flag at the line. No CSV needed.
 from __future__ import annotations
 
 from pathlib import Path
+from tempfile import mkdtemp
 
 import endurancepy as ep
 from endurancepy import plotting
 from endurancepy.core import Session
 
 
-def plot(session: Session, output: str | Path = "lap_evolution.png") -> Path:
+def plot(session: Session, output: str | Path | None = None) -> Path:
     """Render the lap-time evolution scatter for a loaded session."""
     from matplotlib.backends.backend_agg import FigureCanvasAgg
     from matplotlib.figure import Figure
@@ -64,6 +65,10 @@ def plot(session: Session, output: str | Path = "lap_evolution.png") -> Path:
     if seen:
         ax.legend()
 
+    if output is None:
+        folder = Path.home() / ".endurancepy" / "examples"
+        folder.mkdir(parents=True, exist_ok=True)
+        output = Path(mkdtemp(dir=folder, prefix="run-")) / "lap_evolution.png"
     output = Path(output)
     fig.savefig(output, dpi=120, bbox_inches="tight")
     return output
@@ -71,8 +76,6 @@ def plot(session: Session, output: str | Path = "lap_evolution.png") -> Path:
 
 def main() -> None:
     ep.set_log_level("INFO")  # show discovery/download progress on stderr
-    Path("./endurancepy-cache").mkdir(exist_ok=True)
-    ep.Cache.enable_cache("./endurancepy-cache")
     session = ep.get_session(2019, "WEC", "Spa", "Race")
     session.load(season="08_2018-2019")
     print("Saved", plot(session))

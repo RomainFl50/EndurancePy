@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The examples use the library's default cache instead of creating one in the
+  working directory. Each chart script prints the path to a fresh PNG or HTML
+  file under `~/.endurancepy/examples/` unless you supply a path to `plot`.
 - Local lap, classification, weather, entry and export readers now mask likely
   private addresses in file errors, including those supplied by path-like objects.
   Parquet exports are opened locally before being passed to pandas. Use

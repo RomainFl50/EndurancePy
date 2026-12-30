@@ -10,8 +10,6 @@ on-disk cache avoids re-downloading; no Al Kamel data ships with the project.
 
 from __future__ import annotations
 
-from pathlib import Path
-
 import endurancepy as ep
 from endurancepy.core import Session
 
@@ -37,8 +35,6 @@ def summarise(session: Session) -> None:
 
 def main() -> None:
     ep.set_log_level("INFO")  # show discovery/download progress on stderr
-    Path("./endurancepy-cache").mkdir(exist_ok=True)
-    ep.Cache.enable_cache("./endurancepy-cache")
 
     # 2019 WEC 6 Hours of Spa-Francorchamps (season id "08_2018-2019").
     session = ep.get_session(2019, "WEC", "Spa", "Race")

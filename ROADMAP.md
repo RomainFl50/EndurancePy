@@ -55,7 +55,9 @@ track that does not hold up 1.0.0.
 - [x] Cover relative addresses with query parameters in existing directories.
 - [x] Distinguish missing flags from a session without green laps in pace examples.
 - [x] Explain how to read a revised classification and check season completeness.
-- [ ] Keep example caches and generated reports outside the checkout by default.
+- [x] Use the user cache and save example charts outside the checkout by default.
+  Document how to keep reports private when using the CLI, which still writes
+  to the current directory by default.
 
 ---
 

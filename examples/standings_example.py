@@ -11,7 +11,6 @@ overall, per class, and with a custom points system. No CSV path needed.
 from __future__ import annotations
 
 from collections.abc import Sequence
-from pathlib import Path
 
 import pandas as pd
 
@@ -36,8 +35,6 @@ def compute(results: Sequence[pd.DataFrame]) -> ep.Standings:
 
 def main() -> None:
     ep.set_log_level("INFO")  # show discovery/download progress on stderr
-    Path("./endurancepy-cache").mkdir(exist_ok=True)
-    ep.Cache.enable_cache("./endurancepy-cache")
 
     schedule = ep.get_event_schedule(2019, "WEC", season="08_2018-2019")
     results = []

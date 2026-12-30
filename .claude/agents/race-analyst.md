@@ -12,21 +12,21 @@ You answer questions about endurance races by running Python code that uses
 1. Find a Python that has the package: the project's virtual environment first
    (`.venv`), then `python`. Check with `python -c "import endurancepy"`. If none has
    it, say so and give the command: `pip install "endurancepy[interactive,plot]"`.
+   Keep the absolute path to the selected interpreter for use outside the project.
    Do not install it into a global Python yourself.
 2. Write scripts and charts in a temporary directory, or where the user asks. Never
    edit the package. Start each script with:
 
 ```python
-from pathlib import Path
-
 import endurancepy as ep
 
-Path("endurancepy-cache").mkdir(exist_ok=True)
-ep.Cache.enable_cache("endurancepy-cache")  # reuse one cache: downloads are slow
 ep.set_log_level("WARNING")  # says why a table is empty or incomplete
 ```
 
-Run scripts from the project root so that they share this cache.
+Run scripts and report commands from a private folder outside Git. Relative
+output paths use the current folder. The default cache is shared across runs
+in `~/.cache/endurancepy`. If `ENDURANCEPY_CACHE` is set, check that it points
+to a private location outside Git before loading data.
 
 ## Load
 

@@ -61,6 +61,126 @@ def session(
     return loaded
 
 
+@pytest.mark.parametrize(
+    "name",
+    [
+        "quickstart",
+        "lap_analysis",
+        "schedule_example",
+        "standings_example",
+        "plot_pace_by_class",
+        "plot_lap_evolution",
+        "plot_strategy",
+        "plot_race_trace",
+        "quickstart.ipynb",
+        "test_plan_0_4_0.ipynb",
+    ],
+)
+def test_example_files_stay_private(
+    name: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    mock_manifests: Any,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    home = tmp_path / "private home"
+    project = home / "EndurancePy"
+    project.mkdir(parents=True)
+    monkeypatch.chdir(project)
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: home))
+    monkeypatch.delenv("ENDURANCEPY_CACHE", raising=False)
+    monkeypatch.setattr(ep, "set_log_level", lambda *args: None)
+    monkeypatch.setattr("endurancepy.alkamel.client.download", _fake_download)
+    events = [
+        "01_SILVERSTONE",
+        "02_FUJI",
+        "03_SHANGHAI",
+        "04_LE MANS",
+        "07_SPA FRANCORCHAMPS",
+    ]
+    paths = [
+        path.replace("07_SPA FRANCORCHAMPS", event)
+        for path in _PATHS
+        for event in events
+    ]
+    mock_manifests(paths)
+
+    if name.endswith(".ipynb"):
+        cells = json.loads((_EXAMPLES / name).read_text(encoding="utf8"))["cells"]
+        setup = next(c for c in cells if c["cell_type"] == "code")
+        exec("".join(setup["source"]), {})
+        ep.get_session(2019, "WEC", "Spa", "Race").load(season="08_2018-2019")
+    else:
+        if name == "schedule_example":
+            mock_manifests(
+                [p.replace("08_2018-2019", "09_2019-2020") for p in paths],
+                seasons=("09_2019-2020",),
+            )
+        if name.startswith("plot_"):
+            pytest.importorskip(
+                "plotly"
+                if name in ("plot_strategy", "plot_race_trace")
+                else "matplotlib"
+            )
+        script = _load(name)
+        script.main()
+        if name.startswith("plot_"):
+            first = Path(capsys.readouterr().out.strip().removeprefix("Saved "))
+            assert first.parent.parent == home / ".endurancepy" / "examples"
+            assert first.stat().st_size > 0
+            first.write_bytes(b"keep me")
+            script.main()
+            second = Path(capsys.readouterr().out.strip().removeprefix("Saved "))
+            assert second.parent.parent == first.parent.parent
+            assert second.stat().st_size > 0
+            assert second != first and first.read_bytes() == b"keep me"
+
+    assert not list(project.iterdir())
+    assert list((home / ".cache" / "endurancepy").rglob("*.parquet"))
+
+
+@pytest.mark.parametrize("configured", [False, True])
+def test_quickstart_respects_private_cache(
+    configured: bool,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    mock_manifests: Any,
+) -> None:
+    project = tmp_path / "checkout"
+    project.mkdir()
+    monkeypatch.chdir(project)
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path))
+    monkeypatch.setattr(ep, "set_log_level", lambda *args: None)
+    monkeypatch.setattr("endurancepy.alkamel.client.download", _fake_download)
+    mock_manifests(_PATHS)
+    env_cache = tmp_path / "environment cache"
+    monkeypatch.setenv("ENDURANCEPY_CACHE", str(env_cache))
+    expected = env_cache
+    if configured:
+        expected = tmp_path / "notebook cache"
+        expected.mkdir()
+        Cache.enable_cache(expected)
+
+    _load("quickstart").main()
+    assert list(expected.rglob("*.parquet"))
+    assert not list(project.iterdir())
+    assert not (tmp_path / ".cache" / "endurancepy").exists()
+    if configured:
+        assert not env_cache.exists()
+
+
+def test_notebooks_are_clean() -> None:
+    notebooks = list(_EXAMPLES.glob("*.ipynb"))
+    assert notebooks
+    for path in notebooks:
+        cells = json.loads(path.read_text(encoding="utf8"))["cells"]
+        introduction = "".join(cells[0]["source"])
+        assert "Jupyter" in introduction and "Git" in introduction, path
+        for cell in cells:
+            if cell["cell_type"] == "code":
+                assert cell["outputs"] == [] and cell["execution_count"] is None, path
+
+
 def test_examples_import() -> None:
     # Importing exercises top-level code of every example (incl. network-only ones)
     for name in ("quickstart", "schedule_example", "lap_analysis"):
@@ -89,7 +209,8 @@ def test_standings_example(
 
 def test_plot_pace_by_class(session: Session, tmp_path: Path) -> None:
     pytest.importorskip("matplotlib")
-    output = _load("plot_pace_by_class").plot(session, tmp_path / "pace.png")
+    output = _load("plot_pace_by_class").plot(session, str(tmp_path / "pace.png"))
+    assert output == tmp_path / "pace.png"
     assert output.exists() and output.stat().st_size > 0
 
 
@@ -107,22 +228,32 @@ def test_plot_pace_by_class_without_track_status(
 def test_plot_lap_evolution(session: Session, tmp_path: Path) -> None:
     pytest.importorskip("matplotlib")
     output = _load("plot_lap_evolution").plot(session, tmp_path / "evo.png")
+    assert output == tmp_path / "evo.png"
     assert output.exists() and output.stat().st_size > 0
 
 
 def test_plot_strategy(session: Session, tmp_path: Path) -> None:
     pytest.importorskip("plotly")
     output = _load("plot_strategy").plot(session, tmp_path / "strategy.html")
+    assert output == tmp_path / "strategy.html"
     assert output.exists() and output.stat().st_size > 0
 
 
 def test_plot_race_trace(session: Session, tmp_path: Path) -> None:
     pytest.importorskip("plotly")
     output = _load("plot_race_trace").plot(session, tmp_path / "trace.html")
+    assert output == tmp_path / "trace.html"
     assert output.exists() and output.stat().st_size > 0
 
 
-def test_season_example(monkeypatch: pytest.MonkeyPatch, mock_manifests: Any) -> None:
+def test_season_example(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mock_manifests: Any
+) -> None:
+    project = tmp_path / "checkout"
+    project.mkdir()
+    monkeypatch.chdir(project)
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path))
+    monkeypatch.delenv("ENDURANCEPY_CACHE", raising=False)
     paths = [
         f"Results/13_2024/{event}/267_FIA WEC/202406011200_{label}/Classification.CSV"
         for event, pole in [
@@ -143,6 +274,7 @@ def test_season_example(monkeypatch: pytest.MonkeyPatch, mock_manifests: Any) ->
     table = _load("season_example").lmgt3()
     assert table.CarNumber.tolist() == ["2", "1"]
     assert table.Points.tolist() == [78, 75]
+    assert not list(project.iterdir())
 
 
 @pytest.mark.parametrize(

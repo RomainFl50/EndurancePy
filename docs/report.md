@@ -16,6 +16,9 @@ pip install "endurancepy[interactive]"
 
 ## From the command line
 
+Run these commands from a **private folder outside Git**. By default the
+report goes in the current folder. Use `--output` to choose another location.
+
 ```bash
 endurancepy report 2024 WEC "Le Mans"
 ```
@@ -32,7 +35,7 @@ use [Python with local files](#from-python).
 
 ```bash
 endurancepy report 2024 WEC "Le Mans" -o short.html --sections results,pace
-endurancepy report 2019 WEC Spa --season 08_2018-2019 --cache ./cache --overwrite
+endurancepy report 2019 WEC Spa --season 08_2018-2019
 ```
 
 | Option | Effect |
@@ -72,6 +75,9 @@ installed version. If the command is outside your PATH, replace `endurancepy`
 with `python -m endurancepy`.
 
 ## From Python
+
+The file names below are relative to the current working directory. Start
+Python in a private folder outside Git or pass absolute paths to `ep.report`.
 
 ```python
 import endurancepy as ep

@@ -41,8 +41,21 @@ python examples/plot_race_trace.py
 
 Each example uses a known season id (e.g. `08_2018-2019`); edit the
 `get_session(...)` / `get_event_schedule(...)` calls to target another
-series/season/event. The on-disk cache (`ep.Cache.enable_cache(...)`) means a
-session is only downloaded and parsed once.
+series/season/event.
+
+## Where the files go
+
+The scripts and quickstart notebook use the library's cache in
+`~/.cache/endurancepy` by default. If you set `ENDURANCEPY_CACHE` or already
+configured the cache in your notebook, choose a private location outside Git.
+
+Each chart script prints the full path of its PNG or HTML file. Each run
+creates a new folder under `~/.endurancepy/examples/` in your home directory.
+You can also pass a file path to the script's `plot` function. An explicit
+path can overwrite an existing file.
+
+Keep downloaded files and generated charts private. Run notebooks on a copy
+outside the checkout so that saving a notebook with results keeps them out of Git.
 
 > Please respect the portals' terms of service; no Al Kamel data ships with the
 > project. (CI runs these examples offline by faking the download layer.)

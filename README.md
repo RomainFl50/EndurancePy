@@ -96,12 +96,7 @@ The API mirrors FastF1, with an added **series** axis (several championships
 coexist). `load()` finds and downloads the public files; the cache keeps them.
 
 ```python
-from pathlib import Path
-
 import endurancepy as ep
-
-Path("endurancepy-cache").mkdir(exist_ok=True)
-ep.Cache.enable_cache("endurancepy-cache")
 
 session = ep.get_session(2025, series="WEC", event="Spa", session="Race")
 session.load()  # or load(source="23_Analysis_Race.CSV") for a local file
@@ -128,6 +123,9 @@ session.track_status  # green / FCY / SC / code 60 / red
 
 Use [`export` and `read_export`](https://romainfl50.github.io/EndurancePy/exports.html) to save and reload session
 and analysis tables locally as CSV or Parquet for personal and research use.
+
+Run the following examples from a **private folder outside Git**. They save
+reports in the current folder.
 
 `ep.report(session, "race.html")` writes a [race report](https://romainfl50.github.io/EndurancePy/report.html): results, race
 story, gaps, strategy, stops and pace in one file that opens without a network. It

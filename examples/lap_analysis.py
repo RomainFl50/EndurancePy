@@ -11,8 +11,6 @@ classification. No CSV path needed.
 
 from __future__ import annotations
 
-from pathlib import Path
-
 import pandas as pd
 
 import endurancepy as ep
@@ -82,8 +80,6 @@ def analyse(session: Session) -> Laps:
 
 def main() -> None:
     ep.set_log_level("INFO")  # show discovery/download progress on stderr
-    Path("./endurancepy-cache").mkdir(exist_ok=True)
-    ep.Cache.enable_cache("./endurancepy-cache")
     session = ep.get_session(2019, "WEC", "Spa", "Race")
     session.load(season="08_2018-2019")
     analyse(session)
