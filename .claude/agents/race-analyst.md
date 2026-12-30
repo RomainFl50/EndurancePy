@@ -17,16 +17,15 @@ You answer questions about endurance races by running Python code that uses
    edit the package. Start each script with:
 
 ```python
-from pathlib import Path
-
 import endurancepy as ep
 
-Path("endurancepy-cache").mkdir(exist_ok=True)
-ep.Cache.enable_cache("endurancepy-cache")  # reuse one cache: downloads are slow
 ep.set_log_level("WARNING")  # says why a table is empty or incomplete
 ```
 
-Run scripts from the project root so that they share this cache.
+Run scripts and report commands from a private folder outside Git. Relative
+output paths use the current folder. The default cache is shared across runs
+in `~/.cache/endurancepy`. If `ENDURANCEPY_CACHE` is set, check that it points
+to a private location outside Git before loading data.
 
 ## Load
 
