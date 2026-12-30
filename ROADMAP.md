@@ -54,7 +54,7 @@ track that does not hold up 1.0.0.
 - [x] Protect private addresses in local readers' file errors.
 - [x] Cover relative addresses with query parameters in existing directories.
 - [x] Distinguish missing flags from a session without green laps in pace examples.
-- [ ] Explain how to read a revised classification and check season completeness.
+- [x] Explain how to read a revised classification and check season completeness.
 - [ ] Keep example caches and generated reports outside the checkout by default.
 
 ---

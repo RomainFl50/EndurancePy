@@ -16,8 +16,8 @@ The charts need the `interactive` extra (Plotly), and the matplotlib styling nee
 
 ## Enable the cache
 
-The cache stores downloads and parsed sessions, so a session is only fetched and
-parsed once. It is strongly recommended (a 24h race is tens of thousands of laps).
+The cache reuses downloads and, for older races, parsed sessions. It is
+especially useful for a 24-hour race with tens of thousands of laps.
 
 ```python
 import endurancepy as ep
@@ -42,7 +42,7 @@ session.load()
 ```
 
 `load()` finds the files on the public portal, downloads and parses them. Later
-calls read the cache, and give the same laps, classification and weather.
+calls can reuse the tables already in memory or on disk.
 
 Event names are those people use (`"COTA"`, `"Spa"`, `"6 Hours of Fuji"`), a round
 number or a folder name. A folder name such as `"02_IMOLA"` is exact: it never stands
@@ -60,23 +60,84 @@ A season belongs to the year it starts in: `ep.get_event_schedule(2018, "WEC")` 
 the 2018-2019 superseason. For its 2019 races, name the season:
 
 ```python
-session = ep.get_session(2019, "WEC", "Le Mans", "Race")
-session.load(season="08_2018-2019")
+weekend = ep.get_event(2019, "WEC", "Le Mans", season="08_2018-2019")
+session = weekend.get_race()
+session.load()
 ```
 
 ### A race in progress
 
-A session that started less than 3 days ago is never kept parsed, so an
-incomplete race cannot stay in the cache for good. Downloads are still reused for
-12 hours. To read the very latest files before that:
+An open session can keep its original results even after a correction. Parsed
+sessions less than three days old are not saved to disk, but downloads can still
+be reused for 12 hours. To check for a new publication, create a **new session**
+with caching disabled. The event above remembers the season ID even though
+this race took place in the second calendar year.
 
 ```python
 with ep.Cache.disabled():
-    session.load()
+    fresh = weekend.get_race()
+    fresh.load()
+
+print(fresh.results[["Position", "CarNumber"]].head())
 ```
 
-Results corrected later than that (an appeal, for example) need
-`ep.Cache.clear_cache(deep=True)`, which empties the cache.
+Use `fresh` for the new analysis. This one-off read leaves the open session
+and its cached copy unchanged. During a race, results can still be estimated
+from laps if no classification is available.
+
+For a season, create a new calendar inside the same kind of block. An existing
+season reuses successful rounds. Request only published classifications and
+check the loaded rounds before calculating points.
+
+```python
+with ep.Cache.disabled():
+    updated = ep.get_season(2018, "WEC", season="08_2018-2019")
+    updated.load(laps=False)
+
+loaded = updated.races()
+scheduled = updated.schedule["RoundNumber"].dropna().astype(int)
+missing = sorted(set(scheduled) - set(loaded))
+print("Loaded rounds", sorted(loaded))
+print("Rounds to check", missing)
+```
+
+Compare the loaded rounds with the **official calendar**. The archive only
+lists events with published files. A round missing from the archive will
+also be absent from `missing`. This example looks for sessions called `Race`
+and skips unnumbered events in the comparison. Check for tests, double
+headers and unreadable classifications. A loaded classification can be an
+interim result during the race or change after an appeal.
+
+For a double header, keep caching disabled while listing sessions with
+`weekend.get_sessions()` and loading **both starts** separately with `load()`.
+A saved session called `Race` can still point to the
+first start if it was the only one listed when you loaded it. For numbered
+races, select each one explicitly with `weekend.get_session("Race 1")` and
+`weekend.get_session("Race 2")`. If both are called `Race`, loading that name
+without the cache lists the two dated identifiers in the ambiguity error.
+Pass each full identifier to `weekend.get_session(...)` and load the sessions
+separately. A calendar round number alone cannot distinguish the two starts.
+
+To reopen the earlier saved copy offline, use the **original cache directory**
+and the event from the first example. If you switched directories, pass the
+original path to `ep.Cache.enable_cache` before running this block. This can
+show the **old** classification.
+Without a saved parsed session, offline loading depends on the cached
+downloads. It can fail if any are missing or have expired after 12 hours.
+
+```python
+was_offline = ep.Cache.is_offline()
+ep.Cache.offline_mode(True)
+try:
+    saved = weekend.get_race()
+    saved.load()
+finally:
+    ep.Cache.offline_mode(was_offline)
+```
+
+To keep a new copy as well, enable caching in a new, empty directory and load
+a new session online. Alternatively, `ep.Cache.clear_cache(deep=True)` removes
+**all** parsed sessions and downloads in the active cache before you reload.
 
 ### Local files
 
