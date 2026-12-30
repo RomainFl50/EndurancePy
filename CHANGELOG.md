@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Updated the roadmap for continued 0.x development and the planned
+  personalised race report.
+
 ## [0.9.1] - 2026-12-30
 
 The [examples and notebooks](https://github.com/RomainFl50/EndurancePy/tree/v0.9.1/examples)
