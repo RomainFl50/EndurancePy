@@ -15,6 +15,7 @@ import pytest
 import endurancepy as ep
 import reference
 from endurancepy import exports
+from endurancepy._types import restore_parquet_strings
 from endurancepy.core import SessionResults
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -355,6 +356,27 @@ def test_nullable_string_storage(path, storage):
     ep.export(frame, path)
     frame["Crew"] = frame["Crew"].astype("string")
     pd.testing.assert_frame_equal(ep.read_export(path), frame)
+
+
+def test_restore_inferred_strings_leaves_other_types_alone():
+    values = ["007", "", None]
+    inferred = pd.Series(values)
+    if not isinstance(inferred.dtype, pd.StringDtype):
+        if not hasattr(getattr(pd.options, "future", None), "infer_string"):
+            pytest.skip("pandas has no optional string inference")
+        with pd.option_context("future.infer_string", True):
+            inferred = pd.Series(values)
+    frame = pd.DataFrame(
+        {
+            "text": inferred,
+            "number": [1, 2, 3],
+            "object": pd.Series(values, dtype=object),
+        }
+    )
+    expected = frame.copy()
+    expected["text"] = pd.Series(values, dtype="string")
+    restore_parquet_strings(frame)
+    pd.testing.assert_frame_equal(frame, expected)
 
 
 def test_parquet_nullable_text_from_other_storage(tmp_path):

@@ -19,7 +19,7 @@ def restore_parquet_strings(table: pd.DataFrame) -> None:
 
     Older PyArrow versions can return pandas' inferred string dtype (NaN)
     instead of the original nullable strings (pd.NA). This also happens on
-    pandas 2 with future.infer_string. Leave non-string dtypes for validation.
+    pandas 2.3.3 with future.infer_string. Leave non-string dtypes for validation.
     """
     for column, dtype in table.dtypes.items():
         if isinstance(dtype, pd.StringDtype) and dtype.na_value is not pd.NA:
