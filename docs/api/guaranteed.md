@@ -2,7 +2,8 @@
 
 <!-- Written by tools/public_api.py: do not edit. -->
 
-Everything on this page keeps working until the next major version. The
+The guarantees introduced in 0.9.0 apply to subsequent 0.x releases,
+1.0.0 and every 1.x release. The
 [stability page](../stability.md) gives the rules and what is not covered. This list is
 written from the code, and a test fails when the two differ.
 
@@ -714,4 +715,4 @@ A title is the `kind` of the table in [`export`](../exports.md#supported-tables)
 `Dropped` float64,
 `Position` int64.
 
-The first column has the name given to `by`. It and `Class` keep the type that they have in the results. `Class`, the rounds `R1`, `R2`… and `Dropped` are only there when the options ask for them.
+The first column has the name given to `by`. It and `Class` keep the type that they have in the results. Conflicting types for a column across populated rounds give `object`. Empty rounds supply types only if all rounds are empty. `Class`, the rounds `R1`, `R2`… and `Dropped` are only there when the options ask for them.

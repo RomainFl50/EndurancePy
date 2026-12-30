@@ -5,7 +5,9 @@ for endurance racing (WEC, ELMS, Asian Le Mans Series, Le Mans Cup, IMSA) what
 [FastF1](https://github.com/theOehrly/Fast-F1) did for Formula 1, and it is very
 much a community effort.
 
-The project is in **alpha**: the package is usable, and its API can still change. Bug reports with a series, a season and an event are especially
+The project is in **alpha**. Changes must preserve the
+[public API guarantees](docs/stability.md) introduced in 0.9.0.
+Bug reports with a series, a season and an event are especially
 useful, because file formats differ between them.
 
 By participating, you agree to abide by our

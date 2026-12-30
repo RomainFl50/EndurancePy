@@ -1,7 +1,7 @@
 # Stability
 
-EndurancePy follows [Semantic Versioning](https://semver.org/). The API was frozen in
-0.9.0: what it guarantees stays in 1.0.0 and in every 1.x version.
+EndurancePy follows [Semantic Versioning](https://semver.org/). The guarantees
+introduced in 0.9.0 apply to subsequent 0.x releases, 1.0.0 and every 1.x release.
 
 ## What is guaranteed
 
@@ -39,7 +39,8 @@ number of columns. To create a session, an event or a season, use the `get_` fun
 1. A minor version announces it. The old name still works, and shows a `FutureWarning`
    that gives the replacement. Columns and extras cannot show a warning, so they are
    announced in the documentation and in the "Deprecated" section of the release notes.
-2. The next **major** version removes it, and its migration guide says what to do.
+2. A **major** version can remove it once the guarantee above expires, at the
+   earliest in 2.0.0. Its migration guide explains how to update existing code.
 
 Nothing on the list is removed or renamed in a minor or patch version. The only exception
 would be a security problem with no other solution.

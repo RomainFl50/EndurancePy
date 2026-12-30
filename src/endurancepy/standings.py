@@ -200,6 +200,21 @@ def _best_entries(entries: list[tuple[Any, ...]]) -> list[tuple[Any, ...]]:
     return list(best.values())
 
 
+def _sort_key(values: pd.Series) -> pd.Series:
+    """Rank object keys without pandas promoting mixed numbers to float."""
+    if pd.api.types.infer_dtype(values) not in {"mixed-integer", "mixed-integer-float"}:
+        return values
+    # Match pandas' numeric-before-string ordering with Python's exact
+    # int/float comparisons, including scalars from nullable numeric columns.
+    labels = values.tolist()
+    if not all(isinstance(x, int | float | str) for x in labels):
+        # Retain pandas' inferred ordering for other kinds of identifiers.
+        return pd.Series(labels, index=values.index)
+    ordered = sorted(set(labels), key=lambda x: (isinstance(x, str), x))
+    ranks = {label: rank for rank, label in enumerate(ordered)}
+    return pd.Series([ranks[label] for label in labels], index=values.index, dtype=int)
+
+
 def compute_standings(
     results: Iterable[pd.DataFrame],
     *,
@@ -216,6 +231,10 @@ def compute_standings(
     or position-to-points dict. Legacy calls retain their original columns.
     A scheme, round_names or use_source_points adds gross scores R1, R2, ...
     in input order. Missing rounds count as zero when dropping scores.
+
+    The entrant and class columns keep their input dtypes. For each column,
+    conflicting dtypes across populated rounds give an object column. Empty
+    rounds supply the dtypes only when all rounds are empty.
 
     Use per_class for class positions and bonuses. Supply round_names in the
     same order as results or include EventName. Unnamed rounds use the
@@ -237,6 +256,9 @@ def compute_standings(
     detail = configured or round_names is not None or use_source_points
     position_column = "PositionInClass" if per_class else "Position"
     aggregate: dict[tuple[Any, Any], dict[str, Any]] = {}
+    key_columns = [by, *(["Class"] if per_class else [])]
+    key_types: dict[str, Any] = {}
+    empty_types: dict[str, Any] = {}
     rounds: list[str] = []
     for i, result in enumerate(results):
         if round_names is not None and i >= len(round_names):
@@ -250,6 +272,12 @@ def compute_standings(
             name = _event_name(result)
         column = f"R{i + 1}"
         rounds.append(column)
+        types = key_types if len(result) else empty_types
+        for key in key_columns:
+            if key in result:
+                dtype = result[key].dtype
+                if types.setdefault(key, dtype) != dtype:
+                    types[key] = object
         if len(result) == 0:
             continue
         if by not in result:
@@ -298,7 +326,7 @@ def compute_standings(
         for entrant, class_name, position, score in entries:
             record = aggregate.setdefault(
                 (entrant, class_name),
-                {"Wins": 0, "Events": 0, "Class": class_name},
+                {"Wins": 0, "Events": 0},
             )
             record[column] = record.get(column, 0.0) + score
             record["Events"] += 1
@@ -311,8 +339,7 @@ def compute_standings(
     if round_names is not None and len(rounds) != len(round_names):
         raise ValueError("round_names must match the number of results")
 
-    rows = []
-    for (entrant, _class), record in aggregate.items():
+    for record in aggregate.values():
         scores_by_round = [record.get(col, 0.0) for col in rounds]
         dropped = sum(sorted(scores_by_round)[: scheme.drop]) if scheme.drop else 0
         record["Points"] = sum(scores_by_round) - dropped
@@ -323,27 +350,39 @@ def compute_standings(
             places = tuple(sorted(p for p, _ in finishes)) + (float("inf"),)
             earliest = min(finishes)[1] if finishes else 0
             record["_countback"] = (places, earliest)
-        rows.append({**record, by: entrant})
 
-    columns = [by, *(["Class"] if per_class else []), "Points", "Wins", "Events"]
+    columns = ["Points", "Wins", "Events"]
     if detail:
         columns.extend(rounds)
         if scheme.drop:
             columns.append("Dropped")
     if scheme.countback:
         columns.append("_countback")
-    frame = pd.DataFrame(rows, columns=columns)
+    frame = pd.DataFrame(list(aggregate.values()), columns=columns)
+    # Keep keys out of DataFrame inference. Even a temporary float conversion
+    # loses integer identifiers above 2**53. Sort by label before restoring
+    # categorical metadata so category order never changes a tie-break.
+    for index, key in enumerate(key_columns):
+        # NumPy scalar equality can round large integers when filtering an
+        # object column against a float. Use Python scalars before sorting.
+        labels = [
+            x.item()
+            if isinstance(x, np.number) and not isinstance(x, np.timedelta64)
+            else x
+            for x in (pair[index] for pair in aggregate)
+        ]
+        frame.insert(index, key, pd.Series(labels, dtype=object))
     if detail:
         floats = [*rounds, "Dropped"] if scheme.drop else rounds
         frame[floats] = frame[floats].fillna(0.0).astype("float64")
     if scheme.countback:
         frame = frame.sort_values(
-            ["Points", "_countback", by], ascending=[False, True, True]
+            ["Points", "_countback", by], ascending=[False, True, True], key=_sort_key
         )
         del frame["_countback"]
     else:
         frame = frame.sort_values(
-            ["Points", "Wins", by], ascending=[False, False, True]
+            ["Points", "Wins", by], ascending=[False, False, True], key=_sort_key
         )
     frame = frame.reset_index(drop=True)
     if per_class:
@@ -351,5 +390,12 @@ def compute_standings(
     else:
         frame["Position"] = frame.index + 1
 
-    frame = frame.astype({"Points": "float64", "Wins": "int64", "Events": "int64"})
+    frame = frame.astype(
+        {
+            **(key_types or empty_types),
+            "Points": "float64",
+            "Wins": "int64",
+            "Events": "int64",
+        }
+    )
     return Standings(frame)

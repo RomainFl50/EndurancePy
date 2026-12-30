@@ -206,3 +206,85 @@ def test_empty_round_and_earliest_finish_countback() -> None:
     result = compute_standings(races, points="wec_2024")
     assert result.R1.tolist() == [0, 0]
     assert result.CarNumber.tolist() == ["2", "1"]
+
+
+@pytest.mark.parametrize("empty", [False, True])
+@pytest.mark.parametrize("dtype", ["string", "Int64", "category"])
+def test_standings_preserve_key_dtypes(dtype: str, empty: bool) -> None:
+    entrants = pd.Series(["2", "1"], dtype=dtype)
+    if dtype == "category":
+        entrants = entrants.cat.set_categories(["2", "1", "3"], ordered=True)
+    race = pd.DataFrame(
+        {
+            "Manufacturer": entrants,
+            "Class": pd.Categorical(["GT", "GT"], categories=["P", "GT"]),
+            "PositionInClass": [1, 1],
+        }
+    )
+    if empty:
+        race = race.iloc[:0]
+    table = compute_standings(
+        iter([pd.DataFrame(), race]), by="Manufacturer", per_class=True
+    )
+    assert isinstance(table, Standings)
+    assert table.Manufacturer.dtype == entrants.dtype
+    assert table.Class.dtype == race.Class.dtype
+    assert table.Manufacturer.tolist() == race.Manufacturer.tolist()[::-1]
+    assert table.Position.tolist() == ([] if empty else [1, 2])
+
+
+@pytest.mark.parametrize("points", [None, "wec_2024"])
+def test_mixed_keys_keep_exact_values_and_tie_order(points: str | None) -> None:
+    large = 2**53 + 1
+    lower = float(2**53)
+    rounds = [
+        pd.DataFrame({"CarNumber": [value], "Class": [value]}).convert_dtypes(
+            convert_integer=isinstance(value, int)
+        )
+        for value in (large, lower, "7", 7)
+    ]
+    table = compute_standings(rounds, per_class=True, points=points)
+    for key in ("CarNumber", "Class"):
+        assert table[key].dtype == object
+        assert table[key].tolist() == [7, lower, large, "7"]
+        assert int(table[key].iloc[2]) == large
+        assert table[key].iloc[1] != table[key].iloc[2]
+        assert (table[key] == lower).tolist() == [False, True, False, False]
+    assert table.Position.tolist() == [1, 1, 1, 1]
+
+
+def test_empty_round_does_not_override_present_keys() -> None:
+    race = _round({"7": 1}).astype({"CarNumber": "string", "Class": "string"})
+    table = compute_standings([_round({}), race], per_class=True)
+    assert table.CarNumber.dtype == race.CarNumber.dtype
+    assert table.Class.dtype == race.Class.dtype
+    assert table.Points.tolist() == [25.0]
+
+
+def test_object_keys_keep_pandas_numeric_order() -> None:
+    race = pd.DataFrame({"CarNumber": pd.Series([2 + 1j, 1], dtype=object)})
+    table = compute_standings([race])
+    assert table.CarNumber.tolist() == [1, 2 + 1j]
+    assert table.CarNumber.dtype == object
+
+
+def test_empty_standings_without_schema() -> None:
+    table = compute_standings([], per_class=True)
+    assert table.empty
+    assert table.CarNumber.dtype == table.Class.dtype == object
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+def test_mixed_numeric_keys_do_not_round_before_sorting(reverse: bool) -> None:
+    large = 2**53 + 1
+    lower = float(2**53)
+    rounds = [
+        pd.DataFrame({"CarNumber": [value], "Class": [value]})
+        for value in (large, lower)
+    ]
+    if reverse:
+        rounds.reverse()
+    table = compute_standings(rounds, per_class=True)
+    assert table.CarNumber.tolist() == [lower, large]
+    assert table.Class.tolist() == [lower, large]
+    assert table.Position.tolist() == [1, 1]

@@ -60,5 +60,5 @@ So do not mix figures saved with 0.8 and new ones without comparing them.
 
 ## What stays from now on
 
-The [stability page](stability.md) says what no longer changes before the next major
-version, and how a removal is announced.
+The [stability page](stability.md) lists the guarantees for the rest of 0.x
+and all of 1.x. It explains how a removal is announced.

@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import dataclasses
 import importlib.util
+import json
 import re
 from pathlib import Path
 from types import ModuleType
@@ -39,6 +40,74 @@ def test_the_published_list_is_up_to_date(tool: ModuleType) -> None:
     ``python tools/public_api.py`` and add it to the changelog.
     """
     assert tool.PAGE.read_text(encoding="utf-8") == tool.render()
+
+
+def _check_release(tool: ModuleType) -> None:
+    """Regenerating the current reference must not erase a previous guarantee."""
+    release = json.loads(tool.BASELINE.read_text(encoding="utf-8"))
+    current = tool.contract()
+    missing = set(release["guarantees"]) - set(current["guarantees"])
+    assert not missing, sorted(missing)
+    for name, old in release["calls"].items():
+        assert name in current["calls"], name
+        new = current["calls"][name]
+        assert [p for p in new if p in old] == old, name
+        for param in new:
+            if param not in old:
+                assert "=" in param or param.startswith("VAR_"), (name, param)
+
+
+def test_compatible_with_last_release(tool: ModuleType) -> None:
+    _check_release(tool)
+
+
+def test_optional_extension(tool: ModuleType, monkeypatch: pytest.MonkeyPatch) -> None:
+    def report(session, path, *, sections=None, cars=None, overwrite=False) -> Path: ...
+
+    monkeypatch.setattr(ep, "report", report)
+    monkeypatch.setitem(exports._SCHEMAS["laps"], "Extra", "string")
+    _check_release(tool)
+
+
+def test_changed_column_breaks_release(
+    tool: ModuleType, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setitem(exports._SCHEMAS["laps"], "Time", "string")
+    with pytest.raises(AssertionError, match="laps.Time"):
+        _check_release(tool)
+
+
+def test_removed_export_breaks_release(
+    tool: ModuleType, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setattr(ep, "__all__", [n for n in ep.__all__ if n != "report"])
+    with pytest.raises(AssertionError, match="report"):
+        _check_release(tool)
+
+
+@pytest.mark.parametrize(
+    "replacement",
+    [
+        lambda path, session, *, sections=None, overwrite=False: None,
+        lambda session, path, *, sections=None, overwrite=True: None,
+        lambda session, path, *, sections=None, overwrite=False, cars: None,
+        lambda session, cars, path, *, sections=None, overwrite=False: None,
+        lambda session, path, *, overwrite=False: None,
+    ],
+)
+def test_breaking_signature(tool, monkeypatch, replacement) -> None:
+    monkeypatch.setitem(replacement.__annotations__, "return", "Path")
+    monkeypatch.setattr(ep, "report", replacement)
+    with pytest.raises(AssertionError, match="report"):
+        _check_release(tool)
+
+
+def test_changed_return_type(tool, monkeypatch) -> None:
+    def report(session, path, *, sections=None, overwrite=False) -> str: ...
+
+    monkeypatch.setattr(ep, "report", report)
+    with pytest.raises(AssertionError, match="report"):
+        _check_release(tool)
 
 
 _PARSER = _cli._parser

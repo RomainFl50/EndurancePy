@@ -7,10 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Championship standings retain the entrant and class column types from
+  the results, including typed empty rounds. Mixed types use object columns
+  to avoid rounding large integer identifiers.
+
 ### Changed
 
 - Updated the roadmap for continued 0.x development and the planned
   personalised race report.
+- Check public calls, command options and table schemas against the published
+  0.9.1 contract as well as the current reference.
 
 ## [0.9.1] - 2026-12-30
 
