@@ -95,6 +95,8 @@ def test_missing_local_file_keeps_its_name(tmp_path: Path, reader, name):
         r"\\?\UNC/user:PRIVATE@host/share/a.csv",
         r"\\.\UNC\PRIVATE@host\share\a.csv",
         "//./UNC/PRIVATE@host/share/a.csv",
+        "//UNC/PRIVATE@host/share/a.csv",
+        "//unc/PRIVATE@host/share/a.csv",
         "//host/share/laps.csv\n#PRIVATE",
     ],
 )
@@ -131,6 +133,8 @@ def test_existing_local_file_with_fragment_assignment(tmp_path):
         "//?/C:/archive/race.csv",
         "//?/UNC/server/share/race.csv",
         "//./UNC/server/share/race.csv",
+        "//UNC/server/share/race.csv",
+        "//UNC/server/share/user@home.csv",
     ],
 )
 def test_extended_windows_paths_are_passed_through(name):

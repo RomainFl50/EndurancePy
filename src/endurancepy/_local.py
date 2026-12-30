@@ -25,6 +25,9 @@ def _address_text(raw: str) -> str:
         text = text[4:]
         if text[:4].upper() == "UNC/":
             text = "//" + text[4:]
+    elif text[:6].upper() == "//UNC/":
+        # A POSIX Path drops the dot in //./UNC/ before we see it.
+        text = "//" + text[6:]
     # A numbered file or folder ("Race #1/season=2024") is not a fragment.
     return re.sub(r" #\d+(?=[ ./]|$)", " ", text)
 
