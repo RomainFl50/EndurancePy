@@ -177,7 +177,8 @@ def parse_laps(
     # Helper columns (dropped before returning).
     crossing = text("CROSSING_FINISH_LINE_IN_PIT").fillna("").str.upper()
     df["PitTime"] = duration("PIT_TIME")
-    df["_Pitted"] = crossing == "B"
+    # pandas 2.0 cannot cumulatively sum grouped Arrow booleans for stints.
+    df["_Pitted"] = (crossing == "B").astype("boolean")
 
     # Count a repeated record only once. There is no reliable way to choose
     # between conflicting records for the same completed car-lap.

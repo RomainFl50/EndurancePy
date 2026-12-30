@@ -63,6 +63,25 @@ def test_stints_and_pit_times(laps: Laps) -> None:
     assert pd.isna(_row(laps, "7", 1)["PitInTime"])
 
 
+@pytest.mark.parametrize("storage", ["python", "pyarrow"])
+@pytest.mark.parametrize("markers", [("", ""), ("B", ""), ("B", "B")])
+def test_stints_with_string_storage(storage: str, markers: tuple[str, str]) -> None:
+    first, second = markers
+    data = (
+        "NUMBER;LAP_NUMBER;LAP_TIME;ELAPSED;CROSSING_FINISH_LINE_IN_PIT;PIT_TIME\n"
+        f"7;1;1:30;1:30;{first};\n"
+        f"7;2;1:40;3:10;{second};0:10\n"
+        "7;3;1:30;4:40;;\n"
+        "8;1;1:35;1:35;;\n"
+    ).encode()
+    with pd.option_context("mode.string_storage", storage):
+        laps = read_analysis(data)
+    assert laps["Stint"].dtype == "float64"
+    assert laps["Stint"].tolist() == [1, 2, 3 if second else 2, 1]
+    assert laps["PitInTime"].notna().tolist() == [True, bool(second), False, False]
+    assert laps["PitOutTime"].notna().tolist() == [False, True, bool(second), False]
+
+
 def test_driver_change(laps: Laps) -> None:
     assert bool(_row(laps, "7", 3)["DriverChange"]) is True
     assert bool(_row(laps, "7", 1)["DriverChange"]) is False

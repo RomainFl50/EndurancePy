@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Reading laps with pit crossings now works on pandas 2.0 when strings use
+  PyArrow storage. Counting stints no longer fails on the crossing markers.
 - The examples use the library's default cache instead of creating one in the
   working directory. Each chart script prints the path to a fresh PNG or HTML
   file under `~/.endurancepy/examples/` unless you supply a path to `plot`.

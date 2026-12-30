@@ -49,7 +49,7 @@ track that does not hold up 1.0.0.
 
 ---
 
-## 0.9.1 — Local files and examples (in progress)
+## 0.9.1 — Local files, examples and pandas compatibility (in progress)
 
 - [x] Protect private addresses in local readers' file errors.
 - [x] Cover relative addresses with query parameters in existing directories.
@@ -58,6 +58,8 @@ track that does not hold up 1.0.0.
 - [x] Use the user cache and save example charts outside the checkout by default.
   Document how to keep reports private when using the CLI, which still writes
   to the current directory by default.
+- [x] Count stints with PyArrow string storage on pandas 2.0.
+- [ ] Leave class positions missing when a classification has no class for a car.
 
 ---
 
