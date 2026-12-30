@@ -39,7 +39,6 @@ import endurancepy as ep
 from endurancepy import plotting
 
 ep.set_log_level("INFO")
-ep.Cache.enable_cache("./endurancepy-cache")
 
 print(ep.list_seasons("WEC"))  # repérer l'id de saison voulu
 session = ep.get_session(2023, "WEC", "Le Mans", "Race")

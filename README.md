@@ -96,12 +96,7 @@ The API mirrors FastF1, with an added **series** axis (several championships
 coexist). `load()` finds and downloads the public files; the cache keeps them.
 
 ```python
-from pathlib import Path
-
 import endurancepy as ep
-
-Path("endurancepy-cache").mkdir(exist_ok=True)
-ep.Cache.enable_cache("endurancepy-cache")
 
 session = ep.get_session(2025, series="WEC", event="Spa", session="Race")
 session.load()  # or load(source="23_Analysis_Race.CSV") for a local file

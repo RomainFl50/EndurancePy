@@ -23,13 +23,8 @@ pip install "endurancepy[interactive,plot]"
 ```
 
 ```python
-from pathlib import Path
-
 import endurancepy as ep
 from endurancepy import plotting
-
-Path("endurancepy-cache").mkdir(exist_ok=True)
-ep.Cache.enable_cache("endurancepy-cache")
 
 session = ep.get_session(2025, series="WEC", event="Spa", session="Race")
 session.load()

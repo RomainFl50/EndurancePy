@@ -19,10 +19,12 @@ The charts need the `interactive` extra (Plotly), and the matplotlib styling nee
 The cache reuses downloads and, for older races, parsed sessions. It is
 especially useful for a 24-hour race with tens of thousands of laps.
 
+Caching is on by default in `~/.cache/endurancepy`. To change the location,
+set `ENDURANCEPY_CACHE` to an absolute path outside your checkout or pass
+an existing private directory to `ep.Cache.enable_cache()`.
+
 ```python
 import endurancepy as ep
-
-ep.Cache.enable_cache("./endurancepy-cache")  # directory must exist
 ```
 
 ## See the warnings

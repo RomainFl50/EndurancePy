@@ -18,16 +18,12 @@ Every chart helper takes a loaded `Session` **or** a `Laps` table (without
 mutating it), except `plot_standings_evolution`, which takes a `Season` or a list
 of results. All return the native figure (a `plotly.graph_objects.Figure`), so
 you can keep customising it (e.g. `fig.update_layout(template="plotly_dark")`)
-and then `fig.show()` / `fig.write_html("out.html")`.
+and then display it with `fig.show()` or save it to a private path with `fig.write_html(...)`.
 
 ```python
-from pathlib import Path
-
 import endurancepy as ep
 from endurancepy import plotting
 
-Path("endurancepy-cache").mkdir(exist_ok=True)
-ep.Cache.enable_cache("endurancepy-cache")
 session = ep.get_session(2025, "WEC", "Spa", "Race")
 session.load()
 ```
@@ -58,7 +54,7 @@ plotting.plot_strategy(session).show()
 fig = plotting.plot_race_trace(session)
 plotting.add_track_status(fig, session)
 plotting.add_day_night(fig, session)
-fig.write_html("race_trace.html")
+fig.show()
 ```
 
 ### One class of a large field

@@ -10,15 +10,11 @@ id is resolved automatically from the year), then loads one race.
 
 from __future__ import annotations
 
-from pathlib import Path
-
 import endurancepy as ep
 
 
 def main(series: str = "WEC", year: int = 2019) -> None:
     ep.set_log_level("INFO")  # show discovery/download progress on stderr
-    Path("./endurancepy-cache").mkdir(exist_ok=True)
-    ep.Cache.enable_cache("./endurancepy-cache")
 
     print(f"Available {series} seasons: {ep.list_seasons(series)}")
 
