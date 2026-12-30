@@ -20,7 +20,7 @@ Guiding principles:
 
 ## Where we are
 
-**EndurancePy 0.9.0** loads calendars, sessions and whole seasons for WEC,
+**EndurancePy 0.9.1** loads calendars, sessions and whole seasons for WEC,
 ELMS, Asian Le Mans Series and Le Mans Cup, and provides dated laps, results,
 weather, track status, strategy and race-craft tables (pit stops and costs,
 stints, on-track intervals, undercuts, day/night driver pace), qualifying orders,
