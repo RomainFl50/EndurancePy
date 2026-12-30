@@ -20,6 +20,7 @@ from urllib.parse import quote, unquote, urlsplit
 import pandas as pd
 
 from endurancepy._clock import warn_if_order_uncertain
+from endurancepy._local import read_local
 from endurancepy.alkamel.clock import SessionClock, approximate_start
 from endurancepy.cache import Cache
 from endurancepy.exceptions import DataNotLoadedError, SessionNotAvailableError
@@ -311,25 +312,6 @@ def _is_settled(start: dt.datetime | None) -> bool:
 #: An address, whatever its scheme: a wrong one is refused without being repeated.
 #: A single letter is a Windows drive.
 _URL = re.compile(r"\s*[a-z][a-z0-9+.-]+://", re.I)
-
-#: What a mistyped address still holds: the sign before or after its private part, or
-#: its scheme.
-_LIKE_URL = re.compile(r"[?#@]|https?\W*:|[a-z][a-z0-9+.-]+:[/\\]", re.I)
-
-
-def _read_file(source: str | os.PathLike[str]) -> bytes:
-    """Read a local file; an error does not repeat what can be an address.
-
-    A text that starts with an existing folder is a path, and is named as usual.
-    """
-    try:
-        return Path(source).read_bytes()
-    except OSError as exc:
-        text = re.sub(r"[\t\r\n]", "", str(source))
-        if not _LIKE_URL.search(text) or os.path.isdir(os.path.dirname(text)):
-            raise
-        hidden = OSError(exc.errno, exc.strerror, "(hidden: it can be an address)")
-    raise hidden
 
 
 def _file_name(source: bytes | str | os.PathLike[str]) -> str | None:
@@ -768,7 +750,7 @@ class Session:
             from endurancepy.alkamel.client import download
 
             return download(text)
-        return _read_file(source)
+        return read_local(source, Path.read_bytes)
 
     @property
     def laps(self) -> Laps:

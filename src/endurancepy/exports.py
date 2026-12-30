@@ -28,6 +28,7 @@ from endurancepy import (
     trends,
     undercut,
 )
+from endurancepy._local import read_local
 from endurancepy._types import (
     LAPS_COLUMNS,
     RESULTS_COLUMNS,
@@ -329,12 +330,17 @@ def read_export(
     present, are available in the returned frame's attrs["driver_categories"].
     The empty columns that laps had until 0.8.1 are left out.
     """
-    source = Path(path)
+    return read_local(path, lambda source: _read_export(source, kind))
+
+
+def _read_export(source: Path, kind: str | None) -> pd.DataFrame:
     _check_suffix(source)
     if source.suffix.lower() == ".csv":
         table = _read_csv(source, kind)
     else:
-        table = pd.read_parquet(source, engine="pyarrow")
+        # Give pandas a stream so it cannot interpret the path as a URL.
+        with source.open("rb") as stream:
+            table = pd.read_parquet(stream, engine="pyarrow")
         schema = _file_schema(list(table.columns), kind)
         _check_dtypes(table, schema)
         table = table.reset_index(drop=True)
