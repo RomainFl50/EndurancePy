@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-30
+
 ### Added
 
 - `highlight` on `plot_position_evolution` and `plot_lap_evolution`, as on the race trace:
@@ -22,7 +24,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Without matplotlib, `setup_mpl` and `laptime_formatter` now give the command that
   installs it.
-
 - Files given to `Session.load` (`source`, `results_source`, `weather_source`) only
   serve that session. They no longer replace the real session in the cache, so a new
   session with the same name finds the real one again. Give your files to each new
@@ -640,7 +641,8 @@ Le Mans Cup, IMSA) from the Al Kamel archives, with a FastF1-style API.
     `list_classes`/`list_manufacturers` and `setup_mpl` (needs the `plot`
     extra). Colours are organised by class and manufacturer rather than driver.
 
-[Unreleased]: https://github.com/RomainFl50/EndurancePy/compare/v0.8.1...HEAD
+[Unreleased]: https://github.com/RomainFl50/EndurancePy/compare/v0.9.0...HEAD
+[0.9.0]: https://github.com/RomainFl50/EndurancePy/compare/v0.8.1...v0.9.0
 [0.8.1]: https://github.com/RomainFl50/EndurancePy/compare/v0.8.0...v0.8.1
 [0.8.0]: https://github.com/RomainFl50/EndurancePy/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/RomainFl50/EndurancePy/compare/v0.6.0...v0.7.0

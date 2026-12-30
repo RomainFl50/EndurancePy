@@ -85,7 +85,9 @@ Use 0.5.0 or later: older versions can no longer find the archives.
 
 `interactive` (Plotly charts) and `plot` (matplotlib styling) are optional.
 
-Python 3.11 to 3.14. To work on the package itself, see
+Python 3.11 to 3.14. If you use 0.8, read the
+[migration guide](https://romainfl50.github.io/EndurancePy/migration.html) before upgrading.
+To work on the package itself, see
 [CONTRIBUTING.md](https://github.com/RomainFl50/EndurancePy/blob/main/CONTRIBUTING.md).
 
 ## Usage
@@ -178,11 +180,13 @@ Available today:
 - [x] [Race report](https://romainfl50.github.io/EndurancePy/report.html), in Python or from a terminal, and
   [CSV and Parquet exports](https://romainfl50.github.io/EndurancePy/exports.html)
 - [x] [Documentation site](https://romainfl50.github.io/EndurancePy/) with a gallery
+- [x] [Coverage by season](https://romainfl50.github.io/EndurancePy/coverage.html) and
+  the [guaranteed API](https://romainfl50.github.io/EndurancePy/api/guaranteed.html)
 - [x] Tests, typing, packaging and PyPI releases
 
 Next:
 
-- [ ] 0.9.0: coverage checks and API freeze, then 1.0.0
+- [ ] Use 0.9.x over a race weekend before releasing 1.0.0
 - [ ] Live timing, if a public stream can be used
 
 See **[ROADMAP.md](https://github.com/RomainFl50/EndurancePy/blob/main/ROADMAP.md)** for the detailed plan and the plotting library
