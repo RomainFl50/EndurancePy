@@ -400,3 +400,83 @@ def test_query_in_an_existing_directory_is_ambiguous(tmp_path: Path) -> None:
 def test_the_whole_address_is_still_requested(portal: _Portal) -> None:
     client.download(portal.url + f"?token={_SECRET}")
     assert portal.paths == [f"/file?token={_SECRET}"]
+
+
+@pytest.mark.parametrize("estimated", [False, True])
+def test_revised_classification_in_usage_guide(
+    portal: _Portal,
+    mock_manifests: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    estimated: bool,
+) -> None:
+    """Replace a classification at its original URL, keeping the old snapshot."""
+    season_id = "08_2018-2019"
+    base = f"Results/{season_id}/04_LE MANS/267_FIA WEC/201906151500_Race"
+    paths = [
+        f"{base}/23_Analysis_Race.CSV",
+        base.replace("04_LE MANS", "05_TEST") + "/23_Analysis_Race.CSV",
+    ]
+    classification = f"{base}/05_Classification_Race.CSV"
+    mock_manifests(paths if estimated else [*paths, classification])
+    laps = (Path(__file__).parent / "fixtures" / "analysis_sample.csv").read_bytes()
+    download = client.download
+
+    def local_file(url: str) -> bytes:
+        assert season_id in url
+        if "Analysis" in url:
+            return laps
+        assert "Classification" in url
+        return download(portal.url)
+
+    monkeypatch.setattr(client, "download", local_file)
+    header = b"POSITION;NUMBER;CLASS;STATUS;LAPS\n"
+    portal.replies = [
+        _Reply(body=header + b"1;8;LMP1;Classified;5\n2;7;LMP1;Classified;5\n"),
+        _Reply(body=header + b"1;7;LMP1;Classified;5\n2;8;LMP1;Classified;5\n"),
+    ]
+    if estimated:
+        portal.replies.pop(0)
+    guide = (Path(__file__).parents[1] / "docs" / "usage.md").read_text(encoding="utf8")
+    before, during = guide.split("### A race in progress", 1)
+    initial = before.rsplit("```python\n", 1)[1].split("```", 1)[0]
+    section = during.split("### Local files", 1)[0]
+    refresh, calendar, offline = [
+        block.split("```", 1)[0] for block in section.split("```python\n")[1:]
+    ]
+    scope = {"ep": ep}
+    exec(initial, scope)
+    original = scope["session"]
+    season = ep.get_season(2018, "WEC", season=season_id)
+    season.load(laps=False)
+    if estimated:
+        assert original.results["Status"].isna().all()
+        assert not season.races()
+        mock_manifests([*paths, classification])
+    else:
+        assert season.races()[4].results.iloc[0]["CarNumber"] == "8"
+    initial_hits = 0 if estimated else 1
+    assert portal.hits == initial_hits
+
+    exec(refresh, scope)
+    exec(calendar, scope)
+    assert portal.hits == initial_hits + 2
+    assert scope["fresh"].results.iloc[0]["CarNumber"] == "7"
+    assert scope["updated"].races()[4].results.iloc[0]["CarNumber"] == "7"
+    assert scope["missing"] == [5]
+
+    monkeypatch.setattr(
+        client, "download_json", lambda *a, **kw: pytest.fail("discovery")
+    )
+    monkeypatch.setattr(client, "download", lambda *a, **kw: pytest.fail("download"))
+    exec(offline, scope)
+    assert not Cache.is_offline()
+    for session in (original, scope["saved"]):
+        if estimated:
+            assert session.results["Status"].isna().all()
+        else:
+            assert session.results.iloc[0]["CarNumber"] == "8"
+    if not estimated:
+        assert season.races()[4].results.iloc[0]["CarNumber"] == "8"
+        Cache.offline_mode(True)
+        assert download(portal.url) == portal.replies[0].body
+    assert portal.hits == initial_hits + 2

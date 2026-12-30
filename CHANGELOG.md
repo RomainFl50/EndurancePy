@@ -22,6 +22,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The quickstart notebook and both pace charts now use all non-pit laps only
   when the entire session lacks flags. They explain when no green flag was
   recorded for the selected non-pit laps.
+- The usage guide now shows how to check for a revised classification without
+  clearing the cache, identify missing rounds and reopen the saved copy offline.
 
 ## [0.9.0] - 2026-12-30
 

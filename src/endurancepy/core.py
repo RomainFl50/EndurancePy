@@ -405,8 +405,9 @@ class Session:
         one reuses the laps, classification and weather parsed earlier. Only a
         session that started more than 3 days ago is kept that way: a race in
         progress is read again from the archive, through downloads that are
-        reused for 12 hours. To get the very latest files, load inside
-        ``with endurancepy.Cache.disabled():``.
+        reused for 12 hours. To check for revised files, create and load a new
+        session inside ``with endurancepy.Cache.disabled():``. This leaves the
+        original session and its cached copy unchanged.
 
         Given files only serve this session. They are never kept for the next one,
         which finds the real session in the archive again.
