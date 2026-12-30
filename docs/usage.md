@@ -82,8 +82,12 @@ print(fresh.results[["Position", "CarNumber"]].head())
 ```
 
 Use `fresh` for the new analysis. This one-off read leaves the open session
-and its cached copy unchanged. No cache purge is needed. During a race,
-results can still be estimated from laps if no classification is available.
+and its cached copy unchanged. During a race, results can still be estimated
+from laps if no classification is available.
+
+To keep a new copy, enable caching in a new, empty directory and load a new
+session online. Alternatively, `ep.Cache.clear_cache(deep=True)` removes
+**all** parsed sessions and downloads in the active cache before you reload.
 
 For a season, create a new calendar inside the same kind of block. An existing
 season reuses successful rounds. Request only published classifications and
@@ -101,13 +105,16 @@ print("Loaded rounds", sorted(loaded))
 print("Rounds to check", missing)
 ```
 
-This example looks for sessions called `Race`. Check the calendar for tests,
-unnumbered events and double headers. A missing round can also mean that the
-classification was unavailable or unreadable. A published result can still
-change after an appeal.
+Compare the loaded rounds with the **official calendar**. The archive only
+lists events with published files. A round missing from the archive will
+also be absent from `missing`. This example looks for sessions called `Race`
+and skips unnumbered events in the comparison. Check for tests, double
+headers and unreadable classifications. A loaded classification can be an
+interim result during the race or change after an appeal.
 
-For a double header, check **both starts** with `weekend.get_sessions()` inside
-the cache-disabled block. A saved session called `Race` can still point to the
+For a double header, keep caching disabled while listing sessions with
+`weekend.get_sessions()` and loading **both starts** separately with `load()`.
+A saved session called `Race` can still point to the
 first start if it was the only one listed when you loaded it. For numbered
 races, select each one explicitly with `weekend.get_session("Race 1")` and
 `weekend.get_session("Race 2")`. If both are called `Race`, loading that name
@@ -117,7 +124,8 @@ separately. A calendar round number alone cannot distinguish the two starts.
 
 To reopen the earlier saved copy offline, keep caching enabled and reuse
 the event from the first example. This can show the **old** classification.
-If the files were never cached, offline mode cannot fetch them.
+Without a saved parsed session, offline loading depends on the cached
+downloads. It can fail if any are missing or have expired after 12 hours.
 
 ```python
 was_offline = ep.Cache.is_offline()

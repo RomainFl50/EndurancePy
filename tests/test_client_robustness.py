@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import datetime as dt
 import http.server
+import json
 import threading
 import traceback
 from collections.abc import Iterator
@@ -38,14 +39,18 @@ class _Portal:
 
     def __init__(self) -> None:
         self.replies = [_Reply()]
+        self.manifest: bytes | None = None
         self.hits = 0
         self.paths: list[str] = []
         portal = self
 
         class Handler(http.server.BaseHTTPRequestHandler):
             def do_GET(self) -> None:
-                reply = portal.replies[min(portal.hits, len(portal.replies) - 1)]
-                portal.hits += 1
+                if self.path == "/manifest" and portal.manifest is not None:
+                    reply = _Reply(body=portal.manifest)
+                else:
+                    reply = portal.replies[min(portal.hits, len(portal.replies) - 1)]
+                    portal.hits += 1
                 portal.paths.append(self.path)
                 self.send_response(reply.status, f"Sorry {self.path}")
                 for name, value in reply.headers.items():
@@ -414,10 +419,29 @@ def test_revised_classification_in_usage_guide(
     base = f"Results/{season_id}/04_LE MANS/267_FIA WEC/201906151500_Race"
     paths = [
         f"{base}/23_Analysis_Race.CSV",
+        base.replace("04_LE MANS", "02_LE MANS").replace("20190615", "20180616")
+        + "/23_Analysis_Race.CSV",
         base.replace("04_LE MANS", "05_TEST") + "/23_Analysis_Race.CSV",
     ]
     classification = f"{base}/05_Classification_Race.CSV"
-    mock_manifests(paths if estimated else [*paths, classification])
+    # Keep settings and the season index synthetic, but cache the changing
+    # season manifest over HTTP just like the classification itself.
+    download_json = client.download_json
+    mock_manifests([])
+    settings = client.download_json
+
+    def manifest(files: list[str]) -> bytes:
+        children = [{"url": path} for path in files]
+        return json.dumps({"folders": [{"children": children}]}).encode()
+
+    def local_json(url: str, **kwargs: Any) -> dict[str, Any]:
+        if url.endswith(f"/{season_id}.json"):
+            return download_json(portal.url.replace("/file", "/manifest"))
+        return settings(url, **kwargs)
+
+    monkeypatch.setattr(client, "download_json", local_json)
+    initial_manifest = manifest(paths if estimated else [*paths, classification])
+    portal.manifest = initial_manifest
     laps = (Path(__file__).parent / "fixtures" / "analysis_sample.csv").read_bytes()
     download = client.download
 
@@ -445,13 +469,14 @@ def test_revised_classification_in_usage_guide(
     ]
     scope = {"ep": ep}
     exec(initial, scope)
+    assert scope["weekend"]["RoundNumber"] == 4
     original = scope["session"]
     season = ep.get_season(2018, "WEC", season=season_id)
     season.load(laps=False)
     if estimated:
         assert original.results["Status"].isna().all()
         assert not season.races()
-        mock_manifests([*paths, classification])
+        portal.manifest = manifest([*paths, classification])
     else:
         assert season.races()[4].results.iloc[0]["CarNumber"] == "8"
     initial_hits = 0 if estimated else 1
@@ -462,7 +487,8 @@ def test_revised_classification_in_usage_guide(
     assert portal.hits == initial_hits + 2
     assert scope["fresh"].results.iloc[0]["CarNumber"] == "7"
     assert scope["updated"].races()[4].results.iloc[0]["CarNumber"] == "7"
-    assert scope["missing"] == [5]
+    # Round 3 has no files at all, so the archive cannot flag it as missing.
+    assert scope["missing"] == [2, 5]
 
     monkeypatch.setattr(
         client, "download_json", lambda *a, **kw: pytest.fail("discovery")
@@ -475,8 +501,13 @@ def test_revised_classification_in_usage_guide(
             assert session.results["Status"].isna().all()
         else:
             assert session.results.iloc[0]["CarNumber"] == "8"
-    if not estimated:
+    Cache.offline_mode(True)
+    saved_manifest = local_json(f"https://example.test/{season_id}.json")
+    assert saved_manifest == json.loads(initial_manifest)
+    if estimated:
+        with pytest.raises(SessionNotAvailableError, match="Offline mode"):
+            download(portal.url)
+    else:
         assert season.races()[4].results.iloc[0]["CarNumber"] == "8"
-        Cache.offline_mode(True)
         assert download(portal.url) == portal.replies[0].body
     assert portal.hits == initial_hits + 2
