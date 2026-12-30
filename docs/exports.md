@@ -63,6 +63,19 @@ export.
 
 The file format may change until 1.0.0. Keep the EndurancePy version with your files.
 
+## If a Parquet file won't open
+
+If you see `Expected schema dtype string for CarNumber, got str` with an older
+EndurancePy release, try reading the original file with EndurancePy 0.9.1 or
+later. This also applies if you can open a cached session but cannot export it.
+
+PyArrow 19.0.0 has a separate problem reading some non-empty files written
+by newer versions, including 24.0.0 and 27.0.0. It can report
+`Repetition level histogram size mismatch` or make a cached session appear
+unavailable offline. Keep the original file or cache. Try a copy in a separate
+environment with PyArrow 19.0.1, which read the affected files in our tests.
+There is no need to clear the cache to try this.
+
 ## Supported tables
 
 Both functions recognise a complete schema. Today `kind="laps"` or another key

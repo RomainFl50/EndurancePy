@@ -21,6 +21,7 @@ import pandas as pd
 
 from endurancepy._clock import warn_if_order_uncertain
 from endurancepy._local import read_local
+from endurancepy._types import restore_parquet_strings
 from endurancepy.alkamel.clock import SessionClock, approximate_start
 from endurancepy.cache import Cache
 from endurancepy.exceptions import DataNotLoadedError, SessionNotAvailableError
@@ -709,6 +710,7 @@ class Session:
             if table is None:
                 return False
             tables[name] = table.copy()
+            restore_parquet_strings(tables[name])
         if "laps" not in tables or "clock" not in info or "order_certain" not in info:
             return False
         self._laps = Laps(tables["laps"], session=self)

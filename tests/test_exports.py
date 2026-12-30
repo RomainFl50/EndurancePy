@@ -357,6 +357,29 @@ def test_nullable_string_storage(path, storage):
     pd.testing.assert_frame_equal(ep.read_export(path), frame)
 
 
+def test_parquet_nullable_text_from_other_storage(tmp_path):
+    path = tmp_path / "results.parquet"
+    with pd.option_context("mode.string_storage", "python"):
+        frame = _sample("results")
+        frame["TeamName"] = pd.Series(pd.NA, index=frame.index, dtype="string")
+        frame.to_parquet(path, index=False)
+    original = path.read_bytes()
+    with pd.option_context("mode.string_storage", "pyarrow"):
+        restored = ep.read_export(path)
+        assert restored["CarNumber"].tolist()[:3] == ["007", "7", ""]
+        assert restored["CarNumber"].iloc[3] is pd.NA
+        assert restored["TeamName"].eq("team").isna().all()
+        assert pd.get_option("mode.string_storage") == "pyarrow"
+    assert path.read_bytes() == original
+
+
+def test_parquet_rejects_numeric_car_numbers(tmp_path):
+    path = tmp_path / "results.parquet"
+    _sample("results").assign(CarNumber=[1, 2, 3, 4]).to_parquet(path, index=False)
+    with pytest.raises(ValueError, match="Expected schema dtype string for CarNumber"):
+        ep.read_export(path)
+
+
 @pytest.mark.parametrize("bad", ['["P"]', '{"x":1}', "not JSON", "null"])
 def test_bad_categories(path, bad):
     frame = _sample("results")

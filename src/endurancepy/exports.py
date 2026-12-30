@@ -34,6 +34,7 @@ from endurancepy._types import (
     RESULTS_COLUMNS,
     TRACK_STATUS_COLUMNS,
     WEATHER_COLUMNS,
+    restore_parquet_strings,
 )
 from endurancepy.core import Session, SessionResults
 from endurancepy.exceptions import DataNotLoadedError
@@ -341,6 +342,7 @@ def _read_export(source: Path, kind: str | None) -> pd.DataFrame:
         with source.open("rb") as stream:
             table = pd.read_parquet(stream, engine="pyarrow")
         schema = _file_schema(list(table.columns), kind)
+        restore_parquet_strings(table)
         _check_dtypes(table, schema)
         table = table.reset_index(drop=True)
     # Only a user can have filled one of them: then it stays.

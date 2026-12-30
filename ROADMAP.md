@@ -60,6 +60,8 @@ track that does not hold up 1.0.0.
   to the current directory by default.
 - [x] Count stints with PyArrow string storage on pandas 2.0.
 - [x] Leave class positions missing when a classification has no class for a car.
+- [x] Restore nullable text when reading Parquet exports and cached sessions
+  with pandas string inference and older versions of PyArrow.
 
 ---
 

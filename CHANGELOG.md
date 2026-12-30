@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Parquet exports and cached sessions keep nullable text with pandas 3 and
+  older PyArrow versions. This also fixes re-exporting a cached session
+  and applies to pandas 2 with string inference enabled.
 - Class positions stay missing for cars without a class on pandas 2.x.
   Reloading an older session also clears the invalid rank in memory.
 - Reading laps with pit crossings now works on pandas 2.0 when strings use
