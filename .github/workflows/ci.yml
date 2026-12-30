@@ -59,6 +59,23 @@ jobs:
       - name: Run tests
         run: pytest -n auto -m "not network" --cov=endurancepy --cov-report=term-missing --cov-fail-under=90
 
+  parquet:
+    name: Parquet (pandas 3 with PyArrow 14)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install mixed versions missed by the minimum and latest jobs
+        run: |
+          python -m pip install uv
+          uv pip install --system -e ".[dev]" numpy==1.26.4 pandas==3.0.3 pyarrow==14.0.1
+      - name: Check table types and offline session reuse
+        run: |
+          pytest -m "not network" tests/test_exports.py tests/test_session_snapshot.py \
+            tests/test_cache.py tests/test_cache_robustness.py
+
   package:
     name: Wheel with and without interactive
     runs-on: ubuntu-latest

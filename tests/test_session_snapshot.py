@@ -87,6 +87,21 @@ def test_second_load_restores_every_table_without_network(portal: Portal) -> Non
     assert again.results["Status"].notna().all()  # official, not estimated
 
 
+def test_reexport_cached_session_offline(portal: Portal, tmp_path: Path) -> None:
+    first = _session()
+    first.load()
+    portal.close()
+    restored = _session()
+    restored.load()
+    for fmt in ("csv", "parquet"):
+        folder = tmp_path / fmt
+        ep.export(restored, folder, format=fmt)
+        for name in ("laps", "results"):
+            table = ep.read_export(folder / f"{name}.{fmt}")
+            pd.testing.assert_frame_equal(table, pd.DataFrame(getattr(first, name)))
+    assert len(portal.calls) == 3
+
+
 def test_event_session_uses_its_own_season_from_the_cache(portal: Portal) -> None:
     portal.publish(start="201906151500", seasons=("08_2018-2019", "09_2019-2020"))
     events = [

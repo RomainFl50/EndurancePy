@@ -15,6 +15,7 @@ import pytest
 import endurancepy as ep
 import reference
 from endurancepy import exports
+from endurancepy._types import restore_parquet_strings
 from endurancepy.core import SessionResults
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -355,6 +356,50 @@ def test_nullable_string_storage(path, storage):
     ep.export(frame, path)
     frame["Crew"] = frame["Crew"].astype("string")
     pd.testing.assert_frame_equal(ep.read_export(path), frame)
+
+
+def test_restore_inferred_strings_leaves_other_types_alone():
+    values = ["007", "", None]
+    inferred = pd.Series(values)
+    if not isinstance(inferred.dtype, pd.StringDtype):
+        if not hasattr(getattr(pd.options, "future", None), "infer_string"):
+            pytest.skip("pandas has no optional string inference")
+        with pd.option_context("future.infer_string", True):
+            inferred = pd.Series(values)
+    frame = pd.DataFrame(
+        {
+            "text": inferred,
+            "number": [1, 2, 3],
+            "object": pd.Series(values, dtype=object),
+        }
+    )
+    expected = frame.copy()
+    expected["text"] = pd.Series(values, dtype="string")
+    restore_parquet_strings(frame)
+    pd.testing.assert_frame_equal(frame, expected)
+
+
+def test_parquet_nullable_text_from_other_storage(tmp_path):
+    path = tmp_path / "results.parquet"
+    with pd.option_context("mode.string_storage", "python"):
+        frame = _sample("results")
+        frame["TeamName"] = pd.Series(pd.NA, index=frame.index, dtype="string")
+        frame.to_parquet(path, index=False)
+    original = path.read_bytes()
+    with pd.option_context("mode.string_storage", "pyarrow"):
+        restored = ep.read_export(path)
+        assert restored["CarNumber"].tolist()[:3] == ["007", "7", ""]
+        assert restored["CarNumber"].iloc[3] is pd.NA
+        assert restored["TeamName"].eq("team").isna().all()
+        assert pd.get_option("mode.string_storage") == "pyarrow"
+    assert path.read_bytes() == original
+
+
+def test_parquet_rejects_numeric_car_numbers(tmp_path):
+    path = tmp_path / "results.parquet"
+    _sample("results").assign(CarNumber=[1, 2, 3, 4]).to_parquet(path, index=False)
+    with pytest.raises(ValueError, match="Expected schema dtype string for CarNumber"):
+        ep.read_export(path)
 
 
 @pytest.mark.parametrize("bad", ['["P"]', '{"x":1}', "not JSON", "null"])

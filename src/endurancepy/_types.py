@@ -13,6 +13,19 @@ from __future__ import annotations
 
 import pandas as pd
 
+
+def restore_parquet_strings(table: pd.DataFrame) -> None:
+    """Restore nullable text in a freshly read EndurancePy table in place.
+
+    Older PyArrow versions can return pandas' inferred string dtype (NaN)
+    instead of the original nullable strings (pd.NA). This also happens on
+    pandas 2.3.3 with future.infer_string. Leave non-string dtypes for validation.
+    """
+    for column, dtype in table.dtypes.items():
+        if isinstance(dtype, pd.StringDtype) and dtype.na_value is not pd.NA:
+            table[column] = table[column].astype("string")
+
+
 #: Published statuses (case-insensitive) of cars that are not classified. They can
 #: still carry a numeric position in the source.
 UNCLASSIFIED_STATUSES = frozenset(
