@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.1] - 2026-12-30
+
+The [examples and notebooks](https://github.com/RomainFl50/EndurancePy/tree/v0.9.1/examples)
+are available on GitHub separately from the Python package.
+
+### Added
+
+- The usage guide now shows how to check for a revised classification without
+  clearing the cache, identify missing rounds and reopen the saved copy offline.
+
 ### Fixed
 
 - Parquet exports and cached sessions keep nullable text with pandas 3 and
@@ -14,11 +24,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and applies to pandas 2.3.3 with string inference enabled.
 - Class positions stay missing for cars without a class on pandas 2.x.
   Reloading an older session also clears the invalid rank in memory.
+  To correct an existing export, export the reloaded session to a new file.
 - Reading laps with pit crossings now works on pandas 2.0 when strings use
   PyArrow storage. Counting stints no longer fails on the crossing markers.
-- The examples use the library's default cache instead of creating one in the
-  working directory. Each chart script prints the path to a fresh PNG or HTML
-  file under `~/.endurancepy/examples/` unless you supply a path to `plot`.
+- The example scripts and quickstart notebook use the library's default cache
+  instead of creating one in the working directory. Each chart script prints
+  the path to a new PNG or HTML file under `~/.endurancepy/examples/`
+  unless you supply a path to `plot`.
+- The quickstart notebook and both pace charts now use all non-pit laps only
+  when the entire session lacks flags. They explain when no green flag was
+  recorded for the selected non-pit laps.
+
+### Security
+
 - Local lap, classification, weather, entry and export readers now mask likely
   private addresses in file errors, including those supplied by path-like objects.
   Parquet exports are opened locally before being passed to pandas. Use
@@ -29,11 +47,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   numbered file recognizable in diagnostics. Extended
   Windows paths accept either slash style. A share path resembling an address
   with credentials or parameters can be refused before opening.
-- The quickstart notebook and both pace charts now use all non-pit laps only
-  when the entire session lacks flags. They explain when no green flag was
-  recorded for the selected non-pit laps.
-- The usage guide now shows how to check for a revised classification without
-  clearing the cache, identify missing rounds and reopen the saved copy offline.
 
 ## [0.9.0] - 2026-12-30
 
@@ -669,7 +682,8 @@ Le Mans Cup, IMSA) from the Al Kamel archives, with a FastF1-style API.
     `list_classes`/`list_manufacturers` and `setup_mpl` (needs the `plot`
     extra). Colours are organised by class and manufacturer rather than driver.
 
-[Unreleased]: https://github.com/RomainFl50/EndurancePy/compare/v0.9.0...HEAD
+[Unreleased]: https://github.com/RomainFl50/EndurancePy/compare/v0.9.1...HEAD
+[0.9.1]: https://github.com/RomainFl50/EndurancePy/compare/v0.9.0...v0.9.1
 [0.9.0]: https://github.com/RomainFl50/EndurancePy/compare/v0.8.1...v0.9.0
 [0.8.1]: https://github.com/RomainFl50/EndurancePy/compare/v0.8.0...v0.8.1
 [0.8.0]: https://github.com/RomainFl50/EndurancePy/compare/v0.7.0...v0.8.0

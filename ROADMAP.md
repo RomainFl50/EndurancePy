@@ -20,7 +20,7 @@ Guiding principles:
 
 ## Where we are
 
-**EndurancePy 0.9.0** loads calendars, sessions and whole seasons for WEC,
+**EndurancePy 0.9.1** loads calendars, sessions and whole seasons for WEC,
 ELMS, Asian Le Mans Series and Le Mans Cup, and provides dated laps, results,
 weather, track status, strategy and race-craft tables (pit stops and costs,
 stints, on-track intervals, undercuts, day/night driver pace), qualifying orders,
@@ -46,22 +46,6 @@ What the source does not give shapes the plan below:
 The [public API](docs/api/guaranteed.md) is frozen. Before 1.0.0, we want to use
 0.9.x over a full race weekend without needing a fix. Live timing is a separate
 track that does not hold up 1.0.0.
-
----
-
-## 0.9.1 — Local files, examples and pandas compatibility (in progress)
-
-- [x] Protect private addresses in local readers' file errors.
-- [x] Cover relative addresses with query parameters in existing directories.
-- [x] Distinguish missing flags from a session without green laps in pace examples.
-- [x] Explain how to read a revised classification and check season completeness.
-- [x] Use the user cache and save example charts outside the checkout by default.
-  Document how to keep reports private when using the CLI, which still writes
-  to the current directory by default.
-- [x] Count stints with PyArrow string storage on pandas 2.0.
-- [x] Leave class positions missing when a classification has no class for a car.
-- [x] Restore nullable text when reading Parquet exports and cached sessions
-  with pandas string inference and older versions of PyArrow.
 
 ---
 
@@ -193,6 +177,20 @@ No new theme. This is the release candidate for 1.0.0.
 The [test plan](docs/test_plan_0.9.0.md) and its
 [notebook](examples/test_plan_0_9_0.ipynb) cover the changes on real races,
 including Spa, Fuji and Le Mans 2024.
+
+## 0.9.1 — Local files, examples and pandas compatibility
+
+- [x] Protect private addresses in local readers' file errors.
+- [x] Cover relative addresses with query parameters in existing directories.
+- [x] Distinguish missing flags from a session without green laps in pace examples.
+- [x] Explain how to read a revised classification and check season completeness.
+- [x] Use the user cache and save example charts outside the checkout by default.
+  Document how to keep reports private when using the CLI, which still writes
+  to the current directory by default.
+- [x] Count stints with PyArrow string storage on pandas 2.0.
+- [x] Leave class positions missing when a classification has no class for a car.
+- [x] Restore nullable text when reading Parquet exports and cached sessions
+  with pandas string inference and older versions of PyArrow.
 
 ## 1.0.0 — Stable
 
