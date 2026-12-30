@@ -1,11 +1,11 @@
-"""Plot green-flag pace by class for a real session (loaded over the network).
+"""Plot race pace by class for a real session (loaded over the network).
 
 Requires the plotting extra (``pip install endurancepy[plot]``). Run with::
 
     python examples/plot_pace_by_class.py
 
-Box plot of clean (green-flag, non-pit) lap times per class, coloured with
-EndurancePy's class palette. No CSV path needed.
+Show non-pit laps by class. When flags are available, keep only laps with a
+green flag at the line. No CSV path needed.
 """
 
 from __future__ import annotations
@@ -23,11 +23,19 @@ def plot(session: Session, output: str | Path = "pace_by_class.png") -> Path:
     from matplotlib.figure import Figure
 
     laps = session.laps
+    # Check the whole session before removing pit laps. A green finish-line
+    # flag alone does not guarantee that the entire lap was green.
+    has_flags = laps["TrackStatus"].fillna("").str.strip().ne("").any()
     clean = laps.pick_wo_box()
-    green = clean.pick_track_status("GF")
-    # Older seasons (e.g. 2018-2019) have no per-lap flag column, so green-flag
-    # filtering would drop every lap; fall back to all non-pit laps in that case.
-    clean = green if len(green) else clean
+    if has_flags:
+        clean = clean.pick_track_status("GF")
+        status = (
+            "Green at the line"
+            if len(clean)
+            else "No green flag recorded for non-pit laps"
+        )
+    else:
+        status = "Flags unknown, showing non-pit laps"
 
     data, labels, colors = [], [], []
     for class_name in sorted(laps["Class"].dropna().unique()):
@@ -51,7 +59,7 @@ def plot(session: Session, output: str | Path = "pace_by_class.png") -> Path:
         ax.set_xticklabels(labels)
     ax.set_ylabel("Lap time")
     plotting.format_time_axis(ax, "y")
-    ax.set_title("Race pace by class (laps within 107% of class best)")
+    ax.set_title(f"Race pace by class (within 107% of class best)\n{status}")
 
     output = Path(output)
     fig.savefig(output, dpi=120, bbox_inches="tight")

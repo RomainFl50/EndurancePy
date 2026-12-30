@@ -4,8 +4,8 @@ Requires the plotting extra (``pip install endurancepy[plot]``). Run with::
 
     python examples/plot_lap_evolution.py
 
-Each clean (green-flag, non-pit) lap is plotted as lap time vs lap number, one
-colour per class — a quick look at pace, traffic and degradation. No CSV needed.
+Plot non-pit lap times against lap number, one colour per class. When flags
+are available, keep only laps with a green flag at the line. No CSV needed.
 """
 
 from __future__ import annotations
@@ -23,11 +23,19 @@ def plot(session: Session, output: str | Path = "lap_evolution.png") -> Path:
     from matplotlib.figure import Figure
 
     laps = session.laps
+    # Check the whole session before removing pit laps. A green finish-line
+    # flag alone does not guarantee that the entire lap was green.
+    has_flags = laps["TrackStatus"].fillna("").str.strip().ne("").any()
     clean = laps.pick_wo_box()
-    green = clean.pick_track_status("GF")
-    # Older seasons (e.g. 2018-2019) have no per-lap flag column, so green-flag
-    # filtering would drop every lap; fall back to all non-pit laps in that case.
-    clean = green if len(green) else clean
+    if has_flags:
+        clean = clean.pick_track_status("GF")
+        status = (
+            "Green at the line"
+            if len(clean)
+            else "No green flag recorded for non-pit laps"
+        )
+    else:
+        status = "Flags unknown, showing non-pit laps"
 
     fig = Figure(figsize=(9, 5))
     FigureCanvasAgg(fig)
@@ -52,7 +60,7 @@ def plot(session: Session, output: str | Path = "lap_evolution.png") -> Path:
     ax.set_xlabel("Lap number")
     ax.set_ylabel("Lap time")
     plotting.format_time_axis(ax, "y")
-    ax.set_title("Lap-time evolution by class")
+    ax.set_title(f"Lap-time evolution by class\n{status}")
     if seen:
         ax.legend()
 

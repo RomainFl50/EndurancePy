@@ -8,8 +8,9 @@ exercised in CI without network access and without bundling Al Kamel data.
 from __future__ import annotations
 
 import importlib.util
+import json
 from pathlib import Path
-from types import ModuleType
+from types import ModuleType, SimpleNamespace
 from typing import Any
 
 import pandas as pd
@@ -17,7 +18,7 @@ import pytest
 
 import endurancepy as ep
 from endurancepy.cache import Cache
-from endurancepy.core import Session
+from endurancepy.core import Laps, Session
 
 _EXAMPLES = Path(__file__).parents[1] / "examples"
 _FIXTURES = Path(__file__).parent / "fixtures"
@@ -142,3 +143,81 @@ def test_season_example(monkeypatch: pytest.MonkeyPatch, mock_manifests: Any) ->
     table = _load("season_example").lmgt3()
     assert table.CarNumber.tolist() == ["2", "1"]
     assert table.Points.tolist() == [78, 75]
+
+
+@pytest.mark.parametrize(
+    "flags, selected, message",
+    [
+        (["SC", "FCY", None, "GF", None], [], "no green"),
+        (["SC", "FCY", None, None, None], [], "no green"),
+        ([None, " ", None, None, None], [100, 107, 108, 104], "unknown"),
+        ([None, None, None, None, "GF"], [104], "green"),
+        (["GF", "GF", "GF", "GF", None], [100, 107, 108], "green"),
+        (["GF", None, "SC", "GF", "FCY"], [100], "green"),
+    ],
+)
+@pytest.mark.parametrize(
+    "example", ["quickstart", "plot_pace_by_class", "plot_lap_evolution"]
+)
+def test_example_pace_selection(
+    example, flags, selected, message, monkeypatch, capsys, tmp_path
+):
+    # The fourth lap is a pit lap. Only the last lap belongs to the rival.
+    laps = Laps(
+        {
+            "CarNumber": ["007"] * 4 + ["7"],
+            "Class": ["HYPERCAR"] * 5,
+            "Stint": [1] * 5,
+            "LapNumber": [1, 2, 3, 4, 1],
+            "LapTime": pd.to_timedelta([100, 107, 108, 90, 104], unit="s"),
+            "TrackStatus": pd.array(flags, dtype="string"),
+            "PitInTime": [pd.NaT] * 3 + [pd.Timedelta(seconds=90), pd.NaT],
+            "PitOutTime": [pd.NaT] * 5,
+        }
+    )
+    session = SimpleNamespace(laps=laps, cars=["007", "7"])
+    if example == "quickstart":
+        notebook = json.loads(
+            (_EXAMPLES / "quickstart.ipynb").read_text(encoding="utf8")
+        )
+        cell = next(
+            c
+            for c in notebook["cells"]
+            if c["id"] == "938c804e27f84196a10c8828c723f798"
+        )
+        scope = {"ep": ep, "session": session, "laps": laps}
+        exec("".join(cell["source"]), scope)
+        expected = [t for t in selected if t != 104]
+        assert scope["car"]["LapTime"].dt.total_seconds().tolist() == expected
+        if not expected or message == "unknown":
+            assert (
+                message if expected else "no green"
+            ) in capsys.readouterr().out.lower()
+        return
+
+    pytest.importorskip("matplotlib")
+    from matplotlib.axes import Axes
+    from matplotlib.figure import Figure
+
+    figures = []
+    boxes = []
+    original = Axes.boxplot
+
+    def capture(self, data, **kwargs):
+        boxes.extend(value for group in data for value in group)
+        return original(self, data, **kwargs)
+
+    monkeypatch.setattr(Axes, "boxplot", capture)
+    monkeypatch.setattr(Figure, "savefig", lambda self, *a, **kw: figures.append(self))
+    _load(example).plot(session, tmp_path / "plot.png")
+    axis = figures[0].axes[0]
+    if example == "plot_pace_by_class":
+        assert boxes == [t for t in selected if t != 108]
+    else:
+        assert [t for line in axis.lines for t in line.get_ydata()] == selected
+    subtitles = {
+        "green": "Green at the line",
+        "no green": "No green flag recorded for non-pit laps",
+        "unknown": "Flags unknown, showing non-pit laps",
+    }
+    assert axis.get_title().splitlines()[-1] == subtitles[message]
