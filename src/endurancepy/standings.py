@@ -206,7 +206,7 @@ def _sort_key(values: pd.Series) -> pd.Series:
         return values
     # Match pandas' numeric-before-string ordering with Python's exact
     # int/float comparisons, including scalars from nullable numeric columns.
-    labels = [x.item() if isinstance(x, np.number) else x for x in values]
+    labels = values.tolist()
     if not all(isinstance(x, int | float | str) for x in labels):
         # Retain pandas' inferred ordering for other kinds of identifiers.
         return pd.Series(labels, index=values.index)
@@ -363,7 +363,14 @@ def compute_standings(
     # loses integer identifiers above 2**53. Sort by label before restoring
     # categorical metadata so category order never changes a tie-break.
     for index, key in enumerate(key_columns):
-        labels = [pair[index] for pair in aggregate]
+        # NumPy scalar equality can round large integers when filtering an
+        # object column against a float. Use Python scalars before sorting.
+        labels = [
+            x.item()
+            if isinstance(x, np.number) and not isinstance(x, np.timedelta64)
+            else x
+            for x in (pair[index] for pair in aggregate)
+        ]
         frame.insert(index, key, pd.Series(labels, dtype=object))
     if detail:
         floats = [*rounds, "Dropped"] if scheme.drop else rounds

@@ -9,13 +9,18 @@ import pytest
 
 import endurancepy as ep
 import invented_race
-from endurancepy import exports
+from endurancepy import events, exports
+from endurancepy.alkamel import discovery
 
 
 def _check_table(kind: str, table: pd.DataFrame, *, empty: bool) -> None:
     assert table.empty == empty, kind
     assert table.columns.is_unique, kind
-    schema = exports._SCHEMAS[kind]
+    schema = {
+        **exports._SCHEMAS,
+        "EventSchedule": events._SCHEDULE_DTYPES,
+        "Event.get_sessions": events._SESSION_DTYPES,
+    }[kind]
     missing = schema.keys() - set(table.columns)
     assert not missing, (kind, missing)
     for column, expected in schema.items():
@@ -26,6 +31,21 @@ def _check_table(kind: str, table: pd.DataFrame, *, empty: bool) -> None:
             assert actual.na_value is pd.NA, (kind, column)
         else:
             assert actual == pd.api.types.pandas_dtype(expected), (kind, column)
+
+
+def test_calendar_and_sessions(mock_manifests: Any, monkeypatch: pytest.MonkeyPatch):
+    mock_manifests(
+        [
+            "Results/08_2018-2019/01_LAC AMBRE/001_FIA WEC/201905041330_Race/"
+            "Hour 6/23_Analysis_Race_Hour 6.CSV"
+        ]
+    )
+    schedule = ep.get_event_schedule(2019, "WEC", season="08_2018-2019")
+    _check_table("EventSchedule", schedule, empty=False)
+    event = schedule.get_event_by_round(1)
+    _check_table("Event.get_sessions", event.get_sessions(), empty=False)
+    monkeypatch.setattr(discovery, "fetch_event_sessions", lambda *a, **kw: [])
+    _check_table("Event.get_sessions", event.get_sessions(), empty=True)
 
 
 @pytest.fixture(scope="module")
@@ -51,6 +71,7 @@ def test_header_only_session(files, mock_manifests: Any):
     mock_manifests([])
     season = ep.get_season(2019, "WEC", season="08_2018-2019")
     season.load()
+    _check_table("EventSchedule", season.schedule, empty=True)
     tables = {
         "laps": session.laps,
         "results": session.results,
@@ -79,5 +100,6 @@ def test_header_only_session(files, mock_manifests: Any):
         "season_form_manufacturer": ep.season_form(season, by="Manufacturer"),
         "qualifying_vs_race": ep.qualifying_vs_race(season),
     }
+    assert tables.keys() == exports._SCHEMAS.keys()
     for kind, table in tables.items():
         _check_table(kind, table, empty=True)

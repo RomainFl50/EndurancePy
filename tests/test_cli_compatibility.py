@@ -134,9 +134,13 @@ def test_reordered_positionals_break_contract():
         _check(_reference(), root)
 
 
-def test_new_required_option_breaks_contract():
+@pytest.mark.parametrize("name", ["--extra", "extra"])
+def test_new_required_argument_breaks_contract(name):
     root, report = _cli._parser()
-    report.add_argument("--extra", required=True)
+    if name.startswith("-"):
+        report.add_argument(name, required=True)
+    else:
+        report.add_argument(name)
     with pytest.raises(AssertionError):
         _check(_reference(), root)
 

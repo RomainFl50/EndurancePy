@@ -248,6 +248,8 @@ def test_mixed_keys_keep_exact_values_and_tie_order(points: str | None) -> None:
         assert table[key].dtype == object
         assert table[key].tolist() == [7, lower, large, "7"]
         assert int(table[key].iloc[2]) == large
+        assert table[key].iloc[1] != table[key].iloc[2]
+        assert (table[key] == lower).tolist() == [False, True, False, False]
     assert table.Position.tolist() == [1, 1, 1, 1]
 
 
