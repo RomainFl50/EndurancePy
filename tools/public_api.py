@@ -80,6 +80,15 @@ def _parameters(obj: Any, method: bool) -> list[inspect.Parameter]:
     ]
 
 
+def _result(obj: Any) -> str:
+    if inspect.isgeneratorfunction(inspect.unwrap(obj)):
+        return " -> context manager"
+    result = inspect.signature(obj).return_annotation
+    if result is inspect.Signature.empty or dataclasses.is_dataclass(obj):
+        return ""
+    return f" -> {result}"
+
+
 def _signature(name: str, obj: Any, *, method: bool = False) -> str:
     """``name(arguments) -> result``, without the types of the arguments."""
     signature = inspect.signature(obj)
@@ -87,12 +96,7 @@ def _signature(name: str, obj: Any, *, method: bool = False) -> str:
     text = str(
         signature.replace(parameters=bare, return_annotation=inspect.Signature.empty)
     )
-    result = signature.return_annotation
-    if inspect.isgeneratorfunction(inspect.unwrap(obj)):  # used with ``with``
-        text += " -> context manager"
-    elif result is not inspect.Signature.empty and not dataclasses.is_dataclass(obj):
-        text += f" -> {result}"
-    return name + text
+    return name + text + _result(obj)
 
 
 def _hidden() -> dict[str, set[str]]:
@@ -282,7 +286,7 @@ def contract() -> dict[str, Any]:
             # A new optional parameter must not displace a positional argument.
             index = str(i) if p.kind <= p.VAR_POSITIONAL else ""
             args.append(f"{p.kind.name}{index} {p}")
-        calls[label] = args
+        calls[label + _result(obj)] = args
 
     hidden = _hidden()
     for module in (ep, core, plotting):

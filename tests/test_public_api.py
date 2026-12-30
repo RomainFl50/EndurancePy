@@ -62,7 +62,7 @@ def test_compatible_with_last_release(tool: ModuleType) -> None:
 
 
 def test_optional_extension(tool: ModuleType, monkeypatch: pytest.MonkeyPatch) -> None:
-    def report(session, path, *, sections=None, cars=None, overwrite=False): ...
+    def report(session, path, *, sections=None, cars=None, overwrite=False) -> Path: ...
 
     monkeypatch.setattr(ep, "report", report)
     monkeypatch.setitem(exports._SCHEMAS["laps"], "Extra", "string")
@@ -96,7 +96,16 @@ def test_removed_export_breaks_release(
     ],
 )
 def test_breaking_signature(tool, monkeypatch, replacement) -> None:
+    monkeypatch.setitem(replacement.__annotations__, "return", "Path")
     monkeypatch.setattr(ep, "report", replacement)
+    with pytest.raises(AssertionError, match="report"):
+        _check_release(tool)
+
+
+def test_changed_return_type(tool, monkeypatch) -> None:
+    def report(session, path, *, sections=None, overwrite=False) -> str: ...
+
+    monkeypatch.setattr(ep, "report", report)
     with pytest.raises(AssertionError, match="report"):
         _check_release(tool)
 

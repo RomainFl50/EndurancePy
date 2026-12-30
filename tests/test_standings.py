@@ -259,6 +259,13 @@ def test_empty_round_does_not_override_present_keys() -> None:
     assert table.Points.tolist() == [25.0]
 
 
+def test_object_keys_keep_pandas_numeric_order() -> None:
+    race = pd.DataFrame({"CarNumber": pd.Series([2 + 1j, 1], dtype=object)})
+    table = compute_standings([race])
+    assert table.CarNumber.tolist() == [1, 2 + 1j]
+    assert table.CarNumber.dtype == object
+
+
 def test_empty_standings_without_schema() -> None:
     table = compute_standings([], per_class=True)
     assert table.empty

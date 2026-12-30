@@ -122,8 +122,9 @@ python -m sphinx -W --keep-going -b html docs docs/_build/html
 - Bump `PARSER_VERSION` in `cache.py` when parsed values change after a release.
 - A new public name goes in `docs/api/` (checked by `test_docs.py`).
 - **The API is frozen** (`docs/stability.md`). `test_public_api.py` fails when it changes:
-  add freely, but announce a removal with a `FutureWarning` and do it in the next major
-  version. Then run `python tools/public_api.py` to write the list again.
+  preserve released guarantees throughout 0.x and 1.x. Follow the deprecation
+  rules before removal (2.0.0 at the earliest). Run `python tools/public_api.py`
+  to update the page. Only refresh the released baseline as in `RELEASING.md`.
 - New user-facing work: update `CHANGELOG.md` (under `## [Unreleased]`) and
   `ROADMAP.md` in the same PR.
 

@@ -83,6 +83,9 @@ def _check(old: argparse.ArgumentParser, new: argparse.ArgumentParser) -> None:
             assert set(before.choices) <= set(after.choices), before.dest
     for extra in set(new._actions) - matched:
         assert not extra.required, extra.dest
+    # All published options in this baseline could be combined freely.
+    for group in new._mutually_exclusive_groups:
+        assert len(matched.intersection(group._group_actions)) <= 1
 
 
 def test_cli_keeps_091_contract():
@@ -134,5 +137,15 @@ def test_reordered_positionals_break_contract():
 def test_new_required_option_breaks_contract():
     root, report = _cli._parser()
     report.add_argument("--extra", required=True)
+    with pytest.raises(AssertionError):
+        _check(_reference(), root)
+
+
+def test_existing_options_must_still_work_together():
+    root, report = _cli._parser()
+    group = report.add_mutually_exclusive_group()
+    group._group_actions.extend(
+        a for a in report._actions if a.dest in {"output", "overwrite"}
+    )
     with pytest.raises(AssertionError):
         _check(_reference(), root)

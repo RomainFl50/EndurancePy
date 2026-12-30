@@ -207,6 +207,9 @@ def _sort_key(values: pd.Series) -> pd.Series:
     # Match pandas' numeric-before-string ordering with Python's exact
     # int/float comparisons, including scalars from nullable numeric columns.
     labels = [x.item() if isinstance(x, np.number) else x for x in values]
+    if not all(isinstance(x, int | float | str) for x in labels):
+        # Retain pandas' inferred ordering for other kinds of identifiers.
+        return pd.Series(labels, index=values.index)
     ordered = sorted(set(labels), key=lambda x: (isinstance(x, str), x))
     ranks = {label: rank for rank, label in enumerate(ordered)}
     return pd.Series([ranks[label] for label in labels], index=values.index, dtype=int)

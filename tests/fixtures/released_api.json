@@ -1,31 +1,31 @@
 {
   "version": "0.9.1",
   "calls": {
-    "classmethod endurancepy.Cache.enable_cache": [
+    "classmethod endurancepy.Cache.enable_cache -> None": [
       "POSITIONAL_OR_KEYWORD0 cache_dir"
     ],
-    "classmethod endurancepy.Cache.get_cache_info": [],
-    "classmethod endurancepy.Cache.clear_cache": [
+    "classmethod endurancepy.Cache.get_cache_info -> tuple[Path | None, int | None]": [],
+    "classmethod endurancepy.Cache.clear_cache -> None": [
       "POSITIONAL_OR_KEYWORD0 cache_dir=None",
       "POSITIONAL_OR_KEYWORD1 deep=False"
     ],
-    "classmethod endurancepy.Cache.set_disabled": [],
-    "classmethod endurancepy.Cache.set_enabled": [],
-    "classmethod endurancepy.Cache.disabled": [],
-    "classmethod endurancepy.Cache.offline_mode": [
+    "classmethod endurancepy.Cache.set_disabled -> None": [],
+    "classmethod endurancepy.Cache.set_enabled -> None": [],
+    "classmethod endurancepy.Cache.disabled -> context manager": [],
+    "classmethod endurancepy.Cache.offline_mode -> None": [
       "POSITIONAL_OR_KEYWORD0 enabled"
     ],
-    "classmethod endurancepy.Cache.is_offline": [],
-    "endurancepy.Event.get_session": [
+    "classmethod endurancepy.Cache.is_offline -> bool": [],
+    "endurancepy.Event.get_session -> Session": [
       "POSITIONAL_OR_KEYWORD0 identifier"
     ],
-    "endurancepy.Event.get_race": [],
-    "endurancepy.Event.get_sessions": [],
-    "endurancepy.Event.get_dates": [],
-    "endurancepy.EventSchedule.get_event_by_round": [
+    "endurancepy.Event.get_race -> Session": [],
+    "endurancepy.Event.get_sessions -> pd.DataFrame": [],
+    "endurancepy.Event.get_dates -> tuple[dt.date, dt.date] | None": [],
+    "endurancepy.EventSchedule.get_event_by_round -> Event": [
       "POSITIONAL_OR_KEYWORD0 round_number"
     ],
-    "endurancepy.EventSchedule.get_event_by_name": [
+    "endurancepy.EventSchedule.get_event_by_name -> Event": [
       "POSITIONAL_OR_KEYWORD0 name"
     ],
     "endurancepy.PointsScheme": [
@@ -39,36 +39,36 @@
       "POSITIONAL_OR_KEYWORD7 qualifying_fraction=0.0",
       "POSITIONAL_OR_KEYWORD8 countback=False"
     ],
-    "endurancepy.Season.load": [
+    "endurancepy.Season.load -> None": [
       "KEYWORD_ONLY sessions=('Race',)",
       "KEYWORD_ONLY laps=True"
     ],
-    "endurancepy.Season.races": [],
-    "endurancepy.Season.results": [
+    "endurancepy.Season.races -> dict[int, Session]": [],
+    "endurancepy.Season.results -> pd.DataFrame": [
       "POSITIONAL_OR_KEYWORD0 session='Race'"
     ],
-    "endurancepy.Season.standings": [
+    "endurancepy.Season.standings -> Standings": [
       "KEYWORD_ONLY points=None",
       "KEYWORD_ONLY by='CarNumber'",
       "KEYWORD_ONLY per_class=False",
       "KEYWORD_ONLY use_source_points=False",
       "KEYWORD_ONLY best_only=False"
     ],
-    "classmethod endurancepy.Series.coerce": [
+    "classmethod endurancepy.Series.coerce -> Series": [
       "POSITIONAL_OR_KEYWORD0 series"
     ],
-    "endurancepy.battles": [
+    "endurancepy.battles -> pd.DataFrame": [
       "POSITIONAL_OR_KEYWORD0 source",
       "KEYWORD_ONLY within='1s'",
       "KEYWORD_ONLY min_laps=3",
       "KEYWORD_ONLY in_class=True"
     ],
-    "endurancepy.best_worst_stints": [
+    "endurancepy.best_worst_stints -> pd.DataFrame": [
       "POSITIONAL_OR_KEYWORD0 source",
       "KEYWORD_ONLY min_laps=5",
       "KEYWORD_ONLY green_only=True"
     ],
-    "endurancepy.compute_standings": [
+    "endurancepy.compute_standings -> Standings": [
       "POSITIONAL_OR_KEYWORD0 results",
       "KEYWORD_ONLY points=None",
       "KEYWORD_ONLY by='CarNumber'",
@@ -77,82 +77,82 @@
       "KEYWORD_ONLY use_source_points=False",
       "KEYWORD_ONLY best_only=False"
     ],
-    "endurancepy.day_night_pace": [
+    "endurancepy.day_night_pace -> pd.DataFrame": [
       "POSITIONAL_OR_KEYWORD0 source",
       "KEYWORD_ONLY night_start=20.0",
       "KEYWORD_ONLY night_end=6.0",
       "KEYWORD_ONLY green_only=True"
     ],
-    "endurancepy.driver_pace": [
+    "endurancepy.driver_pace -> pd.DataFrame": [
       "POSITIONAL_OR_KEYWORD0 races",
       "KEYWORD_ONLY categories=None",
       "KEYWORD_ONLY min_laps=10",
       "KEYWORD_ONLY top_fraction=0.2",
       "KEYWORD_ONLY accurate_only=True"
     ],
-    "endurancepy.driver_summary": [
+    "endurancepy.driver_summary -> pd.DataFrame": [
       "POSITIONAL_OR_KEYWORD0 source",
       "KEYWORD_ONLY green_only=True"
     ],
-    "endurancepy.enable_console_logging": [
+    "endurancepy.enable_console_logging -> None": [
       "POSITIONAL_OR_KEYWORD0 level=None"
     ],
-    "endurancepy.entry_metadata": [
+    "endurancepy.entry_metadata -> pd.DataFrame": [
       "POSITIONAL_OR_KEYWORD0 source",
       "VAR_POSITIONAL1 *additional",
       "KEYWORD_ONLY level='car'",
       "KEYWORD_ONLY overrides=None",
       "KEYWORD_ONLY categories=None"
     ],
-    "endurancepy.export": [
+    "endurancepy.export -> Path": [
       "POSITIONAL_OR_KEYWORD0 data",
       "POSITIONAL_OR_KEYWORD1 path",
       "KEYWORD_ONLY format=None",
       "KEYWORD_ONLY kind=None",
       "KEYWORD_ONLY overwrite=False"
     ],
-    "endurancepy.format_laptime": [
+    "endurancepy.format_laptime -> str": [
       "POSITIONAL_OR_KEYWORD0 value",
       "KEYWORD_ONLY millis=True"
     ],
-    "endurancepy.format_timedelta": [
+    "endurancepy.format_timedelta -> str": [
       "POSITIONAL_OR_KEYWORD0 value",
       "KEYWORD_ONLY millis=True"
     ],
-    "endurancepy.fuel_corrected": [
+    "endurancepy.fuel_corrected -> pd.Series": [
       "POSITIONAL_OR_KEYWORD0 source",
       "KEYWORD_ONLY rate"
     ],
-    "endurancepy.get_event": [
+    "endurancepy.get_event -> Event": [
       "POSITIONAL_OR_KEYWORD0 year",
       "POSITIONAL_OR_KEYWORD1 series",
       "POSITIONAL_OR_KEYWORD2 event",
       "KEYWORD_ONLY season=None"
     ],
-    "endurancepy.get_event_schedule": [
+    "endurancepy.get_event_schedule -> EventSchedule": [
       "POSITIONAL_OR_KEYWORD0 year",
       "POSITIONAL_OR_KEYWORD1 series",
       "KEYWORD_ONLY season=None"
     ],
-    "endurancepy.get_season": [
+    "endurancepy.get_season -> Season": [
       "POSITIONAL_OR_KEYWORD0 year",
       "POSITIONAL_OR_KEYWORD1 series",
       "KEYWORD_ONLY season=None"
     ],
-    "endurancepy.get_session": [
+    "endurancepy.get_session -> Session": [
       "POSITIONAL_OR_KEYWORD0 year",
       "POSITIONAL_OR_KEYWORD1 series",
       "POSITIONAL_OR_KEYWORD2 event",
       "POSITIONAL_OR_KEYWORD3 session"
     ],
-    "endurancepy.lead_changes": [
+    "endurancepy.lead_changes -> pd.DataFrame": [
       "POSITIONAL_OR_KEYWORD0 source",
       "KEYWORD_ONLY in_class=False"
     ],
-    "endurancepy.list_seasons": [
+    "endurancepy.list_seasons -> list[str]": [
       "POSITIONAL_OR_KEYWORD0 series"
     ],
-    "endurancepy.manufacturer_pace": [
+    "endurancepy.manufacturer_pace -> pd.DataFrame": [
       "POSITIONAL_OR_KEYWORD0 source",
       "KEYWORD_ONLY round_names=None",
       "KEYWORD_ONLY classes=None",
@@ -160,113 +160,113 @@
       "KEYWORD_ONLY top_pct=100",
       "KEYWORD_ONLY by_round=True"
     ],
-    "endurancepy.pit_stop_cost": [
+    "endurancepy.pit_stop_cost -> pd.DataFrame": [
       "POSITIONAL_OR_KEYWORD0 source",
       "KEYWORD_ONLY window=5"
     ],
-    "endurancepy.pit_stops": [
+    "endurancepy.pit_stops -> pd.DataFrame": [
       "POSITIONAL_OR_KEYWORD0 source",
       "KEYWORD_ONLY settle=2"
     ],
-    "endurancepy.qualifying_order": [
+    "endurancepy.qualifying_order -> QualifyingOrder": [
       "POSITIONAL_OR_KEYWORD0 source",
       "KEYWORD_ONLY race=None",
       "KEYWORD_ONLY laps=False"
     ],
-    "endurancepy.qualifying_vs_race": [
+    "endurancepy.qualifying_vs_race -> pd.DataFrame": [
       "POSITIONAL_OR_KEYWORD0 races",
       "POSITIONAL_OR_KEYWORD1 qualifying=None",
       "KEYWORD_ONLY round_names=None",
       "KEYWORD_ONLY green_only=True"
     ],
-    "endurancepy.read_analysis": [
+    "endurancepy.read_analysis -> Laps": [
       "POSITIONAL_OR_KEYWORD0 source",
       "KEYWORD_ONLY session=None",
       "KEYWORD_ONLY date=None"
     ],
-    "endurancepy.read_classification": [
+    "endurancepy.read_classification -> SessionResults": [
       "POSITIONAL_OR_KEYWORD0 source",
       "KEYWORD_ONLY session=None"
     ],
-    "endurancepy.read_export": [
+    "endurancepy.read_export -> pd.DataFrame": [
       "POSITIONAL_OR_KEYWORD0 path",
       "KEYWORD_ONLY kind=None"
     ],
-    "endurancepy.read_weather": [
+    "endurancepy.read_weather -> pd.DataFrame": [
       "POSITIONAL_OR_KEYWORD0 source"
     ],
-    "endurancepy.report": [
+    "endurancepy.report -> Path": [
       "POSITIONAL_OR_KEYWORD0 session",
       "POSITIONAL_OR_KEYWORD1 path",
       "KEYWORD_ONLY sections=None",
       "KEYWORD_ONLY overwrite=False"
     ],
-    "endurancepy.season_form": [
+    "endurancepy.season_form -> pd.DataFrame": [
       "POSITIONAL_OR_KEYWORD0 races",
       "KEYWORD_ONLY by='CarNumber'",
       "KEYWORD_ONLY round_names=None",
       "KEYWORD_ONLY green_only=True"
     ],
-    "endurancepy.set_log_level": [
+    "endurancepy.set_log_level -> None": [
       "POSITIONAL_OR_KEYWORD0 level",
       "KEYWORD_ONLY console=True"
     ],
-    "endurancepy.stint_summary": [
+    "endurancepy.stint_summary -> pd.DataFrame": [
       "POSITIONAL_OR_KEYWORD0 source",
       "KEYWORD_ONLY green_only=True"
     ],
-    "endurancepy.time_lost": [
+    "endurancepy.time_lost -> pd.DataFrame": [
       "POSITIONAL_OR_KEYWORD0 source",
       "KEYWORD_ONLY threshold='0s'"
     ],
-    "endurancepy.track_intervals": [
+    "endurancepy.track_intervals -> pd.DataFrame": [
       "POSITIONAL_OR_KEYWORD0 source",
       "KEYWORD_ONLY cars=None",
       "KEYWORD_ONLY pair=None",
       "KEYWORD_ONLY in_class=False"
     ],
-    "endurancepy.undercuts": [
+    "endurancepy.undercuts -> pd.DataFrame": [
       "POSITIONAL_OR_KEYWORD0 source",
       "KEYWORD_ONLY max_laps=3",
       "KEYWORD_ONLY max_gap='30s'"
     ],
-    "endurancepy.core.Laps.pick_drivers": [
+    "endurancepy.core.Laps.pick_drivers -> Laps": [
       "POSITIONAL_OR_KEYWORD0 identifiers"
     ],
-    "endurancepy.core.Laps.pick_teams": [
+    "endurancepy.core.Laps.pick_teams -> Laps": [
       "POSITIONAL_OR_KEYWORD0 names"
     ],
-    "endurancepy.core.Laps.pick_laps": [
+    "endurancepy.core.Laps.pick_laps -> Laps": [
       "POSITIONAL_OR_KEYWORD0 lap_numbers"
     ],
-    "endurancepy.core.Laps.pick_fastest": [
+    "endurancepy.core.Laps.pick_fastest -> Lap | None": [
       "POSITIONAL_OR_KEYWORD0 only_by_time=False"
     ],
-    "endurancepy.core.Laps.pick_quicklaps": [
+    "endurancepy.core.Laps.pick_quicklaps -> Laps": [
       "POSITIONAL_OR_KEYWORD0 threshold=None"
     ],
-    "endurancepy.core.Laps.pick_track_status": [
+    "endurancepy.core.Laps.pick_track_status -> Laps": [
       "POSITIONAL_OR_KEYWORD0 status",
       "POSITIONAL_OR_KEYWORD1 how='equals'"
     ],
-    "endurancepy.core.Laps.pick_wo_box": [],
-    "endurancepy.core.Laps.pick_box_laps": [
+    "endurancepy.core.Laps.pick_wo_box -> Laps": [],
+    "endurancepy.core.Laps.pick_box_laps -> Laps": [
       "POSITIONAL_OR_KEYWORD0 which='both'"
     ],
-    "endurancepy.core.Laps.pick_accurate": [],
-    "endurancepy.core.Laps.pick_cars": [
+    "endurancepy.core.Laps.pick_accurate -> Laps": [],
+    "endurancepy.core.Laps.pick_cars -> Laps": [
       "POSITIONAL_OR_KEYWORD0 numbers"
     ],
-    "endurancepy.core.Laps.pick_classes": [
+    "endurancepy.core.Laps.pick_classes -> Laps": [
       "POSITIONAL_OR_KEYWORD0 classes"
     ],
-    "endurancepy.core.Laps.pick_manufacturers": [
+    "endurancepy.core.Laps.pick_manufacturers -> Laps": [
       "POSITIONAL_OR_KEYWORD0 names"
     ],
-    "endurancepy.core.Laps.pick_stints": [
+    "endurancepy.core.Laps.pick_stints -> Laps": [
       "POSITIONAL_OR_KEYWORD0 numbers"
     ],
-    "endurancepy.core.Session.load": [
+    "endurancepy.core.Session.load -> None": [
       "KEYWORD_ONLY laps=True",
       "KEYWORD_ONLY weather=True",
       "KEYWORD_ONLY source=None",
@@ -275,86 +275,86 @@
       "KEYWORD_ONLY season=None",
       "KEYWORD_ONLY date=None"
     ],
-    "endurancepy.core.Session.get_car": [
+    "endurancepy.core.Session.get_car -> CarResult": [
       "POSITIONAL_OR_KEYWORD0 number"
     ],
-    "endurancepy.core.SessionResults.pick_classes": [
+    "endurancepy.core.SessionResults.pick_classes -> SessionResults": [
       "POSITIONAL_OR_KEYWORD0 classes"
     ],
-    "endurancepy.plotting.add_day_night": [
+    "endurancepy.plotting.add_day_night -> go.Figure": [
       "POSITIONAL_OR_KEYWORD0 fig",
       "POSITIONAL_OR_KEYWORD1 source",
       "KEYWORD_ONLY night_start=20.0",
       "KEYWORD_ONLY night_end=6.0"
     ],
-    "endurancepy.plotting.add_track_status": [
+    "endurancepy.plotting.add_track_status -> go.Figure": [
       "POSITIONAL_OR_KEYWORD0 fig",
       "POSITIONAL_OR_KEYWORD1 source"
     ],
-    "endurancepy.plotting.format_time_axis": [
+    "endurancepy.plotting.format_time_axis -> Any": [
       "POSITIONAL_OR_KEYWORD0 ax",
       "POSITIONAL_OR_KEYWORD1 axis='y'"
     ],
-    "endurancepy.plotting.get_car_style": [
+    "endurancepy.plotting.get_car_style -> dict[str, str]": [
       "POSITIONAL_OR_KEYWORD0 car",
       "POSITIONAL_OR_KEYWORD1 class_name=None"
     ],
-    "endurancepy.plotting.get_class_color": [
+    "endurancepy.plotting.get_class_color -> str": [
       "POSITIONAL_OR_KEYWORD0 class_name"
     ],
-    "endurancepy.plotting.get_manufacturer_color": [
+    "endurancepy.plotting.get_manufacturer_color -> str": [
       "POSITIONAL_OR_KEYWORD0 name"
     ],
-    "endurancepy.plotting.get_team_color": [
+    "endurancepy.plotting.get_team_color -> str": [
       "POSITIONAL_OR_KEYWORD0 name"
     ],
-    "endurancepy.plotting.laptime_formatter": [],
-    "endurancepy.plotting.list_classes": [],
-    "endurancepy.plotting.list_manufacturers": [],
-    "endurancepy.plotting.list_teams": [],
-    "endurancepy.plotting.plot_driver_comparison": [
+    "endurancepy.plotting.laptime_formatter -> Any": [],
+    "endurancepy.plotting.list_classes -> list[str]": [],
+    "endurancepy.plotting.list_manufacturers -> list[str]": [],
+    "endurancepy.plotting.list_teams -> list[str]": [],
+    "endurancepy.plotting.plot_driver_comparison -> go.Figure": [
       "POSITIONAL_OR_KEYWORD0 source",
       "POSITIONAL_OR_KEYWORD1 car",
       "KEYWORD_ONLY kind='box'",
       "KEYWORD_ONLY title=None"
     ],
-    "endurancepy.plotting.plot_fastest_laps": [
+    "endurancepy.plotting.plot_fastest_laps -> go.Figure": [
       "POSITIONAL_OR_KEYWORD0 source",
       "KEYWORD_ONLY title='Fastest lap per car'"
     ],
-    "endurancepy.plotting.plot_gap": [
+    "endurancepy.plotting.plot_gap -> go.Figure": [
       "POSITIONAL_OR_KEYWORD0 source",
       "KEYWORD_ONLY in_class=False",
       "KEYWORD_ONLY title=None",
       "KEYWORD_ONLY highlight=False"
     ],
-    "endurancepy.plotting.plot_lap_evolution": [
+    "endurancepy.plotting.plot_lap_evolution -> go.Figure": [
       "POSITIONAL_OR_KEYWORD0 source",
       "KEYWORD_ONLY title='Lap-time evolution'",
       "KEYWORD_ONLY highlight=False"
     ],
-    "endurancepy.plotting.plot_pace": [
+    "endurancepy.plotting.plot_pace -> go.Figure": [
       "POSITIONAL_OR_KEYWORD0 source",
       "KEYWORD_ONLY kind='box'",
       "KEYWORD_ONLY title='Pace by class'"
     ],
-    "endurancepy.plotting.plot_pit_stops": [
+    "endurancepy.plotting.plot_pit_stops -> go.Figure": [
       "POSITIONAL_OR_KEYWORD0 source",
       "KEYWORD_ONLY title='Pit stops'"
     ],
-    "endurancepy.plotting.plot_position_evolution": [
+    "endurancepy.plotting.plot_position_evolution -> go.Figure": [
       "POSITIONAL_OR_KEYWORD0 source",
       "KEYWORD_ONLY in_class=False",
       "KEYWORD_ONLY title=None",
       "KEYWORD_ONLY highlight=False"
     ],
-    "endurancepy.plotting.plot_race_trace": [
+    "endurancepy.plotting.plot_race_trace -> go.Figure": [
       "POSITIONAL_OR_KEYWORD0 source",
       "KEYWORD_ONLY title='Race trace'",
       "KEYWORD_ONLY undercuts=False",
       "KEYWORD_ONLY highlight=False"
     ],
-    "endurancepy.plotting.plot_standings_evolution": [
+    "endurancepy.plotting.plot_standings_evolution -> go.Figure": [
       "POSITIONAL_OR_KEYWORD0 source",
       "KEYWORD_ONLY points=None",
       "KEYWORD_ONLY by='CarNumber'",
@@ -366,23 +366,23 @@
       "KEYWORD_ONLY top=None",
       "KEYWORD_ONLY title=None"
     ],
-    "endurancepy.plotting.plot_stint_pace": [
+    "endurancepy.plotting.plot_stint_pace -> go.Figure": [
       "POSITIONAL_OR_KEYWORD0 source",
       "KEYWORD_ONLY car=None",
       "KEYWORD_ONLY title=None"
     ],
-    "endurancepy.plotting.plot_strategy": [
+    "endurancepy.plotting.plot_strategy -> go.Figure": [
       "POSITIONAL_OR_KEYWORD0 source",
       "KEYWORD_ONLY title='Race strategy'",
       "KEYWORD_ONLY show_driver_changes=True",
       "KEYWORD_ONLY show_stop_durations=False",
       "KEYWORD_ONLY highlight=False"
     ],
-    "endurancepy.plotting.plot_top_speeds": [
+    "endurancepy.plotting.plot_top_speeds -> go.Figure": [
       "POSITIONAL_OR_KEYWORD0 source",
       "KEYWORD_ONLY title='Top speed by class'"
     ],
-    "endurancepy.plotting.setup_mpl": [
+    "endurancepy.plotting.setup_mpl -> None": [
       "POSITIONAL_OR_KEYWORD0 theme='light'"
     ]
   },
