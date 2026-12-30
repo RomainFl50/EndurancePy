@@ -19,8 +19,9 @@ _HIDDEN = "(hidden: it can be an address)"
 
 def _address_text(raw: str) -> str:
     text = re.sub(r"[\t\r\n]", "", raw.replace("\\", "/"))
-    # The question mark in an extended Windows path is part of its prefix.
-    if text.startswith("//?/"):
+    # Both Windows device prefixes can introduce a UNC share. The question
+    # mark in an extended path is part of its prefix, not a query.
+    if text.startswith(("//?/", "//./")):
         text = text[4:]
         if text[:4].upper() == "UNC/":
             text = "//" + text[4:]
