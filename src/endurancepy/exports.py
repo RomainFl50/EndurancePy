@@ -28,7 +28,7 @@ from endurancepy import (
     trends,
     undercut,
 )
-from endurancepy._local import read_local
+from endurancepy._local import display_path, read_local
 from endurancepy._types import (
     LAPS_COLUMNS,
     RESULTS_COLUMNS,
@@ -271,22 +271,21 @@ def _file_schema(columns: list[str], kind: str | None) -> dict[str, str]:
     return _schema(columns, kind)
 
 
-def _lines(stream: TextIO) -> Iterator[str]:
+def _lines(stream: TextIO, label: str) -> Iterator[str]:
     for number, line in enumerate(stream, 1):
         if not line.endswith(("\n", "\r")):
-            raise ValueError(
-                f"{stream.name}, line {number}: truncated CSV (missing newline)"
-            )
+            raise ValueError(f"{label}, line {number}: truncated CSV (missing newline)")
         yield line
 
 
 def _read_csv(path: Path, kind: str | None) -> pd.DataFrame:
+    label = display_path(path)
     with path.open(encoding="utf-8-sig", newline="") as stream:
-        reader = csv.reader(_lines(stream), strict=True)
+        reader = csv.reader(_lines(stream, label), strict=True)
         try:
             columns = next(reader, [])
             if not columns:
-                raise ValueError(f"{path}: empty file or first line")
+                raise ValueError(f"{label}: empty file or first line")
             schema = _file_schema(columns, kind)
             values: dict[str, list[Any]] = {name: [] for name in columns}
             for row in reader:
@@ -297,7 +296,7 @@ def _read_csv(path: Path, kind: str | None) -> pd.DataFrame:
                         else str(len(columns) + 1)
                     )
                     raise ValueError(
-                        f"{path}, line {reader.line_num}, column {column}: "
+                        f"{label}, line {reader.line_num}, column {column}: "
                         f"expected {len(columns)} fields, got {len(row)}"
                     )
                 for name, text in zip(columns, row, strict=True):
@@ -305,12 +304,12 @@ def _read_csv(path: Path, kind: str | None) -> pd.DataFrame:
                         values[name].append(_decode(text, schema[name]))
                     except (ValueError, OverflowError) as exc:
                         raise ValueError(
-                            f"{path}, line {reader.line_num}, column {name}: {exc}"
+                            f"{label}, line {reader.line_num}, column {name}: {exc}"
                         ) from exc
         except csv.Error as exc:
-            raise ValueError(f"{path}, line {reader.line_num}: {exc}") from exc
+            raise ValueError(f"{label}, line {reader.line_num}: {exc}") from exc
         except UnicodeDecodeError as exc:
-            raise ValueError(f"{path}: not a UTF-8 file ({exc.reason})") from exc
+            raise ValueError(f"{label}: not a UTF-8 file ({exc.reason})") from exc
     return pd.DataFrame(
         {name: pd.Series(items, dtype=schema[name]) for name, items in values.items()}
     )
@@ -364,8 +363,9 @@ def _read_export(source: Path, kind: str | None) -> pd.DataFrame:
                     categories[car] = _licences(json.loads(value))
                 except ValueError as exc:
                     raise ValueError(
-                        f"{source}, line {line}, column DriverCategories: "
-                        "expected JSON mapping text names to text codes"
+                        f"{display_path(source)}, line {line}, "
+                        "column DriverCategories: expected JSON mapping "
+                        "text names to text codes"
                     ) from exc
         table.attrs["driver_categories"] = categories
     return table

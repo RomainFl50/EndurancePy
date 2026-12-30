@@ -17,16 +17,28 @@ _PRIVATE = re.compile(r"\.(?:csv|parquet)[?#]|[?#][^?#]*=|:[^/\\]*@", re.I)
 _HIDDEN = "(hidden: it can be an address)"
 
 
-def read_local(source: str | os.PathLike[str], reader: Callable[[Path], _T]) -> _T:
-    """Keep useful local errors without repeating a possible private address."""
-    raw = os.fspath(source)
-    path = Path(raw)
-    text = raw.replace("\\", "/")
+def _address_text(raw: str) -> str:
+    text = re.sub(r"[\t\r\n]", "", raw.replace("\\", "/"))
     # The question mark in an extended Windows path is part of its prefix.
     if text.startswith("//?/"):
         text = text[4:]
         if text[:4].upper() == "UNC/":
             text = "//" + text[4:]
+    # A numbered file or folder ("Race #1/season=2024") is not a fragment.
+    return re.sub(r" #\d+(?=[ ./]|$)", " ", text)
+
+
+def display_path(path: Path) -> str:
+    """Keep query values out of format errors after a successful open."""
+    text = _address_text(str(path))
+    return _HIDDEN if "#" in text or _PRIVATE.search(text) else str(path)
+
+
+def read_local(source: str | os.PathLike[str], reader: Callable[[Path], _T]) -> _T:
+    """Keep useful local errors without repeating a possible private address."""
+    raw = os.fspath(source)
+    path = Path(raw)
+    text = _address_text(raw)
     # A scheme-relative address can trigger a network share lookup on Windows.
     if text.startswith("//") and (
         "@" in text[2:].partition("/")[0] or "?" in text or _PRIVATE.search(text)
@@ -36,13 +48,12 @@ def read_local(source: str | os.PathLike[str], reader: Callable[[Path], _T]) -> 
         return reader(path)
     except OSError as exc:
         # Keep names such as "race #1.csv" inside an existing local directory.
-        if not _LIKE_URL.search(re.sub(r"[\t\r\n]", "", text)):
+        if not _LIKE_URL.search(text) or (
+            "#" not in text
+            and not _PRIVATE.search(text)
+            and os.path.isdir(os.path.dirname(raw))
+        ):
             raise
-        if not _PRIVATE.search(text):
-            if os.path.isdir(os.path.dirname(raw)):
-                raise
-            if re.fullmatch(r"[^?#@:/\\]+ #\d+\.(csv|parquet)", text, re.I):
-                raise
         # A reader's own error text can also repeat the path.
         hidden = OSError(exc.errno, "Cannot read local file", _HIDDEN)
     # Leave the original exception out of the traceback.

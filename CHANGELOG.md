@@ -13,10 +13,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   private addresses in file errors, including those supplied by path-like objects.
   Parquet exports are opened locally before being passed to pandas. Use
   `Session.load` for supported HTTP(S) downloads.
-- File errors also hide relative paths containing query or fragment assignments,
-  even inside an existing folder. This includes ambiguous local names such as
-  `a?b=c.csv`. Ordinary numbered files such as `race #1.csv` keep their names
-  in diagnostics. Extended Windows paths accept either slash style.
+- Local file and export format errors also hide query assignments and fragments
+  inside existing folders. Ambiguous names such as `a?b=c.csv` are hidden on
+  failure. Numbered files such as `race #1.csv` keep their names. Extended
+  Windows paths accept either slash style. A share path resembling an address
+  with credentials or parameters can be refused before opening.
 - The quickstart notebook and both pace charts now use all non-pit laps only
   when the entire session lacks flags. They explain when no green flag was
   recorded for the selected non-pit laps.

@@ -48,6 +48,8 @@ def _additional(source):
         "./laps?api_key=PRIVATE.csv",
         "./laps#x=1&key=PRIVATE.parquet",
         "./laps?x=PRIVATE.csv",
+        "./results#PRIVATE.parquet",
+        "./laps.csv\n?sig=PRIVATE.csv",
         "./user:PRIVATE@example.test.csv",
         "PRIVATE@example.test.csv",
         "./race.parquet#PRIVATE.parquet",
@@ -90,6 +92,7 @@ def test_missing_local_file_keeps_its_name(tmp_path: Path, reader, name):
         "//host/share/a?token=PRIVATE.csv",
         "//host/share/laps#x=1&sig=PRIVATE.csv",
         "//?/UNC/host/share/laps#key=PRIVATE.csv",
+        r"\\?\UNC/user:PRIVATE@host/share/a.csv",
     ],
 )
 def test_private_address_never_opens_a_share(name):
@@ -99,9 +102,22 @@ def test_private_address_never_opens_a_share(name):
         assert "PRIVATE" not in str(caught.value)
 
 
-def test_local_share_with_a_number_sign():
-    name = "//server/share/race #1.csv"
-    assert read_local(name, lambda path: path.name) == "race #1.csv"
+@pytest.mark.parametrize(
+    "name",
+    [
+        "//server/share/race #1.csv",
+        "//server/share/Race #1/season=2024/laps.csv",
+        "//server/share/race #1 v=2.csv",
+    ],
+)
+def test_local_share_with_a_number_sign(name):
+    assert read_local(name, lambda path: path) == Path(name)
+
+
+def test_existing_local_file_with_fragment_assignment(tmp_path):
+    source = tmp_path / "laps#key=value.csv"
+    source.write_bytes(b"local")
+    assert read_local(source, Path.read_bytes) == b"local"
 
 
 @pytest.mark.parametrize(
@@ -132,3 +148,12 @@ def test_reader_detail_cannot_repeat_parameters():
         read_local("laps.csv?token=PRIVATE", fail)
     assert caught.value.errno == 22
     assert "PRIVATE" not in str(caught.value)
+
+
+@pytest.mark.parametrize("data", [b"", b'"bad', b"\xff"])
+def test_bad_csv_does_not_repeat_parameters(tmp_path, data):
+    source = tmp_path / "laps#sig=PRIVATE.csv"
+    source.write_bytes(data)
+    with pytest.raises(ValueError) as caught:
+        ep.read_export(source)
+    assert "PRIVATE" not in "".join(traceback.format_exception(caught.value))
