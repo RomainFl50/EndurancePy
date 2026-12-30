@@ -43,6 +43,13 @@ def _additional(source):
         "https://user:PRIVATE@example.test/results.csv",
         "example.test/laps.csv?token=PRIVATE.csv",
         "./laps.csv?token=PRIVATE.csv",
+        "./download?sig=PRIVATE.csv",
+        "./laps?x=1&token=PRIVATE.csv",
+        "./laps?api_key=PRIVATE.csv",
+        "./laps#x=1&key=PRIVATE.parquet",
+        "./laps?x=PRIVATE.csv",
+        "./user:PRIVATE@example.test.csv",
+        "PRIVATE@example.test.csv",
         "./race.parquet#PRIVATE.parquet",
         "example.test/results#PRIVATE.parquet",
         "https://example.test/PRIVATE.parquet",
@@ -77,7 +84,13 @@ def test_missing_local_file_keeps_its_name(tmp_path: Path, reader, name):
 
 
 @pytest.mark.parametrize(
-    "name", ["//user:PRIVATE@host/share/a.csv", "//host/share/a?token=PRIVATE.csv"]
+    "name",
+    [
+        "//user:PRIVATE@host/share/a.csv",
+        "//host/share/a?token=PRIVATE.csv",
+        "//host/share/laps#x=1&sig=PRIVATE.csv",
+        "//?/UNC/host/share/laps#key=PRIVATE.csv",
+    ],
 )
 def test_private_address_never_opens_a_share(name):
     for source in (name, Path(name)):
@@ -92,7 +105,30 @@ def test_local_share_with_a_number_sign():
 
 
 @pytest.mark.parametrize(
-    "name", [r"\\?\C:\archive\race.csv", r"\\?\UNC\server\share\race.csv"]
+    "name",
+    [
+        r"\\?\C:\archive\race.csv",
+        r"\\?\UNC\server\share\race.csv",
+        "//?/C:/archive/race.csv",
+        "//?/UNC/server/share/race.csv",
+    ],
 )
 def test_extended_windows_paths_are_passed_through(name):
     assert read_local(name, lambda path: path) == Path(name)
+
+
+def test_current_directory_numbered_file(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    with pytest.raises(FileNotFoundError) as caught:
+        ep.read_analysis("race #1.csv")
+    assert caught.value.filename == "race #1.csv"
+
+
+def test_reader_detail_cannot_repeat_parameters():
+    def fail(path):
+        raise OSError(22, f"invalid path {path}", str(path))
+
+    with pytest.raises(OSError) as caught:
+        read_local("laps.csv?token=PRIVATE", fail)
+    assert caught.value.errno == 22
+    assert "PRIVATE" not in str(caught.value)

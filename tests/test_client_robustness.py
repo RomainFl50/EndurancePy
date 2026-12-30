@@ -381,13 +381,20 @@ def test_an_address_without_its_start_is_not_repeated(text: str) -> None:
     assert _SECRET not in "".join(traceback.format_exception(error.value))
 
 
-@pytest.mark.parametrize(
-    "name", ["laps #1.csv", "http/laps.csv", "a@b.csv", "a?b=c.csv"]
-)
+@pytest.mark.parametrize("name", ["laps #1.csv", "http/laps.csv", "a@b.csv", "a?b.csv"])
 def test_a_missing_file_is_named(tmp_path: Path, name: str) -> None:
     with pytest.raises(OSError) as error:
         core.Session._read_source(tmp_path / name)
     assert Path(name).name in str(error.value)
+
+
+def test_query_in_an_existing_directory_is_ambiguous(tmp_path: Path) -> None:
+    # Even a single-letter key can carry a private value.
+    path = tmp_path / "a?b=c.csv"
+    with pytest.raises(OSError) as error:
+        core.Session._read_source(path)
+    assert "b=c.csv" not in str(error.value)
+    assert "b=c.csv" not in str(error.value.filename)
 
 
 def test_the_whole_address_is_still_requested(portal: _Portal) -> None:
